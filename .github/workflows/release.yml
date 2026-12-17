@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build (for example v1.5.4)
-        required: true
-        default: v1.5.4
+        description: Release tag (for example v1.7.2). Leave empty to use the version in tauri.conf.json.
+        required: false
+        default: ''
   push:
     branches: [main]
 
@@ -47,17 +47,30 @@ jobs:
         run: npm ci
 
       - name: Set release version
+        id: version
         shell: pwsh
         env:
-          RELEASE_TAG: ${{ inputs.tag || 'v1.5.4' }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          $tag = $env:RELEASE_TAG.Trim()
-          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
-            throw "Release tag must use the vMAJOR.MINOR.PATCH format, for example v1.5.3."
+          $tag = "$env:RELEASE_TAG".Trim()
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            # No tag given: release the version already committed in tauri.conf.json.
+            $tag = "v" + (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
           }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "Release tag must use the vMAJOR.MINOR.PATCH format, for example v1.7.2."
+          }
+          # Never overwrite an existing release tag; bump the version instead.
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            throw "Tag $tag already exists. Bump the version in package.json, Cargo.toml and tauri.conf.json first."
+          }
+          $global:LASTEXITCODE = 0
+          "tag=$tag" >> $env:GITHUB_OUTPUT
 
           $version = $tag.Substring(1)
-          npm version $version --no-git-tag-version
+          npm version $version --no-git-tag-version --allow-same-version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $tauriConfigPath = "src-tauri/tauri.conf.json"
           $tauriConfig = Get-Content $tauriConfigPath -Raw | ConvertFrom-Json
@@ -78,9 +91,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ inputs.tag || 'v1.5.4' }}
-          releaseName: Flowpilot ${{ inputs.tag || 'v1.5.4' }}
-          releaseBody: Compatibility update.
+          tagName: ${{ steps.version.outputs.tag }}
+          releaseName: Flowpilot ${{ steps.version.outputs.tag }}
+          releaseBody: Flowpilot ${{ steps.version.outputs.tag }}
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
