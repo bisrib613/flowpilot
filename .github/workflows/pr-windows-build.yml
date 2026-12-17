@@ -55,10 +55,10 @@ jobs:
           $short = "${{ github.sha }}".Substring(0, 7)
           gh release delete $tag --cleanup-tag --yes 2>$null
           $global:LASTEXITCODE = 0
-          # Relative forward-slash paths: gh reads "D:\..." as a pattern and finds nothing.
-          $installers = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | ForEach-Object { "src-tauri/target/release/bundle/nsis/$($_.Name)" }
-          if (-not $installers) { throw "No installer found to publish." }
-          gh release create $tag @installers --prerelease --target "${{ github.sha }}" `
+          # Always an array: splatting a single string (@var) passes it one character at a time.
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | ForEach-Object { "src-tauri/target/release/bundle/nsis/$($_.Name)" })
+          if ($installers.Count -eq 0) { throw "No installer found to publish." }
+          gh release create $tag $installers --prerelease --target "${{ github.sha }}" `
             --title "Flowpilot $version (build $short)" `
             --notes "Latest build of main ($short). Test build, not an official release: the app auto-updater does not offer it."
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
