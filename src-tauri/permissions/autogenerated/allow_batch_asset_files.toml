@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-allow-batch-asset-files"
+description = "Enables the allow_batch_asset_files command without any pre-configured scope."
+commands.allow = ["allow_batch_asset_files"]
+
+[[permission]]
+identifier = "deny-allow-batch-asset-files"
+description = "Denies the allow_batch_asset_files command without any pre-configured scope."
+commands.deny = ["allow_batch_asset_files"]

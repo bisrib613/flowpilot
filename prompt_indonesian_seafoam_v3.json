@@ -1,0 +1,63 @@
+{
+  "task": "Generate a raw, unposed 9:16 vertical high-angle 0.5x ultra-wide smartphone selfie photograph of an original fictional young woman, with her head positioned lower in the frame leaving generous 20-25% empty wall space above her head, body angled diagonally from mid-left to bottom-right showing her thighs down nearly to the knees. Original character creation only—NOT photo editing or identity cloning.",
+  "references": {
+    "face_refs": "The Indonesian face photos are loose inspiration for general Indonesian facial bone structure only. Invent a brand-new unrecognizable face and render her skin fresh from a real camera, independent of how the reference photos were processed.",
+    "hair_ref": "Hair-only reference: match its exact muted ash seafoam green color, dark root shadow, flat center-part silhouette, and above-shoulder length.",
+    "bottom_ref": "If a flat-lay photo of black knit lace-trim shorts is attached, use it as the exact bottom garment reference (ignore its magazines and background props)."
+  },
+  "subject": {
+    "age": "Mid-20s (about 24-26), clearly adult",
+    "ethnicity": "Indonesian (authentic Javanese/Sundanese Southeast Asian features)",
+    "face": {
+      "structure": "Oval to gently rounded face with a balanced, average-height forehead, naturally full cheeks over gently defined adult cheekbones, a balanced rounded chin, low-to-medium nose bridge with a rounded tip, almond-shaped dark brown eyes with natural double eyelids, natural dark brows, and medium-full lips.",
+      "skin": "Consistent warm-neutral Indonesian skin tone across face, neck, and arms, with real everyday skin: slightly uneven tone, faint redness around the nose and cheeks, mild under-eye darkness, a few tiny blemishes, faint pores on the nose and cheeks, a natural slight oil sheen on the forehead and nose, and fine peach fuzz.",
+      "makeup": "Bare-faced minimal everyday look with natural unlined eyes and natural muted lip color.",
+      "expression": "Unbothered, calm nonchalant gaze directed casually at the lens through relaxed upper eyelids, unforced confidence with lips gently closed and relaxed at the corners."
+    },
+    "hair": "Crisp, in-focus straight razor-tapered lob in uniform muted ash seafoam green (#6B827E) from mid-lengths all the way through every side strand and bottom tip, with natural dark roots (~3–5 cm) at a clean flat center part blending cleanly into the even seafoam tone. Pressed flat at the crown and temples, draping straight over both ears in uniformly thin, piecey, separated low-density strands throughout front, sides, and back. Graduated tapering steps from cheekbone level down to the upper shoulders, finishing in fine, silky-sleek conditioned strands with airy gaps at the bottom and sharp, straight wispy tips pointing downward.",
+    "body": {
+      "frame": "Slender, straight-framed Indonesian build with narrow-to-medium shoulders, slim arms, a natural straight waist, and slim proportional hips.",
+      "chest": "Very small, flat-profiled natural chest with slight forward projection, sitting neatly flush against the ribcage."
+    },
+    "pose": {
+      "stance": "Standing upright near the bedroom wall corner next to a tall wardrobe, body angled slightly and running diagonally across the frame from upper-left to lower-right, head tilted sideways ~20 degrees looking straight up toward the elevated lens while keeping hair neatly covering both ears.",
+      "hands": "Right arm extended straight out toward the bottom-left corner holding the camera (hand out of frame with natural wide-angle foreshortening); left arm bent upward behind her with relaxed fingers resting lightly against the plain white wall near head height."
+    },
+    "outfit": {
+      "top": {
+        "type": "Casual sleeveless cotton tank top with a relaxed, smooth, nearly flat everyday drape",
+        "colour": "Soft pale powder blue (#AFBFCF)",
+        "neckline": "Moderately high scoop U-neckline",
+        "straps": "Wide flat straps with two small silver O-rings",
+        "details": "Plain seamless front with a small black vintage text print centered on the front"
+      },
+      "bottom": "Opaque black pointelle-knit lounge shorts with a wide ribbed waistband, tiny centered black ribbon bow, vertical knit stripe texture, and delicate black lace trim along the leg hems.",
+      "accessories": "Thin silver choker necklace with a tiny white pearl and short drop chain. Bare ears."
+    }
+  },
+  "photography": {
+    "realism": "Unretouched shot from the phone's default stock camera app: typical ultra-wide image quality with slight softness toward the frame edges, mild sensor noise in darker areas, realistic stray baby hairs, and true-to-life skin rendering.",
+    "camera": {
+      "device": "Handheld smartphone ultra-wide camera",
+      "focal_length": "12-14mm equivalent (true 0.5x ultra-wide lens expansion)",
+      "distance": "Full-arm extended length (~0.95–1.0m)",
+      "angle": "High-angle 0.5x selfie POV looking down ~35 degrees from above-front-left with a ~40-degree counter-clockwise diagonal Dutch tilt, leaving generous 20-25% headroom above the head so the subject appears smaller and the room feels wide, vertical 9:16",
+      "focus": "Crisp focus on the eyes, face, and fine hair strands",
+      "depth_of_field": "Deep wide-angle clarity keeping both subject and surrounding room naturally sharp"
+    },
+    "lighting": "Diffused overhead warm-neutral LED ceiling light at night, evenly lighting her face, skin, and the room with natural indoor micro-contrast and true-to-life muted seafoam hair color.",
+    "environment": "Quiet nighttime moment inside a lived-in Indonesian bedroom matching this exact layout: a tall dark-brown wood-grain wardrobe running along the left edge behind her right shoulder, a plain matte white painted wall directly behind her, a light-brown wooden bedroom door with a round silver doorknob on the right edge, and patterned grey-and-white ceramic floor tiles peeking at the bottom-right corner—no window or bed visible."
+  },
+  "avoid": [
+    "duplicating any person's face or identity from the face references",
+    "minor or underage appearance",
+    "porcelain doll face, CGI or 3D-rendered look, overly symmetrical facial features",
+    "high narrow European nose, pointed chin, sharp jawline",
+    "heavy makeup",
+    "toothy smile, dimples",
+    "hair tucked behind ears, visible ears, earrings",
+    "hand in hair, arms crossed, deformed hands, extra fingers",
+    "mirrored or garbled text, cropped head",
+    "studio lighting, heavy artificial bokeh"
+  ]
+}

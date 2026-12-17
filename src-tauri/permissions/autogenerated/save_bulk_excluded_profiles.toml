@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-bulk-excluded-profiles"
+description = "Enables the save_bulk_excluded_profiles command without any pre-configured scope."
+commands.allow = ["save_bulk_excluded_profiles"]
+
+[[permission]]
+identifier = "deny-save-bulk-excluded-profiles"
+description = "Denies the save_bulk_excluded_profiles command without any pre-configured scope."
+commands.deny = ["save_bulk_excluded_profiles"]

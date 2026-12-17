@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-bulk-output-dir"
+description = "Enables the get_bulk_output_dir command without any pre-configured scope."
+commands.allow = ["get_bulk_output_dir"]
+
+[[permission]]
+identifier = "deny-get-bulk-output-dir"
+description = "Denies the get_bulk_output_dir command without any pre-configured scope."
+commands.deny = ["get_bulk_output_dir"]

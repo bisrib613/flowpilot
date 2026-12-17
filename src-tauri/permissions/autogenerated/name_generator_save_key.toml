@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-name-generator-save-key"
+description = "Enables the name_generator_save_key command without any pre-configured scope."
+commands.allow = ["name_generator_save_key"]
+
+[[permission]]
+identifier = "deny-name-generator-save-key"
+description = "Denies the name_generator_save_key command without any pre-configured scope."
+commands.deny = ["name_generator_save_key"]

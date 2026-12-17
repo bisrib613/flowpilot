@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-activity-logs"
+description = "Enables the get_activity_logs command without any pre-configured scope."
+commands.allow = ["get_activity_logs"]
+
+[[permission]]
+identifier = "deny-get-activity-logs"
+description = "Denies the get_activity_logs command without any pre-configured scope."
+commands.deny = ["get_activity_logs"]

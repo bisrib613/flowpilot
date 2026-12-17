@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-bulk-json-raw"
+description = "Enables the load_bulk_json_raw command without any pre-configured scope."
+commands.allow = ["load_bulk_json_raw"]
+
+[[permission]]
+identifier = "deny-load-bulk-json-raw"
+description = "Denies the load_bulk_json_raw command without any pre-configured scope."
+commands.deny = ["load_bulk_json_raw"]

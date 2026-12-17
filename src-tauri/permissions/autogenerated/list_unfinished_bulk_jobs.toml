@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-unfinished-bulk-jobs"
+description = "Enables the list_unfinished_bulk_jobs command without any pre-configured scope."
+commands.allow = ["list_unfinished_bulk_jobs"]
+
+[[permission]]
+identifier = "deny-list-unfinished-bulk-jobs"
+description = "Denies the list_unfinished_bulk_jobs command without any pre-configured scope."
+commands.deny = ["list_unfinished_bulk_jobs"]

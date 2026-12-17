@@ -50,3 +50,6 @@ next-env.d.ts
 
 .env*.local
 .vercel
+/.b6-venv/
+/kuntyy-anak-kos/
+kuntyy-anak-kos*

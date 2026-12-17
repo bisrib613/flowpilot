@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-flow-profile"
+description = "Enables the check_flow_profile command without any pre-configured scope."
+commands.allow = ["check_flow_profile"]
+
+[[permission]]
+identifier = "deny-check-flow-profile"
+description = "Denies the check_flow_profile command without any pre-configured scope."
+commands.deny = ["check_flow_profile"]

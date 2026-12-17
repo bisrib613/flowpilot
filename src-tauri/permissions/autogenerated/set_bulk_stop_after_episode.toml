@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-bulk-stop-after-episode"
+description = "Enables the set_bulk_stop_after_episode command without any pre-configured scope."
+commands.allow = ["set_bulk_stop_after_episode"]
+
+[[permission]]
+identifier = "deny-set-bulk-stop-after-episode"
+description = "Denies the set_bulk_stop_after_episode command without any pre-configured scope."
+commands.deny = ["set_bulk_stop_after_episode"]

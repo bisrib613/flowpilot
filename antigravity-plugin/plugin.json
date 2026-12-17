@@ -1,0 +1,12 @@
+{
+  "name": "flowpilot",
+  "displayName": "Flowpilot",
+  "version": "1.7.2",
+  "description": "Multi-service WebView2 desktop studio and interactive MCP App for Google Flow, ChatGPT, Claude, Gemini, Suno, Leonardo, Dola, Migoo, Pinterest, and Threads.",
+  "logo": "assets/logo.png",
+  "suggestedPrompts": [
+    "Open Flowpilot Studio and list my configured profiles across all services",
+    "Estimate credits and start a Multi-Episode Short Drama project on Google Flow",
+    "Send a prompt to my authenticated ChatGPT and Claude profiles and compare answers"
+  ]
+}

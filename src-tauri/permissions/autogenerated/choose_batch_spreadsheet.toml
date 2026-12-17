@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-choose-batch-spreadsheet"
+description = "Enables the choose_batch_spreadsheet command without any pre-configured scope."
+commands.allow = ["choose_batch_spreadsheet"]
+
+[[permission]]
+identifier = "deny-choose-batch-spreadsheet"
+description = "Denies the choose_batch_spreadsheet command without any pre-configured scope."
+commands.deny = ["choose_batch_spreadsheet"]

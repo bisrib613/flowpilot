@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preload-workspace"
+description = "Enables the preload_workspace command without any pre-configured scope."
+commands.allow = ["preload_workspace"]
+
+[[permission]]
+identifier = "deny-preload-workspace"
+description = "Denies the preload_workspace command without any pre-configured scope."
+commands.deny = ["preload_workspace"]

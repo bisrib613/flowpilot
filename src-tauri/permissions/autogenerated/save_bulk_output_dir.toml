@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-bulk-output-dir"
+description = "Enables the save_bulk_output_dir command without any pre-configured scope."
+commands.allow = ["save_bulk_output_dir"]
+
+[[permission]]
+identifier = "deny-save-bulk-output-dir"
+description = "Denies the save_bulk_output_dir command without any pre-configured scope."
+commands.deny = ["save_bulk_output_dir"]

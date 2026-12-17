@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-load-batch-spreadsheet"
+description = "Enables the load_batch_spreadsheet command without any pre-configured scope."
+commands.allow = ["load_batch_spreadsheet"]
+
+[[permission]]
+identifier = "deny-load-batch-spreadsheet"
+description = "Denies the load_batch_spreadsheet command without any pre-configured scope."
+commands.deny = ["load_batch_spreadsheet"]

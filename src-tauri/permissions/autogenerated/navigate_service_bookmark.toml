@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-navigate-service-bookmark"
+description = "Enables the navigate_service_bookmark command without any pre-configured scope."
+commands.allow = ["navigate_service_bookmark"]
+
+[[permission]]
+identifier = "deny-navigate-service-bookmark"
+description = "Denies the navigate_service_bookmark command without any pre-configured scope."
+commands.deny = ["navigate_service_bookmark"]

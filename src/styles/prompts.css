@@ -1,0 +1,49 @@
+/* Keep utility navigation reachable at compact window heights; scroll platforms independently. */
+.app > aside { overflow: hidden; }
+.app > aside > * { flex-shrink: 0; }
+.app > aside > .service-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 64px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  gap: 4px;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}
+.app > aside > .service-list > button { flex: 0 0 44px; }
+.app > aside > .sidebar-spacer { flex: 0 0 8px; min-height: 8px; }
+.app > aside > .side-bottom { margin-top: 8px; }
+
+.app > .content.prompts-page { padding: 24px; overflow-y: auto; }
+.prompt-library { width: 100%; min-width: 0; }
+.prompt-library header, .prompt-filters, .prompt-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.prompt-library header { justify-content: space-between; }
+.prompt-filters { margin: 20px 0; }
+.prompt-filters input { flex: 1; min-width: 160px; }
+.prompt-filters > span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.prompt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.prompt-card { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-top: 4px solid var(--tag-default); border-radius: var(--radius-md); padding: 18px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.prompt-color-blue { border-top-color: var(--tag-blue); }
+.prompt-color-purple { border-top-color: var(--tag-purple); }
+.prompt-color-green { border-top-color: var(--tag-green); }
+.prompt-color-orange { border-top-color: var(--tag-orange); }
+.prompt-color-red { border-top-color: var(--tag-red); }
+.prompt-title { display: block; width: 100%; min-height: 44px; text-align: left; font-size: 16px; font-weight: 600; background: transparent; color: var(--text); padding: 6px 8px; margin: -6px -8px 0; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.prompt-title:hover:not(:disabled) { background: var(--raised); color: var(--accent); }
+.prompt-title:active:not(:disabled) { background: var(--selected); }
+.prompt-card > small { color: var(--muted); font-size: 12px; }
+.prompt-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; min-height: 5em; color: var(--text); }
+.prompt-actions { margin-top: auto; gap: 8px; }
+.prompt-actions .secondary { padding: 8px 12px; font-size: 13px; }
+.prompt-dialog { max-height: 85vh; overflow-y: auto; }
+.prompt-dialog label { display: grid; gap: 6px; margin: 12px 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.prompt-dialog textarea { width: 100%; resize: vertical; background: var(--raised); color: var(--text); border: 1px solid var(--control); border-radius: var(--radius-md); padding: 10px 12px; font: inherit; font-weight: 400; }
+.prompt-detail { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow: auto; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); color: var(--text); }
+.prompt-filters input, .prompt-filters select, .prompt-actions select, .prompt-dialog input {
+  min-height: 44px; padding: 0 12px; background: var(--raised); color: var(--text);
+  border: 1px solid var(--control); border-radius: var(--radius-md); font: inherit; font-weight: 400;
+}
+.prompt-dialog input { width: 100%; min-width: 0; }
+@media (max-width: 800px) { .app > .content.prompts-page { padding: 16px; } }

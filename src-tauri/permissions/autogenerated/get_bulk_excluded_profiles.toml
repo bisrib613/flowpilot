@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-bulk-excluded-profiles"
+description = "Enables the get_bulk_excluded_profiles command without any pre-configured scope."
+commands.allow = ["get_bulk_excluded_profiles"]
+
+[[permission]]
+identifier = "deny-get-bulk-excluded-profiles"
+description = "Denies the get_bulk_excluded_profiles command without any pre-configured scope."
+commands.deny = ["get_bulk_excluded_profiles"]

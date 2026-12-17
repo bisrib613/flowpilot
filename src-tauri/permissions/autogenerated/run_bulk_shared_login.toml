@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-bulk-shared-login"
+description = "Enables the run_bulk_shared_login command without any pre-configured scope."
+commands.allow = ["run_bulk_shared_login"]
+
+[[permission]]
+identifier = "deny-run-bulk-shared-login"
+description = "Denies the run_bulk_shared_login command without any pre-configured scope."
+commands.deny = ["run_bulk_shared_login"]

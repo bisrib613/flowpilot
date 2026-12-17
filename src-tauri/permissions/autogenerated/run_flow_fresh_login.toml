@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-run-flow-fresh-login"
+description = "Enables the run_flow_fresh_login command without any pre-configured scope."
+commands.allow = ["run_flow_fresh_login"]
+
+[[permission]]
+identifier = "deny-run-flow-fresh-login"
+description = "Denies the run_flow_fresh_login command without any pre-configured scope."
+commands.deny = ["run_flow_fresh_login"]

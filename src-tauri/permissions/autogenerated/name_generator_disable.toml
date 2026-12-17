@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-name-generator-disable"
+description = "Enables the name_generator_disable command without any pre-configured scope."
+commands.allow = ["name_generator_disable"]
+
+[[permission]]
+identifier = "deny-name-generator-disable"
+description = "Denies the name_generator_disable command without any pre-configured scope."
+commands.deny = ["name_generator_disable"]

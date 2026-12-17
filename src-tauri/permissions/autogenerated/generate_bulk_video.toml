@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-generate-bulk-video"
+description = "Enables the generate_bulk_video command without any pre-configured scope."
+commands.allow = ["generate_bulk_video"]
+
+[[permission]]
+identifier = "deny-generate-bulk-video"
+description = "Denies the generate_bulk_video command without any pre-configured scope."
+commands.deny = ["generate_bulk_video"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-workspaces"
+description = "Enables the close_workspaces command without any pre-configured scope."
+commands.allow = ["close_workspaces"]
+
+[[permission]]
+identifier = "deny-close-workspaces"
+description = "Denies the close_workspaces command without any pre-configured scope."
+commands.deny = ["close_workspaces"]

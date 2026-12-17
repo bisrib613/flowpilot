@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-google-relogin-status"
+description = "Enables the google_relogin_status command without any pre-configured scope."
+commands.allow = ["google_relogin_status"]
+
+[[permission]]
+identifier = "deny-google-relogin-status"
+description = "Denies the google_relogin_status command without any pre-configured scope."
+commands.deny = ["google_relogin_status"]
