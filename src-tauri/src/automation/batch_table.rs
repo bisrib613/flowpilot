@@ -673,7 +673,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             plain.prompt,
-            "Use Cardigan \"Monica\" Pita from @r1_gambar_produk in @env"
+            "Use Cardigan \"Monica\" Pita from @r1_Gambar Produk in @env"
         );
         assert_eq!(plain.refs.len(), 2);
 

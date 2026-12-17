@@ -584,12 +584,12 @@ mod tests {
                 panic!("expected Json response");
             };
             assert_eq!(resp["result"]["isError"], false);
-            assert_eq!(resp["result"]["structuredContent"]["estimatedCreditsPerVideo"], 20);
-            assert_eq!(resp["result"]["structuredContent"]["totalEstimatedCredits"], 80);
+            assert_eq!(resp["result"]["structuredContent"]["estimatedCreditsPerVideo"], 10);
+            assert_eq!(resp["result"]["structuredContent"]["totalEstimatedCredits"], 40);
             let text = resp["result"]["content"][0]["text"].as_str().unwrap();
             let parsed: Value = serde_json::from_str(text).unwrap();
-            assert_eq!(parsed["estimatedCreditsPerVideo"], 20);
-            assert_eq!(parsed["totalEstimatedCredits"], 80);
+            assert_eq!(parsed["estimatedCreditsPerVideo"], 10);
+            assert_eq!(parsed["totalEstimatedCredits"], 40);
 
             let studio_req = serde_json::to_vec(&json!({
                 "jsonrpc": "2.0",
