@@ -38,6 +38,12 @@ export function requiresManualSharedSignIn(service: ServiceId): boolean {
   return SERVICES[service].sharedSignIn === "manual"
 }
 
+// These services have no "Continue with Google" sign-in, so a Flow profile's
+// Google session is useless to them: offer only separate profiles.
+export function supportsGoogleSession(service: ServiceId): boolean {
+  return service !== "flow" && service !== "facebook" && service !== "threads"
+}
+
 export function usesFlowSessionDirectly(service: ServiceId): boolean {
   return service === "gemini" || service === "aistudio" || service === "youtube"
 }

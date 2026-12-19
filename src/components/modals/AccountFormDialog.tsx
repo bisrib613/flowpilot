@@ -1,4 +1,4 @@
-import { SERVICES, usesFlowSessionDirectly, type ServiceId } from "../../services/service-registry"
+import { SERVICES, supportsGoogleSession, usesFlowSessionDirectly, type ServiceId } from "../../services/service-registry"
 import { serviceOf, type Account } from "../../types"
 
 export default function AccountFormDialog({
@@ -112,7 +112,7 @@ export default function AccountFormDialog({
             )}
           </>
         ) : (
-          !renamingAccount && !tokenMode && activeService !== "flow" && availableFlowAccounts.length > 0 && (
+          !renamingAccount && !tokenMode && supportsGoogleSession(activeService) && availableFlowAccounts.length > 0 && (
             <>
               <label className="field-label" htmlFor="flow-session">
                 Session (optional)

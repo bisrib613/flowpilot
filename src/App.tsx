@@ -33,6 +33,7 @@ import {
   requiresManualSharedSignIn,
   SERVICES,
   SERVICE_IDS,
+  supportsGoogleSession,
   usesFlowSessionDirectly,
   type ServiceId,
 } from "./services/service-registry"
@@ -319,7 +320,7 @@ export default function App() {
   }
 
   const createBulkSharedProfiles = async () => {
-    if (!accountStorageReady || bulkShareRunning || activeService === "flow" || !bulkShareSelected.length) return
+    if (!accountStorageReady || bulkShareRunning || !supportsGoogleSession(activeService) || !bulkShareSelected.length) return
     const eligible = new Set(shareableSources.map((source) => source.id))
     const sources = accounts.filter(
       (account) => serviceOf(account) === "flow" && eligible.has(account.id) && bulkShareSelected.includes(account.id)
@@ -510,14 +511,15 @@ export default function App() {
       setRenamingAccount(null)
       return
     }
-    const source = flowSessionId
+    // A session picked for another service must not leak into one without Google sign-in.
+    const source = flowSessionId && supportsGoogleSession(activeService)
       ? accounts.find((account) => account.id === flowSessionId && serviceOf(account) === "flow")
       : undefined
     if (usesFlowSessionDirectly(activeService) && !source) {
       setAddAccountError(`${SERVICES[activeService].shortName} profiles must use an existing Flow profile. Add a Flow profile first or choose an available one.`)
       return
     }
-    if (flowSessionId && !source) {
+    if (flowSessionId && supportsGoogleSession(activeService) && !source) {
       setAddAccountError("The selected Flow profile is no longer available. Select another profile or normal login.")
       return
     }
@@ -925,7 +927,7 @@ export default function App() {
                   </button>
                 </>
               )}
-              {view === "accounts" && activeService !== "flow" && (
+              {view === "accounts" && supportsGoogleSession(activeService) && (
                 <button
                   className="secondary"
                   disabled={!accountStorageReady || bulkShareRunning || shareableSources.length === 0}

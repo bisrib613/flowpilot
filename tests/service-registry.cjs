@@ -12,7 +12,7 @@ const transpiled = ts.transpileModule(source, { compilerOptions: {
 }}).outputText
 const moduleObject = { exports: {} }
 new Function("module", "exports", transpiled)(moduleObject, moduleObject.exports)
-const { SERVICES, SERVICE_IDS, isServiceId, requiresManualSharedSignIn, usesFlowSessionDirectly } = moduleObject.exports
+const { SERVICES, SERVICE_IDS, isServiceId, requiresManualSharedSignIn, supportsGoogleSession, usesFlowSessionDirectly } = moduleObject.exports
 
 test("all catalog entries have stable IDs, start URLs, and bundled icons", () => {
   assert.equal(SERVICE_IDS.length, 14)
@@ -49,6 +49,11 @@ test("Pinterest and Threads are social services with manual bulk login", () => {
   assert.equal(usesFlowSessionDirectly("aistudio"), true)
   assert.equal(usesFlowSessionDirectly("youtube"), true)
   assert.equal(usesFlowSessionDirectly("claude"), false)
+})
+
+test("services without Google sign-in never offer a Flow session", () => {
+  for (const id of ["flow", "facebook", "threads"]) assert.equal(supportsGoogleSession(id), false)
+  for (const id of ["chatgpt", "claude", "pinterest", "shopee", "gemini", "youtube"]) assert.equal(supportsGoogleSession(id), true)
 })
 
 test("account storage and native WebView accept both social service IDs", () => {
