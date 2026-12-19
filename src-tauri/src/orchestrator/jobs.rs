@@ -20,6 +20,7 @@ const MAX_RETAINED_JOBS: usize = 100;
 pub(crate) enum JobKind {
     BulkVideo,
     MotionControl,
+    FlowBatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,7 @@ impl JobRegistry {
             let label = match kind {
                 JobKind::BulkVideo => "Bulk Video",
                 JobKind::MotionControl => "Motion Control",
+                JobKind::FlowBatch => "Flow Batch",
             };
             return Err(format!(
                 "A {label} job is already active (job_id: {active_id}). Wait for it to finish or cancel it first."
@@ -587,6 +589,132 @@ impl JobRegistry {
                         &job_id,
                         format!("Motion Control task panicked: {join_err}"),
                     );
+                }
+            }
+        });
+
+        Ok(record)
+    }
+
+    /// Runs `batch_runtime` (image batch over inline rows) as a background job.
+    /// Progress comes from the runtime's `batch-progress` / `batch-output`
+    /// events; only one batch can run at a time, so every event belongs to it.
+    #[cfg(windows)]
+    pub(crate) fn spawn_flow_batch_job(
+        self: &Arc<Self>,
+        app: AppHandle,
+        input: crate::automation::batch_runtime::BatchRunInput,
+        output_dir: String,
+        leases: Arc<ProfileLeaseManager>,
+    ) -> Result<JobRecord, String> {
+        use tauri::Listener;
+
+        let record = self.create_job(JobKind::FlowBatch, "queued")?;
+        let job_id = record.job_id.clone();
+        self.set_output_dir(&job_id, output_dir);
+        let record = self.get(&job_id).unwrap_or(record);
+        let registry = self.clone();
+
+        tauri::async_runtime::spawn(async move {
+            registry.mark_running(&job_id, "acquiring_leases");
+            let profile_ids: Vec<String> =
+                match crate::automation::batch_runtime::ordered_flow_profiles(&app, input.start_profile_id.trim()) {
+                    Ok(list) => list.into_iter().map(|(id, _)| id).collect(),
+                    Err(err) => {
+                        registry.mark_error(&job_id, err);
+                        return;
+                    }
+                };
+
+            let cancel_registry = registry.clone();
+            let cancel_job_id = job_id.clone();
+            let _lease_guards = match leases
+                .acquire_many_cancellable(&app, "flow", &profile_ids, move || {
+                    cancel_registry.is_cancel_requested(&cancel_job_id)
+                })
+                .await
+            {
+                Ok(guards) => guards,
+                Err(err) => {
+                    if registry.is_cancel_requested(&job_id) {
+                        registry.mark_cancelled(&job_id, Some("Flow Batch job cancelled before launch.".into()));
+                    } else {
+                        registry.mark_error(&job_id, err);
+                    }
+                    return;
+                }
+            };
+            if registry.is_cancel_requested(&job_id) {
+                registry.mark_cancelled(&job_id, Some("Flow Batch job cancelled before launch.".into()));
+                return;
+            }
+            registry.update_progress(&job_id, "setup", Some(2), Some("Starting Flow Batch job...".into()));
+
+            let progress_registry = registry.clone();
+            let progress_job_id = job_id.clone();
+            let progress_listener = app.listen("batch-progress", move |event| {
+                let Ok(payload) = serde_json::from_str::<serde_json::Value>(event.payload()) else {
+                    return;
+                };
+                let done = payload["done"].as_u64().unwrap_or(0);
+                let total = payload["total"].as_u64().unwrap_or(0).max(1);
+                let pct = ((done.min(total) * 100) / total) as u8;
+                let phase = payload["phase"].as_str().unwrap_or("running").to_string();
+                let message = payload["message"].as_str().map(str::to_string);
+                if phase == "done" || phase == "cancelled" {
+                    progress_registry.append_log(&progress_job_id, message.unwrap_or_default());
+                } else {
+                    progress_registry.update_progress(&progress_job_id, phase, Some(pct.max(2)), message);
+                }
+            });
+            let output_registry = registry.clone();
+            let output_job_id = job_id.clone();
+            let output_listener = app.listen("batch-output", move |event| {
+                if let Ok(path) = serde_json::from_str::<String>(event.payload()) {
+                    output_registry.add_output_path(&output_job_id, path);
+                }
+            });
+
+            let worker_app = app.clone();
+            let outcome = tauri::async_runtime::spawn_blocking(move || {
+                crate::automation::batch_runtime::run(worker_app, input)
+            })
+            .await;
+            app.unlisten(progress_listener);
+            app.unlisten(output_listener);
+
+            match outcome {
+                Ok(Ok(summary)) => {
+                    let line = format!(
+                        "Flow Batch finished: {}/{} succeeded, {} skipped, {} failed.",
+                        summary.succeeded, summary.total, summary.skipped, summary.failed
+                    );
+                    if registry.is_cancel_requested(&job_id) {
+                        registry.mark_cancelled(&job_id, Some(line));
+                    } else if summary.succeeded == 0 && summary.skipped == 0 && summary.failed > 0 {
+                        let reasons: Vec<String> = summary
+                            .failed_lines
+                            .iter()
+                            .take(5)
+                            .map(|f| format!("item {}: {}", f.line, f.reason))
+                            .collect();
+                        registry.mark_error(&job_id, format!("{line} {}", reasons.join("; ")));
+                    } else {
+                        for failed in &summary.failed_lines {
+                            registry.append_log(&job_id, format!("Item {} failed: {}", failed.line, failed.reason));
+                        }
+                        registry.mark_done(&job_id, summary.output_dir.clone(), Some(line));
+                    }
+                }
+                Ok(Err(err)) => {
+                    if registry.is_cancel_requested(&job_id) || err.contains("Cancelled") {
+                        registry.mark_cancelled(&job_id, Some(err));
+                    } else {
+                        registry.mark_error(&job_id, err);
+                    }
+                }
+                Err(join_err) => {
+                    registry.mark_error(&job_id, format!("Flow Batch task panicked: {join_err}"));
                 }
             }
         });

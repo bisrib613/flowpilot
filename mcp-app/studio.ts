@@ -16,7 +16,7 @@ type ProfileItem = {
 
 type JobItem = {
   jobId: string;
-  kind: "bulk_video" | "motion_control" | string;
+  kind: "bulk_video" | "motion_control" | "flow_batch" | string;
   status: "queued" | "running" | "done" | "error" | "cancelled" | string;
   phase: string;
   progressPercent: number;
@@ -75,6 +75,7 @@ const SERVICES = [
   "suno",
   "pinterest",
   "threads",
+  "facebook",
   "shopee",
   "youtube",
 ] as const;
@@ -91,6 +92,7 @@ const SERVICE_LABELS: Record<string, string> = {
   suno: "Suno",
   pinterest: "Pinterest",
   threads: "Threads",
+  facebook: "Facebook",
   shopee: "Shopee",
   youtube: "YouTube",
 };
@@ -637,7 +639,7 @@ function renderJobsPanel(): string {
           <div class="card-head">
             <div>
               <div class="profile-title-line">
-                <strong>${job.kind === "motion_control" ? "Motion Control" : "Bulk Video"}</strong>
+                <strong>${job.kind === "motion_control" ? "Motion Control" : job.kind === "flow_batch" ? "Flow Batch" : "Bulk Video"}</strong>
                 <span class="badge ${badgeClass}">${escapeHtml(job.status)}</span>
                 <span class="muted">Phase: ${escapeHtml(job.phase)}</span>
               </div>

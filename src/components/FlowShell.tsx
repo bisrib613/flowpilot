@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react"
 import { SERVICES } from "../services/service-registry"
 import { workspaceCommand, WorkspaceCommandCancelled } from "../services/workspace-commands"
-import { neighborIndices, type WorkspaceCloseScope } from "../services/workspace-policy"
+import { type ProfileCloseMode, type WorkspaceCloseScope } from "../services/workspace-policy"
 import {
   BUILTIN_TOOLS,
   bookmarkUrlExample,
@@ -16,7 +16,7 @@ import ProfileSwitcher from "./ProfileSwitcher"
 export default function FlowShell({
   downloadNotice,
   onDismissDownload,
-  preloadSides,
+  onCloseProfiles,
   onClosed,
   onOpened,
   onClosingChange,
@@ -33,7 +33,7 @@ export default function FlowShell({
 }: {
   downloadNotice: string
   onDismissDownload: () => void
-  preloadSides: number
+  onCloseProfiles: (account: Account, mode: ProfileCloseMode) => void
   onClosed: (scope: WorkspaceCloseScope) => void
   onOpened: (account: Account) => void
   onClosingChange: (closing: boolean) => void
@@ -87,10 +87,6 @@ export default function FlowShell({
     return () => !stopped.current && workspaceVersion.current === version
   }
 
-  const currentIndex = accounts.findIndex((candidate) => candidate.id === account.id)
-  const effectivePreloadSides = serviceId === "youtube" || serviceId === "shopee" ? 0 : preloadSides
-  const neighborIds = neighborIndices(accounts.length, currentIndex, effectivePreloadSides).map((index) => accounts[index].id)
-  const neighborKey = neighborIds.join(",")
   const containerRef = useRef<HTMLDivElement>(null)
 
   const clearBookmarkForm = () => {
@@ -116,7 +112,6 @@ export default function FlowShell({
     workspaceCommand<number>(
       "prepare_workspace",
       {
-        neighbors: neighborIds,
         accountId: account.id,
         service: serviceId,
         x: rect.left,
@@ -126,32 +121,11 @@ export default function FlowShell({
       },
       current
     )
-      .then(async (epoch) => {
+      .then(() => {
         if (cancelled || stopped.current) return
         onOpened(account)
         setStatus(`${service.name} workspace`)
         containerRef.current?.dispatchEvent(new Event("flowpilot-webview-ready"))
-        // Debounce neighbor preloads so rapid profile switching never churns WebView2 children.
-        if (neighborIds.length > 0) {
-          await new Promise((resolve) => setTimeout(resolve, 800))
-        }
-        for (const id of neighborIds) {
-          if (cancelled || stopped.current) break
-          try {
-            await workspaceCommand(
-              "preload_workspace",
-              { accountId: id, service: serviceId, epoch, width: rect.width, height: rect.height },
-              current
-            )
-          } catch (error) {
-            if (error instanceof WorkspaceCommandCancelled) break
-            if (!cancelled && !stopped.current) setStatus("Workspace open. Some nearby accounts could not preload.")
-            console.warn("Account preload failed", error)
-          }
-          if (!cancelled && !stopped.current) {
-            await new Promise((resolve) => setTimeout(resolve, 400))
-          }
-        }
       })
       .catch((error) => {
         if (error instanceof WorkspaceCommandCancelled) return
@@ -166,7 +140,7 @@ export default function FlowShell({
       cancelled = true
       workspaceVersion.current++
     }
-  }, [account.id, serviceId, preloadSides, neighborKey])
+  }, [account.id, serviceId])
 
   useEffect(() => {
     const container = containerRef.current
@@ -466,7 +440,7 @@ export default function FlowShell({
         </div>
       </header>
       <DownloadNotice message={downloadNotice} onDismiss={onDismissDownload} />
-      <ProfileSwitcher accounts={accounts} activeId={account.id} disabled={closing} onSelect={onSelectAccount} />
+      <ProfileSwitcher accounts={accounts} activeId={account.id} disabled={closing} onSelect={onSelectAccount} onClose={onCloseProfiles} />
       {bookmarkService && (
         <nav className="flow-bookmark-bar" aria-label={`${service.name} bookmarks`}>
           {(BUILTIN_TOOLS[serviceId] || []).map((tool) => (

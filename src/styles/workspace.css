@@ -1093,3 +1093,29 @@ aside .side-bottom > .owner-label { margin: 0; color: var(--text); font-size: 14
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px;
 }
+
+/* Facebook Token profile: Page list + posts */
+.fb-page-view { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 0 12px 12px; }
+.fb-page-list { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: auto; }
+.fb-page-list h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 6px 4px; }
+.fb-page-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: auto; }
+.fb-page-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.fb-page-head h2 { font-size: 20px; margin: 0; }
+.fb-page-head .secondary { margin-left: auto; }
+.fb-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.fb-tabs button { padding: 8px 14px; border-radius: var(--radius-md); background: transparent; color: var(--muted); font-weight: 500; }
+.fb-tabs button.active { background: var(--selected); color: var(--text); font-weight: 600; }
+.fb-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fb-posts { display: flex; flex-direction: column; gap: 12px; }
+.fb-post { display: flex; gap: 14px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.fb-post img { flex: 0 0 120px; width: 120px; height: 120px; object-fit: cover; border-radius: var(--radius-sm); background: var(--raised); }
+.fb-post-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.fb-post-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.fb-post textarea, .fb-compose textarea { width: 100%; resize: vertical; }
+.fb-post .danger-item { color: var(--danger); }
+.fb-compose { display: flex; flex-direction: column; gap: 8px; max-width: 720px; }
+.fb-media { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fb-media li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.fb-token-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--control); border-radius: var(--radius-md); }
+.mode-choice { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mode-choice label { display: flex; align-items: center; gap: 8px; }

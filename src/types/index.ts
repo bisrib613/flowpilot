@@ -22,6 +22,8 @@ export type Account = {
   lastOpenedAt?: number
   service?: ServiceId
   flowSessionId?: string
+  /** Facebook only: "token" profiles use the Graph API Page view instead of a browser. */
+  facebookMode?: "token"
 }
 
 export const BUILTIN_TOOLS: Partial<Record<ServiceId, ServiceBookmark[]>> = {

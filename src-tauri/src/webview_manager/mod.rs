@@ -29,7 +29,7 @@ use catalog::{
 };
 use win32::{
     attach_popup_window_close_handler, attach_view_health, attach_webview_permissions,
-    browser_environment, flow_builder, main_window_blocked_by_modal, sync_child_z_order,
+    browser_environment, flow_builder, sync_child_z_order,
 };
 const WEBVIEW_LABEL_PREFIX: &str = "flowpilot-service";
 const AUTOMATION_LABEL_PREFIX: &str = "flowpilot-automation";
@@ -46,7 +46,6 @@ pub struct WebviewManager {
     usage_counter: Mutex<u64>,
     operation: Mutex<()>,
     preload_epoch: Mutex<u64>,
-    preload_targets: Mutex<Vec<String>>,
     browser_profile_ports: Mutex<HashMap<String, u16>>,
     automation_ports: Mutex<HashMap<String, u16>>,
 }
@@ -59,7 +58,6 @@ impl Default for WebviewManager {
             usage_counter: Mutex::new(0),
             operation: Mutex::new(()),
             preload_epoch: Mutex::new(0),
-            preload_targets: Mutex::new(Vec::new()),
             browser_profile_ports: Mutex::new(HashMap::new()),
             automation_ports: Mutex::new(HashMap::new()),
         }
@@ -169,6 +167,7 @@ fn open_view<R: Runtime>(
         sync_child_z_order(&webview, true);
         webview.set_focus().map_err(|error| error.to_string())?;
         crate::diagnostics::diag("WorkspaceLifecycle", &format!("webview={} action=restored-focus-requested", requested_label));
+        log_opened(app, &key);
         *state
             .active_account_id
             .lock()
@@ -301,6 +300,7 @@ fn open_view<R: Runtime>(
         sync_child_z_order(&view, true);
         view.set_focus().map_err(|error| error.to_string())?;
         crate::diagnostics::diag("WorkspaceLifecycle", &format!("webview={} action=created-focus-requested", requested_label));
+        log_opened(app, &key);
         *state
             .active_account_id
             .lock()
@@ -315,7 +315,6 @@ fn open_view<R: Runtime>(
 fn cancel_preloads(state: &WebviewManager) -> Result<u64, String> {
     let mut epoch = state.preload_epoch.lock().map_err(|_| "webview state unavailable")?;
     *epoch = epoch.wrapping_add(1);
-    state.preload_targets.lock().map_err(|_| "webview state unavailable")?.clear();
     Ok(*epoch)
 }
 
@@ -327,6 +326,12 @@ fn destroy_view<R: Runtime>(app: &AppHandle<R>, key: &str) -> Result<(), String>
     crate::diagnostics::diag("WorkspaceLifecycle", &format!("webview={} action=destroy", webview_label(key)));
     let state = app.state::<WebviewManager>();
     let label = webview_label(key);
+    if state.cached_accounts.lock().map_err(|_| "webview state unavailable")?.contains_key(key) {
+        crate::activity_log::log("profile", "info", format!("Closed {}", profile_display(app, key)));
+    }
+    if let Ok(mut last) = LAST_OPENED.lock() {
+        if last.as_deref() == Some(key) { *last = None; }
+    }
     crate::native_downloads::clear_active(&label);
     for (popup_label, popup) in app.webview_windows() {
         if popup_label.starts_with(&format!("{label}-popup-")) { popup.close().map_err(|e| e.to_string())?; }
@@ -356,18 +361,38 @@ fn destroy_views<R: Runtime>(app: &AppHandle<R>, service: Option<&str>, keep: &[
     Ok(())
 }
 
+/// Last profile reported as opened, so hiding and re-showing the same profile
+/// (dialogs, bookmark manager) does not repeat the log line.
+static LAST_OPENED: Mutex<Option<String>> = Mutex::new(None);
+
+fn log_opened<R: Runtime>(app: &AppHandle<R>, key: &str) {
+    let Ok(mut last) = LAST_OPENED.lock() else { return };
+    if last.as_deref() == Some(key) { return; }
+    *last = Some(key.to_string());
+    drop(last);
+    crate::activity_log::log("profile", "info", format!("Opened {}", profile_display(app, key)));
+}
+
+/// Display name for a profile key ("service-accountId"), used only in the
+/// in-memory activity log.
+fn profile_display<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
+    let Some((service, account_id)) = key.split_once('-') else { return key.to_string() };
+    let name = crate::account_store::load_accounts(app.clone()).ok().flatten().and_then(|accounts| {
+        accounts.as_array()?.iter().find(|row| {
+            row.get("id").and_then(|v| v.as_str()) == Some(account_id)
+                && row.get("service").and_then(|v| v.as_str()).unwrap_or("flow") == service
+        })?.get("name")?.as_str().map(str::to_string)
+    });
+    format!("{service} · {}", name.unwrap_or_else(|| account_id.to_string()))
+}
+
 pub fn prepare_workspace<R: Runtime>(app: &AppHandle<R>, account_id: String, service: String,
-    neighbors: Vec<String>, x: f64, y: f64, width: f64, height: f64) -> Result<u64, String> {
-    if neighbors.len() > 10 { return Err("too many preload neighbors".into()); }
+    x: f64, y: f64, width: f64, height: f64) -> Result<u64, String> {
     let state = app.state::<WebviewManager>();
-    let mut keep = vec![profile_key(&service, &account_id)?];
-    if service != "youtube" && service != "shopee" {
-        for id in &neighbors { keep.push(profile_key(&service, id)?); }
-    }
+    let keep = vec![profile_key(&service, &account_id)?];
     let epoch = cancel_preloads(&state)?;
-    // Do not destroy same-service views on every profile switch: tearing down
-    // controllers (often still loading) churns the shared WebView2 browser
-    // process. Views stay cached and are released only by the LRU cap below.
+    // Opened profiles stay cached until the user closes them (profile tab
+    // context menu, Close current) or the LRU cap below is reached.
     let active = state.active_account_id.lock().map_err(|_| "webview state unavailable")?.clone();
     let (current, additional_needed, mut candidates) = {
         let cached = state.cached_accounts.lock().map_err(|_| "webview state unavailable")?;
@@ -386,20 +411,29 @@ pub fn prepare_workspace<R: Runtime>(app: &AppHandle<R>, account_id: String, ser
         destroy_view(app, &key)?;
     }
     open(app, account_id, service, x, y, width, height)?;
-    *state.preload_targets.lock().map_err(|_| "webview state unavailable")? = keep;
     Ok(epoch)
 }
 
-
-pub fn preload_workspace<R: Runtime>(app: &AppHandle<R>, account_id: String, service: String,
-    epoch: u64, width: f64, height: f64) -> Result<(), String> {
-    if service == "youtube" || service == "shopee" { return Ok(()); }
-    if main_window_blocked_by_modal(app) { return Ok(()); }
+/// Closes several profiles of one service (profile tab context menu). Views
+/// that are downloading or driven by automation are skipped, not cancelled.
+/// Returns the account ids that were skipped.
+pub fn close_profiles<R: Runtime>(app: &AppHandle<R>, service: String, account_ids: Vec<String>) -> Result<Vec<String>, String> {
+    if account_ids.len() > 500 { return Err("too many profiles".into()); }
     let state = app.state::<WebviewManager>();
-    if *state.preload_epoch.lock().map_err(|_| "webview state unavailable")? != epoch { return Ok(()); }
-    let key = profile_key(&service, &account_id)?;
-    if !state.preload_targets.lock().map_err(|_| "webview state unavailable")?.contains(&key) { return Ok(()); }
-    open_view(app, account_id, service, 0.0, 0.0, width, height, true)
+    cancel_preloads(&state)?;
+    let mut skipped = Vec::new();
+    for id in account_ids {
+        let key = profile_key(&service, &id)?;
+        if !state.cached_accounts.lock().map_err(|_| "webview state unavailable")?.contains_key(&key) { continue; }
+        if crate::native_downloads::is_downloading(&webview_label(&key))
+            || app.get_webview_window(&format!("{AUTOMATION_LABEL_PREFIX}-{key}")).is_some()
+        {
+            skipped.push(id);
+            continue;
+        }
+        destroy_view(app, &key)?;
+    }
+    Ok(skipped)
 }
 
 pub fn close_workspaces<R: Runtime>(app: &AppHandle<R>, service: Option<String>, account_id: Option<String>) -> Result<(), String> {
@@ -555,6 +589,12 @@ pub fn remove<R: Runtime>(app: &AppHandle<R>, account_id: String, service: Strin
         return Err(error);
     }
     state.automation_ports.lock().map_err(|_| "webview state unavailable")?.remove(&key);
+    if service == "facebook" {
+        // The profile is gone; its Page tokens must not outlive it.
+        if let Err(error) = crate::facebook_pages::forget(app, &account_id) {
+            eprintln!("[flowpilot] Facebook Page token cleanup failed: {error}");
+        }
+    }
     if moved {
         if let Err(error) = std::fs::remove_dir_all(&quarantine) {
             eprintln!("[flowpilot] Deleted profile cleanup deferred: {error}");
@@ -633,13 +673,11 @@ mod preload_tests {
     }
 
     #[test]
-    fn cancelling_invalidates_queued_preloads_and_clears_targets() {
+    fn cancelling_advances_the_epoch() {
         let state = WebviewManager::default();
         let first = cancel_preloads(&state).unwrap();
-        state.preload_targets.lock().unwrap().push("flow-a".into());
         let closed = cancel_preloads(&state).unwrap();
         assert_ne!(first, closed);
-        assert!(state.preload_targets.lock().unwrap().is_empty());
         let reopened = cancel_preloads(&state).unwrap();
         assert_ne!(closed, reopened);
     }

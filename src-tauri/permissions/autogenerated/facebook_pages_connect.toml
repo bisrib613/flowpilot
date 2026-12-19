@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-facebook-pages-connect"
+description = "Enables the facebook_pages_connect command without any pre-configured scope."
+commands.allow = ["facebook_pages_connect"]
+
+[[permission]]
+identifier = "deny-facebook-pages-connect"
+description = "Denies the facebook_pages_connect command without any pre-configured scope."
+commands.deny = ["facebook_pages_connect"]

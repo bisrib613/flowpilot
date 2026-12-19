@@ -11,6 +11,7 @@ mod prompt_store;
 mod google_relogin;
 mod flow_auto_login;
 mod name_generator;
+mod facebook_pages;
 mod webview_manager;
 mod webview_setup;
 mod webview_health;
@@ -65,16 +66,15 @@ async fn show_workspace(
 
 #[tauri::command]
 async fn prepare_workspace(app: tauri::AppHandle, account_id: String, service: String,
-    neighbors: Vec<String>, x: f64, y: f64, width: f64, height: f64) -> Result<u64, String> {
+    x: f64, y: f64, width: f64, height: f64) -> Result<u64, String> {
     let operation_app = app.clone();
-    run_on_ui_thread(&app, move || webview_manager::prepare_workspace(&operation_app, account_id, service, neighbors, x, y, width, height)).await
+    run_on_ui_thread(&app, move || webview_manager::prepare_workspace(&operation_app, account_id, service, x, y, width, height)).await
 }
 
 #[tauri::command]
-async fn preload_workspace(app: tauri::AppHandle, account_id: String, service: String,
-    epoch: u64, width: f64, height: f64) -> Result<(), String> {
+async fn close_profiles(app: tauri::AppHandle, service: String, account_ids: Vec<String>) -> Result<Vec<String>, String> {
     let operation_app = app.clone();
-    run_on_ui_thread(&app, move || webview_manager::preload_workspace(&operation_app, account_id, service, epoch, width, height)).await
+    run_on_ui_thread(&app, move || webview_manager::close_profiles(&operation_app, service, account_ids)).await
 }
 
 #[tauri::command]
@@ -473,7 +473,7 @@ pub fn run() {
             download_settings::open_download_folder,
             show_workspace,
             prepare_workspace,
-            preload_workspace,
+            close_profiles,
             close_workspaces,
             hide_workspace,
             resize_workspace,
@@ -492,6 +492,15 @@ pub fn run() {
             google_relogin::google_relogin_status,
             google_relogin::google_relogin_save_password,
             google_relogin::google_relogin_disable,
+            facebook_pages::facebook_pages_list,
+            facebook_pages::facebook_pages_connect,
+            facebook_pages::facebook_pages_disconnect,
+            facebook_pages::facebook_page_posts,
+            facebook_pages::facebook_post_update,
+            facebook_pages::facebook_post_delete,
+            facebook_pages::facebook_choose_media,
+            facebook_pages::facebook_publish,
+            facebook_pages::facebook_open_url,
             prompt_store::list_prompts,
             prompt_store::mutate_prompt,
             account_store::load_accounts,

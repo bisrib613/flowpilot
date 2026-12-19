@@ -18,6 +18,7 @@ export const SERVICES = {
   aistudio: { name: "Google AI Studio", shortName: "AI Studio", logo: "/aistudio-logo.svg", url: "https://aistudio.google.com/", category: "creative", sharedSignIn: "manual" },
   suno: { name: "Suno", shortName: "Suno", logo: "/suno.jpg", url: "https://suno.com/", category: "creative", sharedSignIn: "manual" },
   youtube: { name: "YouTube", shortName: "YouTube", logo: "/youtube-logo.svg", url: "https://studio.youtube.com/", category: "social", sharedSignIn: "manual" },
+  facebook: { name: "Facebook", shortName: "Facebook", logo: "/facebook-logo.svg", url: "https://www.facebook.com/", category: "social", sharedSignIn: "manual" },
   pinterest: { name: "Pinterest", shortName: "Pinterest", logo: "/pinterest-logo.svg", url: "https://www.pinterest.com/", category: "social", sharedSignIn: "manual" },
   threads: { name: "Threads", shortName: "Threads", logo: "/threads-logo.svg", url: "https://www.threads.com/", category: "social", sharedSignIn: "manual" },
   shopee: { name: "Shopee", shortName: "Shopee", logo: "/shopee-logo.svg", url: "https://shopee.co.id/", category: "social", sharedSignIn: "manual" },

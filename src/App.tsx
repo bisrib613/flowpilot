@@ -9,6 +9,7 @@ import FlowImportLoginDialog from "./components/modals/FlowImportLoginDialog"
 import DownloadNotice from "./components/DownloadNotice"
 import BulkVideo from "./components/BulkVideo"
 import ConsoleLog from "./components/ConsoleLog"
+import FacebookPageView from "./components/FacebookPageView"
 import FlowShell from "./components/FlowShell"
 import MotionControl from "./components/MotionControl"
 import ProfileSwitcher from "./components/ProfileSwitcher"
@@ -38,9 +39,10 @@ import {
 import { generateIndonesianName } from "./services/signup-name"
 import {
   forgetWorkspaces,
-  readPreloadSides,
+  profileCloseTargets,
   rememberWorkspace,
   resumableAccount,
+  type ProfileCloseMode,
   type WorkspaceMemory,
 } from "./services/workspace-policy"
 import {
@@ -69,7 +71,6 @@ export default function App() {
 
   const [accounts, setAccounts] = useState<Account[]>([])
   const { bookmarksByService, saveBookmark, deleteBookmark } = useBookmarks()
-  const [preloadSides, setPreloadSides] = useState(readPreloadSides)
   const [settingsTab, setSettingsTab] = useState("general")
   const [activeService, setActiveService] = useState<ServiceId>("flow")
   const [sortByService, setSortByService] = useState<Record<ServiceId, ProfileSort>>(() =>
@@ -140,6 +141,9 @@ export default function App() {
 
   const [newAccountName, setNewAccountName] = useState("")
   const [googleAccountEmail, setGoogleAccountEmail] = useState("")
+  const [facebookMode, setFacebookMode] = useState<"normal" | "token">("normal")
+  const [facebookToken, setFacebookToken] = useState("")
+  const [accountSubmitting, setAccountSubmitting] = useState(false)
   const [flowSessionId, setFlowSessionId] = useState("")
   const [accountNameEdited, setAccountNameEdited] = useState(false)
   const [renamingAccount, setRenamingAccount] = useState<Account | null>(null)
@@ -462,11 +466,20 @@ export default function App() {
     }
     setAccountNameEdited(false)
     setGoogleAccountEmail("")
+    setFacebookMode("normal")
+    setFacebookToken("")
     setAddAccountError("")
     setAddAccountOpen(true)
   }
 
+  const closeAccountDialog = () => {
+    if (accountSubmitting) return
+    setFacebookToken("")
+    setAddAccountOpen(false)
+  }
+
   const createAccount = () => {
+    if (accountSubmitting) return
     const name = newAccountName.trim()
     if (!name) {
       setAddAccountError("Please enter an account name.")
@@ -527,6 +540,32 @@ export default function App() {
       addedAt: Date.now(),
       service: activeService,
       ...(source && activeService !== "flow" ? { flowSessionId: source.id } : {}),
+    }
+    if (activeService === "facebook" && facebookMode === "token") {
+      const token = facebookToken.trim()
+      if (!token) {
+        setAddAccountError("Paste the access token.")
+        return
+      }
+      const tokenAccount: Account = { ...a, facebookMode: "token" }
+      delete tokenAccount.flowSessionId
+      const before = accounts
+      const next = [...accounts, tokenAccount]
+      setAccountSubmitting(true)
+      // The profile must exist on disk before its Page tokens can be saved.
+      void saveAccounts(next)
+        .then(() => invoke("facebook_pages_connect", { accountId: tokenAccount.id, token }))
+        .then(() => {
+          setAccounts(next)
+          setFacebookToken("")
+          setAddAccountOpen(false)
+        })
+        .catch(async (error) => {
+          await saveAccounts(before).catch(() => undefined)
+          setAddAccountError(String(error))
+        })
+        .finally(() => setAccountSubmitting(false))
+      return
     }
     setAccounts((current) => [...current, a])
     setAddAccountOpen(false)
@@ -619,6 +658,31 @@ export default function App() {
   )
 
   const workspaceAccounts = useMemo(() => sortProfileCards(serviceAccounts, profileSort), [serviceAccounts, profileSort])
+
+  // Profile tab context menu: close open profiles around the clicked tab.
+  const closeProfiles = (account: Account, mode: ProfileCloseMode) => {
+    const svc = serviceOf(account)
+    const ids = workspaceAccounts.map((candidate) => candidate.id)
+    const targets = profileCloseTargets(ids, ids.indexOf(account.id), mode)
+    if (targets.length === 0) return
+    void invoke<string[]>("close_profiles", { service: svc, accountIds: targets })
+      .then((skipped) => {
+        const closed = targets.filter((id) => !skipped.includes(id))
+        const recent = workspaceMemory[svc]
+        if (recent && closed.includes(recent)) {
+          setWorkspaceMemory((current) => forgetWorkspaces(current, "profile", svc, recent))
+          if (active?.id === recent && serviceOf(active) === svc) {
+            setActive(null)
+            setFullView(false)
+            setView("accounts")
+          }
+        }
+        if (skipped.length > 0) {
+          setCacheNotice(`${skipped.length} profile(s) stayed open because they are downloading or running automation.`)
+        }
+      })
+      .catch((error) => console.error("Unable to close profiles", error))
+  }
 
   const shareableSources = useMemo(
     () =>
@@ -749,12 +813,37 @@ export default function App() {
           />
         )}
         <main className="content flow-content">
+          {serviceOf(active) === "facebook" && active.facebookMode === "token" ? (
+            <FacebookPageView
+              account={active}
+              accounts={workspaceAccounts}
+              onSelectAccount={(account) => {
+                if (account.id !== active.id) {
+                  markProfileOpened(account)
+                  setActive(account)
+                }
+              }}
+              onCloseProfiles={closeProfiles}
+              onOpened={(account) =>
+                setWorkspaceMemory((current) => rememberWorkspace(current, serviceOf(account), account.id))
+              }
+              onBack={() => {
+                setFullView(false)
+                setView("accounts")
+              }}
+              onAddAccount={() => {
+                setFullView(false)
+                setView("accounts")
+                handleAddAccount()
+              }}
+            />
+          ) : (
           <FlowShell
             key={serviceOf(active)}
             downloadNotice={downloadNotice}
             onDismissDownload={() => setDownloadNotice("")}
             account={active}
-            preloadSides={preloadSides}
+            onCloseProfiles={closeProfiles}
             onOpened={(account) =>
               setWorkspaceMemory((current) => rememberWorkspace(current, serviceOf(account), account.id))
             }
@@ -787,6 +876,7 @@ export default function App() {
               handleAddAccount()
             }}
           />
+          )}
         </main>
       </div>
     )
@@ -862,6 +952,7 @@ export default function App() {
             accounts={workspaceAccounts}
             activeId={workspaceMemory[activeService]}
             onSelect={openProfile}
+            onClose={closeProfiles}
           />
         )}
 
@@ -880,8 +971,6 @@ export default function App() {
               <SettingsView
                 settingsTab={settingsTab}
                 setSettingsTab={setSettingsTab}
-                preloadSides={preloadSides}
-                setPreloadSides={setPreloadSides}
                 profile={profile}
                 onAvatarChange={updateProfileAvatar}
                 onNameChange={updateProfileName}
@@ -1002,7 +1091,12 @@ export default function App() {
           setGoogleAccountEmail={setGoogleAccountEmail}
           addAccountError={addAccountError}
           setAddAccountError={setAddAccountError}
-          onClose={() => setAddAccountOpen(false)}
+          facebookMode={facebookMode}
+          setFacebookMode={setFacebookMode}
+          facebookToken={facebookToken}
+          setFacebookToken={setFacebookToken}
+          submitting={accountSubmitting}
+          onClose={closeAccountDialog}
           onSubmit={createAccount}
         />
       </main>

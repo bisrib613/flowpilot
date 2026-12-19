@@ -11,6 +11,7 @@ use crate::orchestrator::JobKind;
 use super::config;
 
 mod chat_studio;
+mod facebook;
 mod flow_handlers;
 mod schemas;
 
@@ -287,6 +288,7 @@ pub(crate) fn list_tools() -> Vec<ToolDefinition> {
     let mut tools = schemas::list_core_tools();
     tools.extend(super::browser_tools::list_browser_tools());
     tools.extend(super::file_tools::list_file_tools());
+    tools.extend(facebook::list_facebook_tools());
     tools
 }
 
@@ -333,6 +335,10 @@ pub(crate) async fn call_tool(ctx: &ToolContext, name: &str, args: Value) -> Too
             Ok(val) => ToolCallOutcome::Success(val),
             Err(err) => ToolCallOutcome::ToolError(err),
         },
+        "flow_run_batch" => match flow_handlers::handle_flow_run_batch(ctx, args) {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
         "flow_run_motion" => match flow_handlers::handle_run_motion(ctx, args) {
             Ok(val) => ToolCallOutcome::Success(val),
             Err(err) => ToolCallOutcome::ToolError(err),
@@ -342,6 +348,26 @@ pub(crate) async fn call_tool(ctx: &ToolContext, name: &str, args: Value) -> Too
             Err(err) => ToolCallOutcome::ToolError(err),
         },
         "claude_prompt" => match chat_studio::handle_chat_prompt(ctx, "claude", args).await {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
+        "facebook_pages" => match facebook::handle_pages(ctx) {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
+        "facebook_post" => match facebook::handle_post(ctx, args).await {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
+        "facebook_posts" => match facebook::handle_posts(ctx, args).await {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
+        "facebook_post_update" => match facebook::handle_post_update(ctx, args).await {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
+        "facebook_post_delete" => match facebook::handle_post_delete(ctx, args).await {
             Ok(val) => ToolCallOutcome::Success(val),
             Err(err) => ToolCallOutcome::ToolError(err),
         },

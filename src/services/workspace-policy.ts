@@ -18,21 +18,16 @@ export function resumableAccount<T extends { id: string; service?: string }>(acc
   return accounts.find((account) => account.id === memory[service] && (account.service || "flow") === service)
 }
 
-// Profile order controls both neighbors and shortcuts; their limits are independent.
-export function neighborIndices(count: number, active: number, perSide: number): number[] {
-  if (active < 0 || active >= count) return []
-  const result: number[] = []
-  const limit = Math.max(0, Math.min(5, Math.floor(perSide)))
-  for (let distance = 1; distance <= limit; distance++) {
-    if (active + distance < count) result.push(active + distance)
-    if (active - distance >= 0) result.push(active - distance)
+export type ProfileCloseMode = "self" | "left" | "right" | "allLeft" | "allRight"
+
+// Profile tab context menu: which profile ids (in tab order) a close action targets.
+export function profileCloseTargets(ids: string[], index: number, mode: ProfileCloseMode): string[] {
+  if (index < 0 || index >= ids.length) return []
+  switch (mode) {
+    case "self": return [ids[index]]
+    case "left": return index > 0 ? [ids[index - 1]] : []
+    case "right": return index + 1 < ids.length ? [ids[index + 1]] : []
+    case "allLeft": return ids.slice(0, index)
+    case "allRight": return ids.slice(index + 1)
   }
-  return result
-}
-export function readPreloadSides(): number {
-  try {
-    const saved = localStorage.getItem("flowpilot-preload-sides")
-    const value = saved === null ? 2 : Number(saved)
-    return Number.isInteger(value) && value >= 0 && value <= 5 ? value : 2
-  } catch { return 2 }
 }

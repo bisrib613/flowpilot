@@ -631,6 +631,83 @@ pub(super) fn handle_run_bulk(ctx: &ToolContext, args: Value) -> Result<Value, S
     }
 }
 
+const REFERENCE_IMAGE_MAX_BYTES: u64 = 30 * 1024 * 1024;
+pub(super) const IMAGE_ASPECT_RATIOS: [&str; 5] = ["9:16", "16:9", "3:4", "4:5", "1:1"];
+
+/// Reference images only get uploaded to the user's own Flow project, so any
+/// absolute path is accepted (no allowed_folders check); it must be an
+/// existing png/jpg/jpeg/webp file of reasonable size.
+pub(super) fn resolve_reference_image(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    let path = Path::new(trimmed);
+    if trimmed.is_empty() || !path.is_absolute() {
+        return Err(format!("reference image '{trimmed}' must be an absolute path."));
+    }
+    validate_extension(path, &["png", "jpg", "jpeg", "webp"], "reference image")?;
+    let canonical = std::fs::canonicalize(path)
+        .map_err(|_| format!("reference image '{trimmed}' does not exist."))?;
+    let meta = std::fs::metadata(&canonical)
+        .map_err(|err| format!("reference image '{trimmed}': {err}"))?;
+    if !meta.is_file() {
+        return Err(format!("reference image '{trimmed}' is not a file."));
+    }
+    if meta.len() == 0 || meta.len() > REFERENCE_IMAGE_MAX_BYTES {
+        return Err(format!("reference image '{trimmed}' must be between 1 byte and 30 MB."));
+    }
+    Ok(strip_verbatim_prefix(canonical))
+}
+
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return PathBuf::from(rest);
+    }
+    path
+}
+
+/// Image ratios Flow offers; videos stay 9:16 / 16:9.
+pub(super) fn parse_aspect_ratio(raw: Option<&str>, is_image: bool) -> Result<String, String> {
+    let value = raw.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("9:16");
+    let allowed: &[&str] = if is_image { &IMAGE_ASPECT_RATIOS } else { &IMAGE_ASPECT_RATIOS[..2] };
+    if allowed.contains(&value) {
+        Ok(value.to_string())
+    } else {
+        Err(format!(
+            "Invalid aspect_ratio '{value}'. Expected one of: {}.",
+            allowed.join(", ")
+        ))
+    }
+}
+
+/// Output names are stems: any extension the caller adds is dropped and the
+/// real media extension is appended.
+pub(super) fn output_stem(raw: &str) -> String {
+    if raw.trim().trim_matches('.').is_empty() {
+        return "flow".to_string();
+    }
+    let clean = crate::mcp::file_tools::sanitize_upload_filename(raw.trim());
+    let path = Path::new(&clean);
+    let known = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "mov" | "webm"
+            )
+        });
+    let stem = if known {
+        path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string()
+    } else {
+        clean.clone()
+    };
+    let stem = stem.trim().trim_end_matches('.').to_string();
+    if stem.is_empty() { "flow".to_string() } else { stem }
+}
+
 fn validate_extension(path: &Path, allowed: &[&str], kind_label: &str) -> Result<(), String> {
     let valid = path
         .extension()
@@ -760,6 +837,212 @@ pub(super) fn handle_run_motion(ctx: &ToolContext, args: Value) -> Result<Value,
         }))
     }
 }
+const BATCH_MAX_ITEMS: usize = 200;
+const BATCH_MAX_REFS_PER_ITEM: usize = 10;
+const BATCH_MAX_PROMPT_CHARS: usize = 8000;
+pub(super) const BATCH_IMAGE_MODELS: [&str; 3] = ["Nano Banana 3", "Nano Banana 2.1", "Nano Banana 2 Lite"];
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BatchItemArgs {
+    prompt: String,
+    #[serde(default)]
+    reference_images: Vec<String>,
+    #[serde(default)]
+    filename: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RunBatchArgs {
+    items: Vec<BatchItemArgs>,
+    #[serde(default)]
+    profile_id: Option<String>,
+    #[serde(default)]
+    aspect_ratio: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    output_dir: Option<String>,
+    #[serde(default)]
+    skip_existing: Option<bool>,
+}
+
+/// One validated batch item: prompt, canvas stems of its references, output stem.
+#[cfg_attr(not(windows), allow(dead_code))]
+struct BatchItemPlan {
+    prompt: String,
+    asset_stems: Vec<String>,
+    filename: String,
+}
+
+/// Validates items and collects every distinct reference once (stem -> path),
+/// so a reference shared by several items is uploaded once per Flow project.
+fn plan_batch_items(
+    items: Vec<BatchItemArgs>,
+) -> Result<(Vec<BatchItemPlan>, Vec<(String, PathBuf)>), String> {
+    if items.is_empty() {
+        return Err("items must contain at least one entry.".into());
+    }
+    if items.len() > BATCH_MAX_ITEMS {
+        return Err(format!("items is limited to {BATCH_MAX_ITEMS} entries per batch."));
+    }
+    let mut assets: Vec<(String, PathBuf)> = Vec::new();
+    let mut plans = Vec::with_capacity(items.len());
+    for (idx, item) in items.into_iter().enumerate() {
+        let n = idx + 1;
+        let prompt = item.prompt.trim().to_string();
+        if prompt.is_empty() {
+            return Err(format!("items[{n}]: prompt is required."));
+        }
+        if prompt.chars().count() > BATCH_MAX_PROMPT_CHARS {
+            return Err(format!("items[{n}]: prompt is longer than {BATCH_MAX_PROMPT_CHARS} characters."));
+        }
+        if item.reference_images.len() > BATCH_MAX_REFS_PER_ITEM {
+            return Err(format!("items[{n}]: at most {BATCH_MAX_REFS_PER_ITEM} reference_images."));
+        }
+        let mut asset_stems = Vec::new();
+        for raw in &item.reference_images {
+            let path = resolve_reference_image(raw).map_err(|err| format!("items[{n}]: {err}"))?;
+            let file_stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("ref");
+            let stem = crate::automation::bulk_project::normalize_asset_stem(file_stem);
+            if stem.is_empty() {
+                return Err(format!("items[{n}]: reference image '{raw}' has no usable file name."));
+            }
+            match assets.iter().find(|(s, _)| s == &stem) {
+                Some((_, existing)) if existing != &path => {
+                    return Err(format!(
+                        "items[{n}]: two different reference images share the name '@{stem}' ({} and {}). Rename one of them.",
+                        existing.display(),
+                        path.display()
+                    ));
+                }
+                Some(_) => {}
+                None => assets.push((stem.clone(), path)),
+            }
+            if !asset_stems.contains(&stem) {
+                asset_stems.push(stem);
+            }
+        }
+        let filename = item
+            .filename
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(output_stem)
+            .unwrap_or_default();
+        plans.push(BatchItemPlan { prompt, asset_stems, filename });
+    }
+    Ok((plans, assets))
+}
+
+pub(super) fn handle_flow_run_batch(ctx: &ToolContext, args: Value) -> Result<Value, String> {
+    let parsed: RunBatchArgs = parse_args(args)?;
+    let aspect_ratio = parse_aspect_ratio(parsed.aspect_ratio.as_deref(), true)?;
+    let model = match parsed.model.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => BATCH_IMAGE_MODELS[0].to_string(),
+        Some(m) if BATCH_IMAGE_MODELS.contains(&m) => m.to_string(),
+        Some(other) => {
+            return Err(format!(
+                "Invalid model '{other}'. Expected one of: {}.",
+                BATCH_IMAGE_MODELS.join(", ")
+            ))
+        }
+    };
+    let (plans, assets) = plan_batch_items(parsed.items)?;
+
+    let available = service_profile_ids(ctx, "flow")?;
+    if available.is_empty() {
+        return Err("No configured Google Flow profiles are available.".into());
+    }
+    let flow_profiles = list_flow_profiles_ordered(ctx)?;
+    let start_profile_id = match parsed.profile_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => resolve_flow_profile_token_pub(&flow_profiles, raw)?,
+        None => available[0].clone(),
+    };
+
+    let sandbox = PathSandbox::from_strings(&ctx.allowed_roots()?);
+    let base_dir = match parsed.output_dir.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(dir) => sandbox.check_path(Path::new(dir))?,
+        None => ctx
+            .default_workspace_dir()
+            .ok_or_else(|| "No Workspace or Download Folder available. Specify output_dir.".to_string())?,
+    };
+    let output_dir = base_dir.join("image");
+    let item_count = plans.len();
+    let skip_existing = parsed.skip_existing.unwrap_or(false);
+
+    let app = ctx.app_handle()?;
+    #[cfg(not(windows))]
+    {
+        let _ = (app, aspect_ratio, model, plans, assets, start_profile_id, base_dir, output_dir, item_count, skip_existing);
+        Err("Flow automation requires Windows and WebView2.".into())
+    }
+
+    #[cfg(windows)]
+    {
+        use crate::automation::{batch_runtime, batch_table::BatchGlobalAsset};
+        use std::collections::HashMap;
+
+        crate::webview_manager::validate_automation_profile(&app, "flow", &start_profile_id)?;
+        let rows: Vec<HashMap<String, String>> = plans
+            .into_iter()
+            .map(|plan| {
+                let mut row = HashMap::new();
+                row.insert("prompt".to_string(), plan.prompt);
+                row.insert("filename".to_string(), plan.filename);
+                row.insert(batch_runtime::ROW_ASSETS_COLUMN.to_string(), plan.asset_stems.join("\n"));
+                row
+            })
+            .collect();
+        let global_assets: Vec<BatchGlobalAsset> = assets
+            .into_iter()
+            .map(|(stem, path)| BatchGlobalAsset {
+                name: stem,
+                path: path.to_string_lossy().into_owned(),
+                attach_image: true,
+                attach_video: false,
+            })
+            .collect();
+        let input = batch_runtime::BatchRunInput {
+            spreadsheet_path: None,
+            sheet_name: None,
+            from_row: None,
+            to_row: None,
+            skip_existing,
+            global_assets,
+            output_type: "image".into(),
+            image_prompt_enabled: true,
+            image_prompt: "{{prompt}}".into(),
+            video_prompt: String::new(),
+            image_model: model.clone(),
+            video_model: String::new(),
+            aspect_ratio: aspect_ratio.clone(),
+            quality: String::new(),
+            duration: None,
+            output_dir: base_dir.to_string_lossy().into_owned(),
+            filename_pattern: "{{filename}}".into(),
+            start_profile_id: start_profile_id.clone(),
+            rows,
+            per_row_assets: true,
+        };
+        let orch = ctx.orchestrator()?;
+        let output_dir_str = output_dir.to_string_lossy().into_owned();
+        let record = orch
+            .jobs
+            .spawn_flow_batch_job(app, input, output_dir_str.clone(), orch.leases.clone())?;
+        Ok(json!({
+            "jobId": record.job_id,
+            "kind": record.kind,
+            "status": record.status,
+            "itemCount": item_count,
+            "profileId": start_profile_id,
+            "model": model,
+            "aspectRatio": aspect_ratio,
+            "outputDir": output_dir_str,
+        }))
+    }
+}
+
 #[derive(Deserialize)]
 struct FlowToolArgs {
     action: String,
@@ -819,11 +1102,7 @@ pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value,
     let mut prompt = String::new();
     let mut ref_paths: Vec<PathBuf> = Vec::new();
     let mut output_path: Option<PathBuf> = None;
-    let aspect_ratio = match parsed.aspect_ratio.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        None | Some("9:16") => "9:16".to_string(),
-        Some("16:9") => "16:9".to_string(),
-        Some(other) => return Err(format!("Invalid aspect_ratio '{other}'. Expected '9:16' or '16:9'.")),
-    };
+    let aspect_ratio = parse_aspect_ratio(parsed.aspect_ratio.as_deref(), action_str != "generate_video")?;
     let model = match parsed
         .model
         .as_deref()
@@ -851,9 +1130,7 @@ pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value,
 
         if let Some(refs) = parsed.reference_images {
             for r in refs {
-                let p = sandbox.check_existing_file(Path::new(r.trim()))?;
-                validate_extension(&p, &["png", "jpg", "jpeg", "webp"], "reference image")?;
-                ref_paths.push(p);
+                ref_paths.push(resolve_reference_image(&r)?);
             }
         }
 
@@ -866,14 +1143,7 @@ pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value,
         let is_image = action_str == "generate_image";
         let default_ext = if is_image { "png" } else { "mp4" };
         let clean_name = match parsed.filename.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(raw) => {
-                let s = crate::mcp::file_tools::sanitize_upload_filename(raw);
-                if Path::new(&s).extension().is_none() {
-                    format!("{s}.{default_ext}")
-                } else {
-                    s
-                }
-            }
+            Some(raw) => format!("{}.{default_ext}", output_stem(raw)),
             None => {
                 let ts = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -921,5 +1191,91 @@ pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value,
             .map_err(|err| format!("flow task panicked: {err}"))?
             .map_err(|err| super::chat_studio::format_automation_error("flow", err))?;
         serde_json::to_value(res).map_err(|err| err.to_string())
+    }
+}
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("flowpilot-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn item(prompt: &str, refs: &[&Path], filename: Option<&str>) -> BatchItemArgs {
+        BatchItemArgs {
+            prompt: prompt.into(),
+            reference_images: refs.iter().map(|p| p.to_string_lossy().into_owned()).collect(),
+            filename: filename.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn image_ratios_cover_five_and_video_keeps_two() {
+        for ratio in IMAGE_ASPECT_RATIOS {
+            assert_eq!(parse_aspect_ratio(Some(ratio), true).unwrap(), ratio);
+        }
+        assert_eq!(parse_aspect_ratio(None, true).unwrap(), "9:16");
+        assert!(parse_aspect_ratio(Some("4:5"), false).is_err());
+        assert!(parse_aspect_ratio(Some("2:3"), true).is_err());
+    }
+
+    #[test]
+    fn output_names_are_stems() {
+        assert_eq!(output_stem("pin1"), "pin1");
+        assert_eq!(output_stem("pin1.png"), "pin1");
+        assert_eq!(output_stem("shot.v2"), "shot.v2");
+        assert_eq!(output_stem("  "), "flow");
+    }
+
+    #[test]
+    fn references_need_absolute_existing_images_anywhere() {
+        assert!(resolve_reference_image("ref/a.png").is_err());
+        let dir = temp_dir("refs");
+        let img = dir.join("a.png");
+        std::fs::write(&img, b"png").unwrap();
+        let txt = dir.join("a.txt");
+        std::fs::write(&txt, b"txt").unwrap();
+        assert!(resolve_reference_image(&img.to_string_lossy()).is_ok());
+        assert!(resolve_reference_image(&txt.to_string_lossy()).is_err());
+        assert!(resolve_reference_image(&dir.join("missing.png").to_string_lossy()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn batch_items_share_references_and_reject_name_clashes() {
+        let dir = temp_dir("batch");
+        let other = dir.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let baju = dir.join("baju_merah.png");
+        let tas = dir.join("tas_kulit.jpg");
+        let clash = other.join("baju_merah.png");
+        for p in [&baju, &tas, &clash] {
+            std::fs::write(p, b"img").unwrap();
+        }
+
+        let (plans, assets) = plan_batch_items(vec![
+            item("pakai @baju_merah dan @tas_kulit", &[&baju, &tas], Some("pin1.png")),
+            item("flatlay", &[&baju], None),
+        ])
+        .unwrap();
+        assert_eq!(assets.len(), 2);
+        assert_eq!(plans[0].asset_stems, vec!["baju_merah", "tas_kulit"]);
+        assert_eq!(plans[0].filename, "pin1");
+        assert_eq!(plans[1].asset_stems, vec!["baju_merah"]);
+        assert_eq!(plans[1].filename, "");
+
+        let err = plan_batch_items(vec![item("a", &[&baju], None), item("b", &[&clash], None)])
+            .err()
+            .unwrap();
+        assert!(err.contains("share the name"), "got: {err}");
+        assert!(plan_batch_items(Vec::new()).is_err());
+        assert!(plan_batch_items(vec![item("  ", &[], None)]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

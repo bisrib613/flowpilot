@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-facebook-choose-media"
+description = "Enables the facebook_choose_media command without any pre-configured scope."
+commands.allow = ["facebook_choose_media"]
+
+[[permission]]
+identifier = "deny-facebook-choose-media"
+description = "Denies the facebook_choose_media command without any pre-configured scope."
+commands.deny = ["facebook_choose_media"]

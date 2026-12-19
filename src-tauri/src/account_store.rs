@@ -80,10 +80,11 @@ fn validate(value: &serde_json::Value) -> Result<(), String> {
         let valid = valid && !id.is_empty() && id.len() <= 128
             && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
             && ids.insert(id)
-            && ["flow", "claude", "chatgpt", "dola", "leonardo", "migoo", "gemini", "aistudio", "suno", "pinterest", "threads", "shopee", "youtube"].contains(&service)
+            && ["flow", "claude", "chatgpt", "dola", "leonardo", "migoo", "gemini", "aistudio", "suno", "pinterest", "threads", "facebook", "shopee", "youtube"].contains(&service)
             && row.get("service").map_or(true, |v| v.is_string())
             && row.get("flowSessionId").map_or(true, |v| service != "flow" && v.as_str().is_some_and(|id|
                 !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')))
+            && row.get("facebookMode").map_or(true, |v| service == "facebook" && v.as_str() == Some("token"))
             && ["addedAt", "lastOpenedAt"].iter().all(|key| row.get(*key).map_or(true, |v| v.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)));
         if !valid { return Err("Invalid account data; existing files were left unchanged".into()); }
     }
@@ -105,6 +106,15 @@ mod tests {
             let mut invalid = account(); invalid[key] = value.into();
             assert!(validate(&serde_json::json!([invalid])).is_err());
         }
+        let mut token = account();
+        token["service"] = "facebook".into();
+        token["facebookMode"] = "token".into();
+        assert!(validate(&serde_json::json!([token])).is_ok());
+        token["facebookMode"] = "other".into();
+        assert!(validate(&serde_json::json!([token])).is_err());
+        let mut wrong_service = account();
+        wrong_service["facebookMode"] = "token".into();
+        assert!(validate(&serde_json::json!([wrong_service])).is_err());
     }
     #[test]
     fn corrupt_existing_index_is_never_replaced() {

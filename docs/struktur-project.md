@@ -25,7 +25,7 @@ flowpilot/
 │   └── src/
 │       ├── lib.rs                     # Entry Tauri, registrasi seluruh #[tauri::command]
 │       ├── webview_manager/           # Modul manajemen WebView2 (terpecah per tanggung jawab):
-│       │   ├── mod.rs                 # Lifecycle WebView2 (open/hide/resize/preload/close/destroy)
+│       │   ├── mod.rs                 # Lifecycle WebView2 (open/hide/resize/close/destroy)
 │       │   ├── catalog.rs             # 13 SUPPORTED_SERVICES, URL, session key, sharing sesi Flow, bookmark
 │       │   ├── win32.rs               # Environment WebView2, izin media/popup, sinkronisasi Z-order Win32
 │       │   ├── cache.rs               # Pembersihan disk cache Chromium (termasuk guard sesi bersama)
@@ -80,8 +80,8 @@ Semua service (13 layanan: `flow`, `chatgpt`, `claude`, `gemini`, `aistudio`, `s
 
 | Tauri Command | Fungsi Rust | Perilaku Nyata |
 | :--- | :--- | :--- |
-| `prepare_workspace` | `webview_manager::prepare_workspace` | Membuka/menampilkan profil aktif, menyembunyikan profil aktif sebelumnya secara atomik, dan memangkas cache di luar target preload. |
-| `preload_workspace` | `webview_manager::preload_workspace` | Membuat WebView2 tetangga tersembunyi di background (di-skip otomatis untuk `youtube` dan `shopee`, atau saat Preload = `Off`). |
+| `prepare_workspace` | `webview_manager::prepare_workspace` | Membuka/menampilkan profil aktif, menyembunyikan profil aktif sebelumnya secara atomik. Profil yang pernah dibuka tetap di cache sampai ditutup manual atau total lewat 16 (LRU). |
+| `close_profiles` | `webview_manager::close_profiles` | Menutup beberapa profil satu service dari menu klik kanan tab profil (Close, Close left/right, Close all left/right). Profil yang sedang download atau dipakai automation dilewati. |
 | `show_workspace` | `webview_manager::open` | Menampilkan kembali WebView2 aktif (mis. setelah menutup Bookmark Manager). |
 | `hide_workspace` | `webview_manager::hide` | **Menyembunyikan** (`webview.hide()`) WebView2 aktif tanpa menghapusnya dari RAM; dipanggil saat `FlowShell` unmount atau membuka Bookmark Manager. |
 | `resize_workspace` | `webview_manager::resize` | Menyesuaikan posisi & ukuran child WebView2 saat bounds container berubah. |

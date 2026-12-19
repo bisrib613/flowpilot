@@ -10247,6 +10247,7 @@ const Cd = [
   "suno",
   "pinterest",
   "threads",
+  "facebook",
   "shopee",
   "youtube"
 ], ds = {
@@ -10261,6 +10262,7 @@ const Cd = [
   suno: "Suno",
   pinterest: "Pinterest",
   threads: "Threads",
+  facebook: "Facebook",
   shopee: "Shopee",
   youtube: "YouTube"
 }, it = [
@@ -10597,7 +10599,7 @@ function m4() {
           <div class="card-head">
             <div>
               <div class="profile-title-line">
-                <strong>${e.kind === "motion_control" ? "Motion Control" : "Bulk Video"}</strong>
+                <strong>${e.kind === "motion_control" ? "Motion Control" : e.kind === "flow_batch" ? "Flow Batch" : "Bulk Video"}</strong>
                 <span class="badge ${a}">${X(e.status)}</span>
                 <span class="muted">Phase: ${X(e.phase)}</span>
               </div>

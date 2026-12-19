@@ -43,7 +43,7 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition {
             name: "flowpilot_studio",
-            description: "Open the interactive Flowpilot Studio MCP App dashboard in the side pane or sidebar (12-service profile explorer, live Bulk Video and Motion Control job progress monitor with Cancel, active browser lease manager, and Google Flow credit calculator).",
+            description: "Open the interactive Flowpilot Studio MCP App dashboard in the side pane or sidebar (service profile explorer, live Bulk Video and Motion Control job progress monitor with Cancel, active browser lease manager, and Google Flow credit calculator).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -105,13 +105,13 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "job_status",
-            description: "Query status ('queued', 'running', 'done', 'error', 'cancelled'), phase, progressPercent, recent logs, outputDir, outputPath, outputPaths, and error for an async Bulk Video or Motion Control job.",
+            description: "Query status ('queued', 'running', 'done', 'error', 'cancelled'), phase, progressPercent, recent logs, outputDir, outputPath, outputPaths, and error for an async Bulk Video, Motion Control, or Flow Batch job.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "job_id": {
                         "type": "string",
-                        "description": "UUID job ID returned by flow_run_bulk or flow_run_motion."
+                        "description": "UUID job ID returned by flow_run_bulk, flow_run_motion, or flow_run_batch."
                     }
                 },
                 "required": ["job_id"],
@@ -421,7 +421,7 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                     "reference_images": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Optional list of absolute local image paths inside allowed_folders. Checked by filename on the Flow canvas (reused if already present in project_url, uploaded otherwise)."
+                        "description": "Optional list of absolute local image paths (png/jpg/jpeg/webp, max 30 MB each; any folder, allowed_folders not required). Checked by filename on the Flow canvas (reused if already present in project_url, uploaded otherwise)."
                     },
                     "project_url": {
                         "type": "string",
@@ -433,7 +433,7 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                     },
                     "filename": {
                         "type": "string",
-                        "description": "Optional output filename (e.g. 'hero.png' or 'shot1.mp4'). Defaults to a generated timestamped name."
+                        "description": "Optional output filename stem without extension (e.g. 'hero' or 'shot1'); the media extension is added automatically and any extension given is dropped. Defaults to a generated timestamped name."
                     },
                     "profile_id": {
                         "type": "string",
@@ -441,8 +441,8 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                     },
                     "aspect_ratio": {
                         "type": "string",
-                        "enum": ["9:16", "16:9"],
-                        "description": "Output aspect ratio (default: '9:16')."
+                        "enum": ["9:16", "16:9", "3:4", "4:5", "1:1"],
+                        "description": "Output aspect ratio (default: '9:16'). generate_image accepts all five; generate_video only '9:16' or '16:9'."
                     },
                     "model": {
                         "type": "string",
@@ -468,6 +468,43 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                     }
                 },
                 "required": ["action"],
+                "additionalProperties": false
+            }),
+            meta: None,
+        },
+        ToolDefinition {
+            name: "flow_run_batch",
+            description: "Generate many images on Google Flow in one background job. One browser and one Flow project are reused across items (a new project only after 40 generations), items run in order, references shared by several items are uploaded once per project, and profiles fail over automatically when credits run out. Returns jobId immediately: poll job_status (live outputPaths, recent_logs, progress) and stop with job_cancel. IMPORTANT: consumes real Google Flow credits (one per item) — never call just to test. Write @name inline in a prompt (name = reference file name without extension) to place that reference at that position; references not mentioned are still attached via Ingredients.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "prompt": { "type": "string", "description": "Image prompt. Optional @name mentions of this item's reference_images." },
+                                "reference_images": {
+                                    "type": "array",
+                                    "maxItems": 10,
+                                    "items": { "type": "string" },
+                                    "description": "Absolute local image paths (png/jpg/jpeg/webp, max 30 MB; any folder). Different files must not share a file name."
+                                },
+                                "filename": { "type": "string", "description": "Output file name without extension (e.g. 'pin1'). Omit to keep Flow's download name." }
+                            },
+                            "required": ["prompt"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "profile_id": { "type": "string", "description": "Flow profile to start with (from service_list_profiles). Defaults to the first Flow profile; others are used on credit failover unless bulk-excluded." },
+                    "aspect_ratio": { "type": "string", "enum": ["9:16", "16:9", "3:4", "4:5", "1:1"], "description": "Image aspect ratio for every item (default '9:16')." },
+                    "model": { "type": "string", "enum": ["Nano Banana 3", "Nano Banana 2.1", "Nano Banana 2 Lite"], "description": "Image model (default 'Nano Banana 3')." },
+                    "output_dir": { "type": "string", "description": "Destination folder inside allowed_folders; images go to its 'image' subfolder. Defaults to Workspace / Download Folder." },
+                    "skip_existing": { "type": "boolean", "description": "Skip items whose filename already exists in the output folder (default false; otherwise a numbered copy is written)." }
+                },
+                "required": ["items"],
                 "additionalProperties": false
             }),
             meta: None,

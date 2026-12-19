@@ -19,8 +19,6 @@ const SETTINGS_TABS = [
 export default function SettingsView({
   settingsTab,
   setSettingsTab,
-  preloadSides,
-  setPreloadSides,
   profile,
   onAvatarChange,
   onNameChange,
@@ -31,8 +29,6 @@ export default function SettingsView({
 }: {
   settingsTab: string
   setSettingsTab: (tab: string) => void
-  preloadSides: number
-  setPreloadSides: (sides: number) => void
   profile: { name: string; avatar: string | null }
   onAvatarChange: (avatar: string) => void
   onNameChange: (name: string) => void
@@ -86,35 +82,6 @@ export default function SettingsView({
             <DownloadSettings />
             <GoogleReLoginSettings onEnabled={onCheckFlowProfiles} />
             <NameGeneratorSettings />
-            <section className="settings-card">
-              <div>
-                <h2>Account preload</h2>
-                <p>
-                  Keep nearby profiles ready on each side of the current profile per service. Higher values use more memory.
-                </p>
-              </div>
-              <div className="settings-field-row">
-                <label htmlFor="preload-sides">Accounts per side</label>
-                <select
-                  id="preload-sides"
-                  value={preloadSides}
-                  onChange={(event) => {
-                    const value = Number(event.target.value)
-                    setPreloadSides(value)
-                    localStorage.setItem("flowpilot-preload-sides", String(value))
-                  }}
-                >
-                  {[0, 1, 2, 3, 4, 5].map((value) => (
-                    <option key={value} value={value}>
-                      {value === 0 ? "Off" : value}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <p>
-                Preloads {2 * preloadSides} nearby profiles on each profile open. Opened profiles stay ready until 16 are open in total, then the least recently used close. Shortcut tabs stay unaffected.
-              </p>
-            </section>
             <SettingsSheet
               profile={profile}
               onAvatarChange={onAvatarChange}

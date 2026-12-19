@@ -76,6 +76,41 @@ pub(crate) struct BatchRunInput {
     pub(crate) filename_pattern: String,
     #[serde(default)]
     pub(crate) start_profile_id: String,
+    /// Inline rows used when no spreadsheet is given (MCP `flow_run_batch`).
+    #[serde(default)]
+    pub(crate) rows: Vec<HashMap<String, String>>,
+    /// When true, each row's `ROW_ASSETS_COLUMN` cell (newline-separated asset
+    /// names) limits which Global Assets that row attaches.
+    #[serde(default)]
+    pub(crate) per_row_assets: bool,
+}
+
+pub(crate) const ROW_ASSETS_COLUMN: &str = "__assets";
+
+/// Keeps only the refs a row asked for; refs that are not Global Assets
+/// (row-cell images) always stay.
+fn retain_row_assets(
+    refs: &mut Vec<BatchRefSource>,
+    row: &HashMap<String, String>,
+    global_assets: &[BatchGlobalAsset],
+) {
+    let wanted: Vec<String> = row
+        .get(ROW_ASSETS_COLUMN)
+        .map(|cell| {
+            cell.lines()
+                .map(|name| normalize_asset_stem(name.trim()))
+                .filter(|name| !name.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let global_stems: Vec<String> = global_assets
+        .iter()
+        .map(|asset| normalize_asset_stem(asset.name.trim()))
+        .collect();
+    refs.retain(|r| {
+        let stem = r.canvas_stem();
+        !global_stems.iter().any(|g| g == stem) || wanted.iter().any(|w| w == stem)
+    });
 }
 
 fn default_true() -> bool {
@@ -171,7 +206,7 @@ fn emit(
     );
 }
 
-fn ordered_flow_profiles(app: &AppHandle, start_profile_id: &str) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn ordered_flow_profiles(app: &AppHandle, start_profile_id: &str) -> Result<Vec<(String, String)>, String> {
     let excluded = load_settings(app)
         .map(|s| s.excluded_profile_ids)
         .unwrap_or_default();
@@ -535,6 +570,14 @@ pub(crate) fn run(app: AppHandle, input: BatchRunInput) -> Result<BatchSummary, 
                     }
                 })
                 .collect()
+        } else if !input.rows.is_empty() {
+            input
+                .rows
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(idx, row)| (idx + 1, row))
+                .collect()
         } else {
             vec![(1, HashMap::new())]
         };
@@ -659,7 +702,12 @@ pub(crate) fn run(app: AppHandle, input: BatchRunInput) -> Result<BatchSummary, 
                 use_step1_image,
                 None,
             ) {
-                Ok(plan) => Some(plan),
+                Ok(mut plan) => {
+                    if input.per_row_assets {
+                        retain_row_assets(&mut plan.refs, &row, &input.global_assets);
+                    }
+                    Some(plan)
+                }
                 Err(reason) => {
                     done += 1;
                     failed_lines.push(BatchFailedLine {
@@ -945,6 +993,7 @@ pub(crate) fn run(app: AppHandle, input: BatchRunInput) -> Result<BatchSummary, 
                     done += 1;
                     succeeded += 1;
                     row_done = true;
+                    let _ = app.emit("batch-output", saved_path.to_string_lossy().into_owned());
                     emit(
                         &app,
                         "info",
@@ -1105,4 +1154,46 @@ pub(crate) fn run(app: AppHandle, input: BatchRunInput) -> Result<BatchSummary, 
     }
 
     Ok(summary)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asset(name: &str) -> BatchGlobalAsset {
+        BatchGlobalAsset {
+            name: name.into(),
+            path: format!(r"D:\ref\{name}.png"),
+            attach_image: true,
+            attach_video: true,
+        }
+    }
+
+    #[test]
+    fn rows_keep_only_their_own_global_assets() {
+        let assets = vec![asset("baju_merah"), asset("tas_kulit"), asset("sepatu")];
+        let mut refs: Vec<BatchRefSource> = assets
+            .iter()
+            .map(|a| BatchRefSource::LocalFile {
+                path: PathBuf::from(&a.path),
+                canvas_stem: a.name.clone(),
+            })
+            .collect();
+        refs.push(BatchRefSource::RemoteUrl {
+            url: "https://example.com/x.png".into(),
+            canvas_stem: "r1_photo".into(),
+        });
+        let mut row = HashMap::new();
+        row.insert(ROW_ASSETS_COLUMN.to_string(), "baju_merah\nsepatu".to_string());
+        retain_row_assets(&mut refs, &row, &assets);
+        let stems: Vec<&str> = refs.iter().map(|r| r.canvas_stem()).collect();
+        assert_eq!(stems, vec!["baju_merah", "sepatu", "r1_photo"]);
+
+        let mut none = vec![BatchRefSource::LocalFile {
+            path: PathBuf::from(r"D:\ref\tas_kulit.png"),
+            canvas_stem: "tas_kulit".into(),
+        }];
+        retain_row_assets(&mut none, &HashMap::new(), &assets);
+        assert!(none.is_empty());
+    }
 }

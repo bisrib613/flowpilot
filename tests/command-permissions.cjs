@@ -12,6 +12,7 @@ const invoked = new Set([
   'src/hooks/useBookmarks.ts',
   'src/hooks/useProfileDragReorder.ts',
   'src/components/FlowShell.tsx',
+  'src/components/FacebookPageView.tsx',
   'src/components/settings/DownloadSettings.tsx',
   'src/components/settings/GoogleReLoginSettings.tsx',
   'src/components/settings/NameGeneratorSettings.tsx',
@@ -35,7 +36,7 @@ test('registered application commands are declared in the build manifest', () =>
 })
 test('local UI commands are registered and granted by the main capability', () => {
   assert.ok(invoked.has('prepare_workspace'))
-  assert.ok(invoked.has('preload_workspace'))
+  assert.ok(invoked.has('close_profiles'))
   assert.ok(invoked.has('close_workspaces'))
   assert.deepEqual([...invoked].filter(name => !registered.has(name)), [])
   assert.deepEqual([...invoked].filter(name => !capability.permissions.includes(`allow-${name.replaceAll('_', '-')}`)), [])
@@ -45,6 +46,6 @@ test('workspace management grants stay local', () => {
   assert.equal(capability.remote, undefined)
   for (const file of fs.readdirSync('src-tauri/capabilities').filter(name => name.endsWith('.json'))) {
     const entry = JSON.parse(read(`src-tauri/capabilities/${file}`))
-    if (entry.remote) assert.ok(!entry.permissions.some(name => ['allow-prepare-workspace', 'allow-preload-workspace', 'allow-close-workspaces', 'allow-name-generator-status', 'allow-name-generator-save-key', 'allow-name-generator-disable'].includes(name)))
+    if (entry.remote) assert.ok(!entry.permissions.some(name => ['allow-prepare-workspace', 'allow-close-profiles', 'allow-close-workspaces', 'allow-name-generator-status', 'allow-name-generator-save-key', 'allow-name-generator-disable'].includes(name)))
   }
 })

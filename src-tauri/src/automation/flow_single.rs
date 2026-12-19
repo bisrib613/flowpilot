@@ -470,7 +470,12 @@ pub(crate) fn run(app: AppHandle, req: FlowSingleRequest) -> Result<FlowSingleRe
                 step(&browser, "mode", json!("chrome_extension"))?;
                 pause(Pace::ActionSettle, no_cancel)?;
             }
-            let crop_mode = if req.aspect_ratio == "16:9" { "crop_16_9" } else { "crop_9_16" };
+            // flow.js accepts crop_* tokens and any plain "N:M" ratio from the menu.
+            let crop_mode = match req.aspect_ratio.as_str() {
+                "16:9" => "crop_16_9",
+                "9:16" | "" => "crop_9_16",
+                other => other,
+            };
             step(&browser, "mode", json!(crop_mode))?;
             pause(Pace::ActionSettle, no_cancel)?;
             if !req.model.trim().is_empty() {

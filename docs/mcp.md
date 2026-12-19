@@ -41,7 +41,7 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 
 ---
 
-## 4. Daftar Lengkap 32 MCP Tools
+## 4. Daftar Lengkap MCP Tools
 
 ### Profil, Status Job, & Studio
 | Tool | Fungsi |
@@ -59,7 +59,8 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 | `flow_run_bulk` | Menjalankan Bulk Video (Single `videos[]` atau Short Drama `episodes[]`), revisi klip (`selected_clips` + `force_regenerate`), & filter profil |
 | `bulk_set_excluded_profiles` | Menambah (`mode: "add"`, default) atau mengeluarkan (`mode: "remove"`) profil Flow dari daftar exclude Bulk Video, Flow Generation, Motion Control & failover; profil lain di daftar tetap tersimpan |
 | `bulk_set_stop_episode` | Mengatur berhenti rapi setelah Episode N selesai digabung |
-| `flow` | Generate satuan Google Flow (`generate_image`, `generate_video`) atau `accept_cookies` tanpa membuat folder temp Bulk; mendukung `model` (`Nano Banana 3` / `2.1` / `2 Lite`, `Veo 3.1`, `Omni 1.2 Flash`), `project_url` opsional & `reference_images[]` (`@mention` bersifat opsional) |
+| `flow` | Generate satuan Google Flow (`generate_image`, `generate_video`) atau `accept_cookies` tanpa membuat folder temp Bulk; mendukung `model` (`Nano Banana 3` / `2.1` / `2 Lite`, `Veo 3.1`, `Omni 1.2 Flash`), `project_url` opsional & `reference_images[]` (full path di folder mana pun, tidak perlu `allowed_folders`; `@mention` bersifat opsional). `aspect_ratio` gambar: `9:16`, `16:9`, `3:4`, `4:5`, `1:1` (video hanya `9:16`/`16:9`). `filename` ditulis tanpa ekstensi |
+| `flow_run_batch` | Generate banyak gambar dalam satu job background: `items[]` berisi `prompt`, `reference_images[]` (full path), dan `filename` (tanpa ekstensi). Satu browser dan satu project Flow dipakai bersama, referensi yang sama di-upload sekali, profil pindah otomatis kalau kredit habis. Pilihan `model` (`Nano Banana 3` / `2.1` / `2 Lite`) dan `aspect_ratio`. Hasil di subfolder `image` dari `output_dir`; pantau dengan `job_status`, hentikan dengan `job_cancel` |
 | `flow_run_motion` | Menjalankan job Motion Control (gambar + video referensi; mendukung `quality` `360p`/`720p`/`1080p`, `smart_compress` opsional, dan `@video`/`@image` inline opsional) |
 
 ### Chat Langsung (ChatGPT & Claude)
@@ -95,6 +96,17 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 | `files_mkdir` | Membuat folder baru (termasuk subfolder bertingkat) di dalam `allowed_folders` |
 | `files_move` | Memindahkan atau me-rename file maupun folder di dalam `allowed_folders` (otomatis memindahkan ke dalam folder jika tujuan adalah direktori yang sudah ada) |
 
+### Facebook Page (Graph API, tanpa browser)
+| Tool | Fungsi |
+| :--- | :--- |
+| `facebook_pages` | Melihat Page Facebook yang sudah terhubung per profil Facebook (id, nama, masa berlaku token). Token tidak pernah dikirim ke MCP |
+| `facebook_post` | Posting atau menjadwalkan (`schedule_at`, minimal 10 menit ke depan) ke Page: teks, `link`, 1–10 foto (satu postingan multi-foto, maks 10 MB per foto) atau satu video (maks 1 GB). File harus berada di `allowed_folders` |
+| `facebook_posts` | Melihat post terbaru (atau terjadwal dengan `scheduled: true`) dari sebuah Page: id, teks, waktu, gambar, url, jumlah reaksi/komentar/share. Mendukung paging lewat `after` |
+| `facebook_post_update` | Mengedit teks post, menayangkan post terjadwal sekarang (`publish_now`), atau memindah jadwal (`schedule_at`) |
+| `facebook_post_delete` | Menghapus post secara permanen |
+
+Cara menghubungkan: di service **Facebook** klik **Add account**, pilih mode **Token**, lalu tempel access token (Page token atau user token) yang dibuat di Graph API Explorer dengan izin `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`. Perpanjang token di Access Token Debugger supaya tidak kedaluwarsa. Token disimpan di Windows Credential Manager. Membuka profil Token menampilkan daftar Page dengan tab **Recent posts**, **Scheduled**, dan **Add post** (edit, hapus, tayangkan sekarang, ubah jadwal, buka di browser); token bisa diganti lewat **Replace token**. Facebook bisa menolak edit pada post yang tidak dibuat lewat API. API resmi Facebook tidak mendukung posting ke profil pribadi atau Grup; untuk itu gunakan `browser_open` dengan service `facebook`.
+
 ### MCP Resources (Template & App)
 - `flowpilot://templates/bulk-project.json`: Kerangka JSON Single Video (`videos[]`)
 - `flowpilot://templates/bulk-drama.json`: Kerangka JSON Short Drama (`episodes[]`)
@@ -108,3 +120,4 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 - *"Revisi cuma Episode 3 Klip 2 dari proyek THE WRONG NUMBER, jangan ubah klip lain."*
 - *"Buka AI Studio pakai profil Flow pertama, generate voice narasi ini lalu download file .wav-nya."*
 - *"Minta Claude bikinkan script 5 episode short drama lalu langsung jalankan di Bulk Video."*
+- *"Posting 3 foto produk dari folder `promo` ke Page Toko Satu dengan caption ini, jadwalkan besok jam 19.00 WIB."*

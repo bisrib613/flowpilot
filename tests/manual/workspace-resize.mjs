@@ -48,7 +48,7 @@ await page.addInitScript(() => {
           "resize_workspace",
           "navigate_service_bookmark",
           "close_workspaces",
-          "preload_workspace",
+          "close_profiles",
         ].includes(cmd)
       ) {
         window.events.push({ cmd, phase: "start", id: args?.accountId, args });

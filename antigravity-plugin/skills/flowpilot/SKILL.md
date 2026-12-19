@@ -15,9 +15,9 @@ Flowpilot exposes an authenticated Windows WebView2 multi-profile runtime and me
 
 ## Supported Services (No Default Service)
 
-Flowpilot treats all 13 services as peers and has **no default service**:
+Flowpilot treats all 14 services as peers and has **no default service**:
 - Creative: `flow` (`https://flow.google.com/`), `chatgpt` (`https://chatgpt.com/`), `claude` (`https://claude.ai/`), `gemini` (`https://gemini.google.com/app`), `aistudio` (`https://aistudio.google.com/`), `dola` (`https://www.dola.com/`), `leonardo` (`https://app.leonardo.ai/`), `migoo` (`https://migoo.ai/home`), `suno` (`https://suno.com/`)
-- Social & Commerce: `youtube` (`https://studio.youtube.com/`), `pinterest` (`https://www.pinterest.com/`), `threads` (`https://www.threads.com/`), `shopee` (`https://shopee.co.id/`)
+- Social & Commerce: `youtube` (`https://studio.youtube.com/`), `pinterest` (`https://www.pinterest.com/`), `threads` (`https://www.threads.com/`), `facebook` (`https://www.facebook.com/`), `shopee` (`https://shopee.co.id/`)
 
 ## Workflow Playbooks
 
@@ -45,7 +45,8 @@ Flowpilot treats all 13 services as peers and has **no default service**:
    - Poll `job_status` (`job_id`) until `status` is `done`, `error`, or `cancelled`. Even while `status` is `queued` or `running`, `job_status` exposes `outputDir` and appends each finished episode MP4 to `outputPaths` in real time.
 
 ### 3. Single-Shot Flow Studio (`flow`) & Motion Control (`flow_run_motion`)
-1. **Direct single-shot Flow (`flow`)**: Use `flow` (`action: "generate_image"`, `"generate_video"`, or `"accept_cookies"`) for one-off generation without creating Bulk temp folders. Pass `reference_images[]` as full local paths inside `allowed_folders` (Flowpilot checks the canvas by filename and reuses existing assets). Pass the returned `project_url` into follow-up calls to chain image-to-video in the same project.
+1. **Direct single-shot Flow (`flow`)**: Use `flow` (`action: "generate_image"`, `"generate_video"`, or `"accept_cookies"`) for one-off generation without creating Bulk temp folders. Pass `reference_images[]` as absolute local image paths (any folder; `allowed_folders` is only required for `output_dir`). Flowpilot checks the canvas by filename and reuses existing assets. Image `aspect_ratio` can be `9:16`, `16:9`, `3:4`, `4:5`, or `1:1` (video: `9:16`/`16:9` only); `filename` is a stem without extension. Pass the returned `project_url` into follow-up calls to chain image-to-video in the same project.
+   - **Many images (`flow_run_batch`)**: For two or more images, prefer one `flow_run_batch` call over repeated `flow` calls. Each item has `prompt`, optional `reference_images[]`, and optional `filename` stem; one browser and project are reused, shared references upload once, and profiles fail over on credits. Choose `model` (`Nano Banana 3` default, `Nano Banana 2.1`, `Nano Banana 2 Lite`) and `aspect_ratio`. It returns `jobId`; poll `job_status` (saved images appear in `outputPaths`) and use `job_cancel` to stop. Two different reference files must not share a file name, because `@name` is the file name without extension.
 2. **`@mention` is OPTIONAL**: Neither `flow`, `flow_run_bulk`, nor `flow_run_motion` (`override` mode) requires `@` tokens in the prompt. If omitted, references are automatically attached via the `+` Ingredients bar; if written inline in a sentence, their exact inline position is preserved.
 3. **Never test-spend credits**: `flow` (`generate_image`/`generate_video`), `flow_run_bulk`, and `flow_run_motion` consume real Google Flow credits — never invoke them merely to "test" unless explicitly instructed by the user.
 4. **Motion Control (`flow_run_motion`)**: Verify both `image_path` (.png/.jpg/.webp) and `video_path` (.mp4/.mov/.webm) reside inside an allowed sandbox folder via `files_list`. Supports `quality` (`360p`/`720p`/`1080p`) and `smart_compress` (fit up to `1.5x` to reduce segments). Poll `job_status` (`job_id`) until `status` reaches `done`, `error`, or `cancelled`.
@@ -59,3 +60,9 @@ Flowpilot treats all 13 services as peers and has **no default service**:
      - Sign-in popups (e.g. "Continue with Google"): when a click opens a popup, `window` becomes `"popup"` and every browser tool acts on the popup until it closes, then returns to the main window. Use `browser_navigate` with `action: "close_popup"` to close a stuck popup.
      - Google sign-in buttons and One Tap live in cross-origin iframes listed under `frames` in `browser_snapshot`; they have no refs, so take `browser_screenshot` and click by `x`/`y`.
   4. **Always call `browser_close`** as soon as the browser workflow finishes so the exclusive `(service, profile_id)` lease is released for Bulk Video, Motion Control, or chat tools.
+
+### 5. Facebook Page Posts (`facebook_post`)
+1. Call `facebook_pages` to list connected Pages (`profile_id`, `pages[].id`, `pages[].name`, `expiresAt`). If none is connected, tell the user to open Facebook > Add account in Flowpilot, choose Token and paste a Page or user access token; never ask for the token in chat.
+2. Call `facebook_post` with `page` (id or exact name), `message`, and either `link`, `photos` (1-10 local paths inside `allowed_folders`) or one `video`. Pass `schedule_at` (RFC 3339 with zone, e.g. `2026-12-20T19:00:00+07:00`, at least 10 minutes ahead) to schedule instead of publishing now.
+3. Posts are public: confirm the final text, media and Page with the user before calling `facebook_post`. It uses the Graph API and takes no browser lease. Personal timelines and Groups are not supported by the API; use `browser_open` with service `facebook` only when the user asks for those.
+4. To explore a Page: `facebook_posts` lists recent posts (or scheduled ones with `scheduled: true`); `facebook_post_update` edits text, publishes a scheduled post now or reschedules it; `facebook_post_delete` deletes permanently. Confirm edits and deletions with the user first. Each post has a `url` the user can open.

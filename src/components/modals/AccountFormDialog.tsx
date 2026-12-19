@@ -16,6 +16,11 @@ export default function AccountFormDialog({
   setGoogleAccountEmail,
   addAccountError,
   setAddAccountError,
+  facebookMode,
+  setFacebookMode,
+  facebookToken,
+  setFacebookToken,
+  submitting,
   onClose,
   onSubmit,
 }: {
@@ -33,6 +38,11 @@ export default function AccountFormDialog({
   setGoogleAccountEmail: (email: string) => void
   addAccountError: string
   setAddAccountError: (err: string) => void
+  facebookMode: "normal" | "token"
+  setFacebookMode: (mode: "normal" | "token") => void
+  facebookToken: string
+  setFacebookToken: (token: string) => void
+  submitting: boolean
   onClose: () => void
   onSubmit: () => void
 }) {
@@ -48,6 +58,8 @@ export default function AccountFormDialog({
   )
   const availableFlowAccounts = flowAccounts.filter((a) => !linkedFlowIds.has(a.id))
   const serviceLabel = SERVICES[activeService].shortName
+  const facebookChoice = !renamingAccount && activeService === "facebook"
+  const tokenMode = facebookChoice && facebookMode === "token"
 
   return (
     <div className="overlay">
@@ -100,7 +112,7 @@ export default function AccountFormDialog({
             )}
           </>
         ) : (
-          !renamingAccount && activeService !== "flow" && availableFlowAccounts.length > 0 && (
+          !renamingAccount && !tokenMode && activeService !== "flow" && availableFlowAccounts.length > 0 && (
             <>
               <label className="field-label" htmlFor="flow-session">
                 Session (optional)
@@ -136,6 +148,58 @@ export default function AccountFormDialog({
               )}
             </>
           )
+        )}
+        {facebookChoice && (
+          <fieldset className="mode-choice">
+            <legend className="field-label">Mode</legend>
+            <label>
+              <input
+                type="radio"
+                name="facebook-mode"
+                checked={facebookMode === "normal"}
+                onChange={() => {
+                  setFacebookMode("normal")
+                  setAddAccountError("")
+                }}
+              />
+              Normal · sign in with the browser
+            </label>
+            <label>
+              <input
+                type="radio"
+                name="facebook-mode"
+                checked={facebookMode === "token"}
+                onChange={() => {
+                  setFacebookMode("token")
+                  setFlowSessionId("")
+                  setAddAccountError("")
+                }}
+              />
+              Token · manage Pages through the Graph API
+            </label>
+          </fieldset>
+        )}
+        {tokenMode && (
+          <>
+            <label className="field-label" htmlFor="facebook-token">
+              Access token
+            </label>
+            <input
+              id="facebook-token"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={facebookToken}
+              onChange={(event) => {
+                setFacebookToken(event.target.value)
+                setAddAccountError("")
+              }}
+              placeholder="Paste a Page or user access token"
+            />
+            <p className="session-note">
+              Needs pages_show_list, pages_manage_posts and pages_read_engagement. A user token adds every Page it manages. The token is kept in Windows Credential Manager.
+            </p>
+          </>
         )}
         <label className="field-label" htmlFor="account-name">
           Profile name
@@ -181,11 +245,11 @@ export default function AccountFormDialog({
           </p>
         )}
         <div className="dialog-actions">
-          <button className="secondary" onClick={onClose}>
+          <button className="secondary" disabled={submitting} onClick={onClose}>
             Cancel
           </button>
-          <button className="primary" onClick={onSubmit}>
-            {renamingAccount ? "Save name" : "Add account"}
+          <button className="primary" disabled={submitting} onClick={onSubmit}>
+            {renamingAccount ? "Save name" : submitting ? "Connecting…" : "Add account"}
           </button>
         </div>
       </div>

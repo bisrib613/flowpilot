@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-facebook-publish"
+description = "Enables the facebook_publish command without any pre-configured scope."
+commands.allow = ["facebook_publish"]
+
+[[permission]]
+identifier = "deny-facebook-publish"
+description = "Denies the facebook_publish command without any pre-configured scope."
+commands.deny = ["facebook_publish"]

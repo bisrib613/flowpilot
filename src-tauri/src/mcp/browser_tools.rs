@@ -266,7 +266,7 @@ pub(crate) fn list_browser_tools() -> Vec<ToolDefinition> {
     let defs = vec![
         ToolDefinition {
             name: "browser_open",
-            description: "Open an interactive authenticated Flowpilot WebView2 session for an explicit service and profile, returning session_id ('br_...'). Service guide: default image = 'flow' (Nano Banana); default video = 'flow' (Veo 3.1/Omni; prefer flow_run_bulk/flow_run_motion); voice/TTS .wav = 'aistudio' (/generate-speech); music = 'suno'; chat/code = 'chatgpt'/'claude' (prefer chatgpt_prompt/claude_prompt) or 'gemini'; social/commerce = 'pinterest'/'threads'/'shopee'/'youtube'. LOW PRIORITY (only use when explicitly requested by user): 'leonardo', 'dola' (Seedance 2.5), 'migoo' (Seedance 2.5). Web downloads save automatically to Download Folder (files_list). Holds an exclusive lease until browser_close or 10m idle.",
+            description: "Open an interactive authenticated Flowpilot WebView2 session for an explicit service and profile, returning session_id ('br_...'). Service guide: default image = 'flow' (Nano Banana); default video = 'flow' (Veo 3.1/Omni; prefer flow_run_bulk/flow_run_motion); voice/TTS .wav = 'aistudio' (/generate-speech); music = 'suno'; chat/code = 'chatgpt'/'claude' (prefer chatgpt_prompt/claude_prompt) or 'gemini'; social/commerce = 'pinterest'/'threads'/'facebook'/'shopee'/'youtube' (Facebook Page posts: prefer facebook_post). LOW PRIORITY (only use when explicitly requested by user): 'leonardo', 'dola' (Seedance 2.5), 'migoo' (Seedance 2.5). Web downloads save automatically to Download Folder (files_list). Holds an exclusive lease until browser_close or 10m idle.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::webview::WebviewBuilder;
-use tauri::{AppHandle, Manager, Runtime, WebviewUrl};
+use tauri::{Manager, Runtime, WebviewUrl};
 use crate::webview_health::ViewHealth;
 
 #[cfg(windows)]
@@ -235,21 +235,4 @@ pub(super) fn sync_child_z_order<R: Runtime>(webview: &tauri::Webview<R>, to_top
 #[cfg(not(windows))]
 pub(super) fn sync_child_z_order<R: Runtime>(_webview: &tauri::Webview<R>, _to_top: bool) {}
 
-
-#[cfg(windows)]
-pub(super) fn main_window_blocked_by_modal<R: Runtime>(app: &AppHandle<R>) -> bool {
-    use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
-    let Some(window) = app.get_window("main") else {
-        return false;
-    };
-    let Ok(hwnd) = window.hwnd() else {
-        return false;
-    };
-    unsafe { !IsWindowEnabled(hwnd).as_bool() }
-}
-
-#[cfg(not(windows))]
-pub(super) fn main_window_blocked_by_modal<R: Runtime>(_app: &AppHandle<R>) -> bool {
-    false
-}
 

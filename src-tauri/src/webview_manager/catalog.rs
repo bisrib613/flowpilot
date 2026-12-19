@@ -3,7 +3,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::{touch_account, WebviewManager, WEBVIEW_LABEL_PREFIX};
-pub(crate) const SUPPORTED_SERVICES: [&str; 13] = [
+pub(crate) const SUPPORTED_SERVICES: [&str; 14] = [
     "flow",
     "chatgpt",
     "claude",
@@ -15,6 +15,7 @@ pub(crate) const SUPPORTED_SERVICES: [&str; 13] = [
     "suno",
     "pinterest",
     "threads",
+    "facebook",
     "shopee",
     "youtube",
 ];
@@ -32,6 +33,7 @@ pub(crate) fn canonical_service_id(raw: &str) -> Result<&'static str, String> {
         "suno" => Ok("suno"),
         "pinterest" => Ok("pinterest"),
         "threads" => Ok("threads"),
+        "facebook" => Ok("facebook"),
         "shopee" => Ok("shopee"),
         "youtube" => Ok("youtube"),
         other => Err(format!(
@@ -54,6 +56,7 @@ pub(crate) fn service_url(service: &str) -> Result<&'static str, String> {
         "claude" => Ok("https://claude.ai/"),
         "pinterest" => Ok("https://www.pinterest.com/"),
         "threads" => Ok("https://www.threads.com/"),
+        "facebook" => Ok("https://www.facebook.com/"),
         "shopee" => Ok("https://shopee.co.id/"),
         "youtube" => Ok("https://studio.youtube.com/"),
         _ => Err("invalid service".to_string()),
@@ -181,6 +184,7 @@ pub(crate) fn trusted_service_origin(url: &tauri::Url) -> bool {
         "leonardo.ai" | "www.dola.com" | "dola.com" | "migoo.ai" |
         "www.migoo.ai" | "gemini.google.com" | "aistudio.google.com" | "suno.com" | "www.suno.com" |
         "pinterest.com" | "www.pinterest.com" | "threads.com" | "www.threads.com" |
+        "facebook.com" | "www.facebook.com" |
         "shopee.co.id" | "www.shopee.co.id" | "affiliate.shopee.co.id" | "seller.shopee.co.id" |
         "youtube.com" | "www.youtube.com" | "studio.youtube.com"
     ) || host.ends_with(".oaiusercontent.com")
@@ -202,6 +206,8 @@ pub(crate) fn trusted_service_origin(url: &tauri::Url) -> bool {
       || host.ends_with(".pinimg.com")
       || host.ends_with(".threads.com")
       || host.ends_with(".cdninstagram.com")
+      || host.ends_with(".facebook.com")
+      || host.ends_with(".fbcdn.net")
       || host.ends_with(".youtube.com")
       || host.ends_with(".shopee.co.id")
       || host.ends_with(".claude.ai")
@@ -301,6 +307,8 @@ mod session_tests {
         assert_eq!(service_url("threads").unwrap(), "https://www.threads.com/");
         assert_eq!(profile_key("pinterest", "a").unwrap(), "pinterest-a");
         assert_eq!(profile_key("threads", "a").unwrap(), "threads-a");
+        assert_eq!(service_url("facebook").unwrap(), "https://www.facebook.com/");
+        assert_eq!(profile_key("facebook", "a").unwrap(), "facebook-a");
         let accounts = json!([
             {"id":"source","service":"flow"},
             {"id":"pin","service":"pinterest","flowSessionId":"source"},

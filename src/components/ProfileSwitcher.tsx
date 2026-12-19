@@ -1,13 +1,38 @@
-import { useLayoutEffect, useRef, useState } from "react"
+import { Menu } from "@tauri-apps/api/menu"
+import { useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import type { ProfileCloseMode } from "../services/workspace-policy"
 
 type Profile = { id: string; name: string }
 
-export default function ProfileSwitcher<T extends Profile>({ accounts, activeId, disabled = false, onSelect }: {
+export default function ProfileSwitcher<T extends Profile>({ accounts, activeId, disabled = false, onSelect, onClose }: {
   accounts: T[]
   activeId?: string
   disabled?: boolean
   onSelect: (account: T) => void
+  onClose?: (account: T, mode: ProfileCloseMode) => void
 }) {
+  // A native menu draws above the service WebView, which an HTML menu cannot.
+  const openCloseMenu = async (event: ReactMouseEvent<HTMLButtonElement>, account: T, index: number) => {
+    if (!onClose) return
+    event.preventDefault()
+    if (disabled) return
+    const last = accounts.length - 1
+    const item = (text: string, mode: ProfileCloseMode, enabled = true) =>
+      ({ text, enabled, action: () => onClose(account, mode) })
+    const items = [
+      item("Close", "self"),
+      item("Close left", "left", index > 0),
+      item("Close right", "right", index < last),
+      item("Close all left", "allLeft", index > 0),
+      item("Close all right", "allRight", index < last),
+    ]
+    try {
+      const menu = await Menu.new({ items })
+      await menu.popup()
+    } catch (error) {
+      console.error("Profile menu failed", error)
+    }
+  }
   const listRef = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ before: false, after: false })
   useLayoutEffect(() => {
@@ -71,7 +96,7 @@ export default function ProfileSwitcher<T extends Profile>({ accounts, activeId,
       event.preventDefault()
       buttons[next]?.focus()
     }}>
-      {accounts.map(account => <button type="button" key={account.id} className={account.id === activeId ? "active" : ""} aria-current={account.id === activeId ? "true" : undefined} disabled={disabled} title={account.name} onClick={() => onSelect(account)}><span>{account.name}</span></button>)}
+      {accounts.map((account, index) => <button type="button" key={account.id} className={account.id === activeId ? "active" : ""} aria-current={account.id === activeId ? "true" : undefined} disabled={disabled} title={account.name} onClick={() => onSelect(account)} onContextMenu={event => void openCloseMenu(event, account, index)}><span>{account.name}</span></button>)}
     </div>
     <button type="button" className="shortcut-more" disabled={disabled || !edges.after} onClick={() => scroll(1)} aria-label="Scroll profiles right" title="Scroll profiles right">
       <img src="/icons/next.svg" width="16" height="16" alt="" />

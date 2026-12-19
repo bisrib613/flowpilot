@@ -15,7 +15,7 @@ new Function("module", "exports", transpiled)(moduleObject, moduleObject.exports
 const { SERVICES, SERVICE_IDS, isServiceId, requiresManualSharedSignIn, usesFlowSessionDirectly } = moduleObject.exports
 
 test("all catalog entries have stable IDs, start URLs, and bundled icons", () => {
-  assert.equal(SERVICE_IDS.length, 13)
+  assert.equal(SERVICE_IDS.length, 14)
   assert.equal(new Set(SERVICE_IDS).size, SERVICE_IDS.length)
   for (const id of SERVICE_IDS) {
     const item = SERVICES[id]
@@ -35,7 +35,8 @@ test("Pinterest and Threads are social services with manual bulk login", () => {
   assert.equal(SERVICES.shopee.url, "https://shopee.co.id/")
   assert.equal(SERVICES.aistudio.url, "https://aistudio.google.com/")
   assert.equal(SERVICES.youtube.url, "https://studio.youtube.com/")
-  for (const id of ["pinterest", "threads", "shopee", "youtube"]) {
+  assert.equal(SERVICES.facebook.url, "https://www.facebook.com/")
+  for (const id of ["pinterest", "threads", "facebook", "shopee", "youtube"]) {
     assert.equal(SERVICES[id].category, "social")
     assert.equal(requiresManualSharedSignIn(id), true)
   }

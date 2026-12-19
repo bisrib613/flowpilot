@@ -187,6 +187,9 @@ pub(super) fn handle_job_cancel(ctx: &ToolContext, args: Value) -> Result<Value,
         match record.kind {
             JobKind::BulkVideo => crate::automation::bulk_runtime::cancel_job(&record.job_id),
             JobKind::MotionControl => crate::automation::motion_runtime::cancel_job(&record.job_id),
+            JobKind::FlowBatch => {
+                let _ = crate::automation::batch_runtime::cancel();
+            }
         }
     }
 
