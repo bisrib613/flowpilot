@@ -480,6 +480,7 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                 "properties": {
                     "items": {
                         "type": "array",
+                        "description": "Images to generate, in order (1-200). Each item becomes one image.",
                         "minItems": 1,
                         "maxItems": 200,
                         "items": {
