@@ -423,7 +423,7 @@ export default function FacebookPageView({
                   )}
                   {list.posts.map((post) => (
                     <article className="fb-post" key={post.id}>
-                      {post.picture && <img src={post.picture} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+                      {post.picture && <img src={post.picture} alt="" width={120} height={120} loading="lazy" referrerPolicy="no-referrer" />}
                       <div className="fb-post-body">
                         {editing?.id === post.id ? (
                           <textarea rows={4} value={editing.text} onChange={(event) => setEditing({ id: post.id, text: event.target.value })} />
