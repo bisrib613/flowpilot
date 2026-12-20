@@ -4,16 +4,16 @@ Status: **plan v3 di-acc, dikerjakan.** Progres (commit lokal, belum di-push):
 
 | Fase | Status |
 |---|---|
-| 1 Fondasi, TikTok, Pengaturan | ✅ (CI hijau di `1648c1f`) |
+| 1 Fondasi, TikTok, Pengaturan | ✅ |
 | 2 Pengetahuan + tes paritas | ✅ 273 kasus identik dengan Affiauto |
 | 3 Otak | ✅ Claude/ChatGPT/Gemini/AI Studio web (sesi profil, failover per profil), API key (Claude lewat SDK resmi, Gemini, OpenAI-compatible) |
-| 4 Masukkan | ✅ link/TXT, baca halaman toko → fakta, Pemburu Produk (pembaca), character sheet |
-| 5 Jadi | 🟡 konteks, naskah + cek + persetujuan, storyboard/klip Flow dengan failover kredit, gabung ffmpeg, caption.txt + fakta.txt. **Belum:** cek visual gambar, VO AI Studio (voSource "aistudio"), overlay teks layar/subtitle/end card/watermark |
-| 6 Posting | 🟡 Facebook Page (token): sekarang/jadwal. **Belum:** TikTok Studio, YouTube Studio, Pinterest video, FB web, Threads API |
-| 7 Post Aff (gambar) | ⏳ belum |
-| 8 Sisa (Nexabot, unduhan besar) | ⏳ belum |
+| 4 Masukkan | ✅ link/TXT, baca halaman toko → fakta, Pemburu Produk, character sheet |
+| 5 Jadi | ✅ konteks, naskah + cek + persetujuan, storyboard/klip Flow (failover kredit), cek visual, VO AI Studio, render native (teks layar, subtitle, end card, watermark, 1:1), caption.txt + fakta.txt |
+| 6 Posting | 🟡 Facebook Page (token), TikTok Studio, YouTube Studio, Pinterest, Facebook web. **Belum:** Threads API |
+| 7 Post Aff (gambar) | ✅ riset, link affiliate Shopee, caption, gambar Flow / carousel influencer + teks, video slide, Library, posting |
+| 8 Sisa | ⏳ Nexabot, Etalase TikTok sebagai sumber, Threads API |
 
-Kode Rust baru sejak `1648c1f` (api.rs dengan SDK Anthropic, browser.rs, media.rs, render.rs) belum dikompilasi: menunggu push.
+Belum ada alur yang diuji di aplikasi hasil build; posting ke halaman web memakai selector Affiauto yang belum divalidasi ulang di halaman sungguhan.
 
 **Flowpilot adalah origin.** Affiauto (extension Chrome, v07.1) hanya menjadi **sumber pengetahuan**: prompt, aturan, alur, dan selector yang sudah teruji. Tidak ada file, folder, panel, shim `chrome.*`, maupun content script extension yang masuk ke Flowpilot.
 

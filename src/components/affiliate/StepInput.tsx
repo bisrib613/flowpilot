@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
 import { mergeProducts, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
-import { readProduct } from "../../affiliate/reader"
+import { huntProducts, readProduct } from "../../affiliate/reader"
+import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
 import { getRuntime } from "../../affiliate/runtime"
 import ContentTypeSelect, { angleLabel } from "./ContentTypeSelect"
 
@@ -37,6 +38,7 @@ export default function StepInput({ project, change, onStart }: Props) {
   const [text, setText] = useState(() => project.products.map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format].filter((x, i) => i === 0 || x).join(" | ")).join("\n"))
   const [busy, setBusy] = useState("")
   const [report, setReport] = useState("")
+  const [hunt, setHunt] = useState<{ open: boolean; market: string; keyword: string; list: any[] }>({ open: false, market: "shopee", keyword: "", list: [] })
   const stop = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const charRef = useRef<HTMLInputElement>(null)
@@ -79,6 +81,24 @@ export default function StepInput({ project, change, onStart }: Props) {
     setBusy("")
   }
 
+  const runHunt = async () => {
+    if (!hunt.keyword.trim()) return
+    setBusy(`Mencari "${hunt.keyword}"…`)
+    try {
+      const items = await huntProducts(getRuntime().pool, hunt.market, hunt.keyword.trim(), (l) => setBusy(l))
+      const made = Object.fromEntries(project.products.map((p) => [p.key, true]))
+      setHunt((h) => ({ ...h, list: (rankProducts(items, made) as any).list.slice(0, 10) }))
+      setReport("")
+    } catch (e) { setReport(String((e as Error).message || e)) }
+    finally { await getRuntime().pool.closeAll(); setBusy("") }
+  }
+  const addHunted = () => {
+    const next = [text.trim(), ...hunt.list.map((x: any) => x.url)].filter(Boolean).join("\n")
+    setText(next)
+    applyText(next)
+    setHunt((h) => ({ ...h, open: false, list: [] }))
+  }
+
   const readCount = project.products.filter((p) => p.status === "read").length
   const estimate = useMemo(() => {
     const videos = project.products.reduce((n, p) => n + Math.max(1, p.videos || input.videosPerProduct), 0)
@@ -117,12 +137,34 @@ export default function StepInput({ project, change, onStart }: Props) {
           const f = e.target.files?.[0]; if (!f) return
           const t = await f.text(); setText(t); applyText(t); e.target.value = ""
         }} />
+        <button type="button" className="secondary" onClick={() => setHunt((h) => ({ ...h, open: !h.open }))}>Pemburu Produk</button>
         <button type="button" className="primary" disabled={!!busy || project.products.length === 0 || readCount === project.products.length} onClick={() => void readAll()}>
           Ambil data ({project.products.length - readCount})
         </button>
         {busy && <button type="button" className="secondary" onClick={() => { stop.current = true }}>Berhenti</button>}
       </div>
       {(report || busy) && <p className="muted" role="status">{busy || report}</p>}
+      {hunt.open && (
+        <div className="affiliate-sub">
+          <div className="motion-options">
+            <label className="motion-field">Marketplace
+              <select value={hunt.market} onChange={(e) => setHunt((h) => ({ ...h, market: e.target.value }))}>
+                {Object.entries(HUNT_MARKETS as Record<string, { label: string }>).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+              </select>
+            </label>
+            <label className="motion-field">Kata kunci<input type="text" value={hunt.keyword} onChange={(e) => setHunt((h) => ({ ...h, keyword: e.target.value }))} placeholder="rak sepatu" /></label>
+          </div>
+          <div className="affiliate-inline-actions">
+            <button type="button" className="secondary" disabled={!!busy || !hunt.keyword.trim()} onClick={() => void runHunt()}>Cari</button>
+            {hunt.list.length > 0 && <button type="button" className="primary" onClick={addHunted}>Tambahkan {hunt.list.length} produk</button>}
+          </div>
+          {hunt.list.length > 0 && (
+            <ol className="affiliate-hunt">
+              {hunt.list.map((x: any) => <li key={x.url}><b>{x.name}</b> <span className="muted">{x.priceText} · {x.soldText} · {x.why}</span></li>)}
+            </ol>
+          )}
+        </div>
+      )}
 
       {project.products.length > 0 && (
         <ul className="affiliate-project-list">
