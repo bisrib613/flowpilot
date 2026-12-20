@@ -10,3 +10,4 @@ pub(crate) mod browser;
 pub(crate) mod keys;
 pub(crate) mod media;
 pub(crate) mod projects;
+pub(crate) mod render;

@@ -73,6 +73,15 @@ export class SessionPool {
     return list.some((p) => !skip.has(p.id))
   }
 
+  /** Marks a profile as used up for this run (Flow credits gone); returns whether another profile is left. */
+  async skip(service: BrowserService, profileId: string): Promise<boolean> {
+    const skip = this.skipped.get(service) || new Set<string>()
+    skip.add(profileId)
+    this.skipped.set(service, skip)
+    const list = await this.profilesOf(service)
+    return list.some((p) => !skip.has(p.id))
+  }
+
   async close(service: BrowserService): Promise<void> {
     const s = this.sessions.get(service)
     this.sessions.delete(service)

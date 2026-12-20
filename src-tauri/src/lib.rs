@@ -497,6 +497,7 @@ pub fn run() {
             affiliate::browser::affiliate_browser,
             affiliate::media::affiliate_fetch_image,
             affiliate::media::affiliate_save_file,
+            affiliate::render::affiliate_concat,
             affiliate::keys::affiliate_keys_status,
             affiliate::keys::affiliate_key_save,
             affiliate::keys::affiliate_key_delete,

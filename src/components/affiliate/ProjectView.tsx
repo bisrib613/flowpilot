@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { loadProject, saveProject, type Project, type ProjectKind, type ProjectStep } from "../../affiliate/projects"
 import StepInput from "./StepInput"
+import StepProduce from "./StepProduce"
 
 const STEPS: { id: ProjectStep; label: string }[] = [
   { id: "input", label: "Masukkan" },
@@ -12,26 +13,32 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
   const [project, setProject] = useState<Project | null>(null)
   const [error, setError] = useState("")
   const saveTimer = useRef<number | null>(null)
+  // the engine reads and patches the project while it runs: keep the latest copy outside React's async state
+  const latest = useRef<Project | null>(null)
 
   useEffect(() => {
     let active = true
     loadProject(id)
-      .then((p) => active && setProject(p))
+      .then((p) => { if (active) { latest.current = p; setProject(p) } })
       .catch((e) => active && setError(`Proyek tidak bisa dibuka: ${String(e)}`))
     return () => { active = false }
   }, [id])
 
   const change = (patch: Partial<Project>) => {
-    setProject((current) => {
-      if (!current) return current
-      const next = { ...current, ...patch }
-      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
-      saveTimer.current = window.setTimeout(() => {
-        saveTimer.current = null
-        saveProject(next).catch((e) => setError(`Proyek tidak tersimpan: ${String(e)}`))
-      }, 600)
-      return next
-    })
+    const current = latest.current
+    if (!current) return
+    const next = { ...current, ...patch }
+    latest.current = next
+    setProject(next)
+    if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+    saveTimer.current = window.setTimeout(() => {
+      saveTimer.current = null
+      saveProject(next).catch((e) => setError(`Proyek tidak tersimpan: ${String(e)}`))
+    }, 600)
+  }
+  const saveNow = async () => {
+    if (saveTimer.current !== null) { window.clearTimeout(saveTimer.current); saveTimer.current = null }
+    if (latest.current) await saveProject(latest.current)
   }
   useEffect(() => () => { if (saveTimer.current !== null) window.clearTimeout(saveTimer.current) }, [])
 
@@ -105,11 +112,8 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
           <p className="muted">Sumber produk, post per link, avatar influencer dan gaya gambar diisi di sini.</p>
         </div>
       )}
-      {project.step === "produce" && (
-        <div className="motion-card">
-          <h2>Jadi</h2>
-          <p className="muted">Progres per produk (naskah, gambar, video, suara, render) tampil di sini. Belum tersedia di versi ini.</p>
-        </div>
+      {project.step === "produce" && project.kind === "video" && (
+        <StepProduce project={project} change={change} save={saveNow} getProject={() => latest.current as Project} />
       )}
       {project.step === "post" && (
         <div className="motion-card">

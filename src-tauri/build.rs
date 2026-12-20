@@ -63,6 +63,7 @@ fn main() {
                 "affiliate_browser",
                 "affiliate_fetch_image",
                 "affiliate_save_file",
+                "affiliate_concat",
                 "affiliate_keys_status",
                 "affiliate_key_save",
                 "affiliate_key_delete",

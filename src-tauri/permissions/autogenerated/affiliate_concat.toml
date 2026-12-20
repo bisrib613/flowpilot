@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-concat"
+description = "Enables the affiliate_concat command without any pre-configured scope."
+commands.allow = ["affiliate_concat"]
+
+[[permission]]
+identifier = "deny-affiliate-concat"
+description = "Denies the affiliate_concat command without any pre-configured scope."
+commands.deny = ["affiliate_concat"]
