@@ -1,0 +1,339 @@
+import { invoke } from "@tauri-apps/api/core"
+import { useMemo, useRef, useState } from "react"
+import { generateVideos, postingOf, publishVideos, unsentKeys } from "../../affiliate/engine/pipeline"
+import { creditEstimate, itemOf, projectRoot } from "../../affiliate/engine/run"
+import { affiautoSettings, plan } from "../../affiliate/engine/video"
+import { facts as factsLib, links } from "../../affiliate/knowledge"
+import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
+import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
+import { etalaseProduct, mergeProducts, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
+import { stateText } from "../../affiliate/publish"
+import { huntProducts } from "../../affiliate/reader"
+import { getRuntime } from "../../affiliate/runtime"
+import { startRun, stopRun, useRun, type RunCtx } from "../../affiliate/store"
+import ContentTypeSelect from "./ContentTypeSelect"
+import { PostingCard, RunBar, RunLog, ScriptPanel, useDests } from "./parts"
+
+type Props = { project: Project; change: (patch: Partial<Project>) => void; head: React.ReactNode }
+
+const DURATIONS = [[10, "10 dtk"], [15, "15 dtk"], [20, "20 dtk"], [30, "30 dtk"]] as const
+const PLATFORMS = [["tiktok", "TikTok Shop"], ["shopee", "Shopee Video"], ["both", "TikTok Shop + Shopee"]] as const
+const FORMATS = [["auto", "Otomatis"], ["scene", "Per scene"], ["sequence", "Storyboard sequence"], ["full", "Storyboard full"]] as const
+const LANGUAGES = [["Indonesia", "Indonesia"], ["Malaysia", "Malaysia"], ["English", "English"]] as const
+const SPEECH = [["vo", "Voice over saja"], ["mix", "Voice over + talking"], ["talk", "Talking: avatar bicara"]] as const
+const COUNTS = [1, 2, 3, 5, 10] as const
+const HOOKS = [[0, "Tidak"], [1, "+1"], [2, "+2"], [3, "+3"], [5, "+5"]] as const
+const RUN_MODES = [["full", "Full auto"], ["review", "Cek naskah dulu"]] as const
+/** Content types where the people may talk or stay silent (Affiauto's "Talking / VO" switch). */
+const TALK_ANGLES = ["mirror", "tryon", "flatlay"]
+
+const pad = (n: number) => String(n).padStart(2, "0")
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
+
+async function downscale(file: File, max = 1280): Promise<string> {
+  const bitmap = await createImageBitmap(file)
+  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement("canvas")
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL("image/jpeg", 0.86)
+}
+
+/** Pictures and clips made out of the plan's total. */
+function progressOf(it: any, s: any): { images: [number, number]; videos: [number, number] } {
+  const media = it.media || {}
+  const made = (prefix: string) => Object.keys(media).filter((k) => k.startsWith(prefix) && media[k]).length
+  let images = 0
+  let videos = 0
+  try {
+    const pl = plan(it, s)
+    if (pl.kind === "parts") { images = pl.oneSheet ? 1 : pl.parts.length; videos = pl.parts.length }
+    else { images = pl.list.filter((x: any) => x.slot < 200 && !x.frame).length; videos = pl.list.filter((x: any) => x.slot < 200).length }
+  } catch { /* no script yet */ }
+  if (s.genEngine === "nexabot" && s.nexabotDirect !== false) images = 0
+  return { images: [Math.min(images, made("sheet:") + made("image:")), images], videos: [Math.min(videos, made("video:")), videos] }
+}
+
+type Badge = { text: string; tone: "run" | "need" | "done" | "fail" | "wait" }
+function badgeOf(p: ProductItem, it: any, running: boolean): Badge {
+  if (it.video) return { text: "Jadi", tone: "done" }
+  if (running && (it.status || p.status === "reading") && it.status !== "dijeda") return { text: "Berjalan", tone: "run" }
+  if (it.status === "dijeda" || /dihentikan/i.test(it.error || "")) return { text: "Dijeda", tone: "wait" }
+  if (p.status === "error") return { text: "Link gagal dibaca", tone: "fail" }
+  if (it.stage === "gagal" || it.error) return { text: "Gagal", tone: "fail" }
+  if (it.script && !it.approved) return { text: "Naskah perlu disetujui", tone: "need" }
+  if (p.status !== "read") return { text: "Antre", tone: "wait" }
+  return { text: it.script ? "Menunggu video" : "Menunggu naskah", tone: "wait" }
+}
+
+const chip = (label: string, state: "ok" | "part" | "no", detail = "") => (
+  <span className={`affiliate-chip is-${state}`}>{label}{detail ? ` ${detail}` : state === "ok" ? " ✓" : ""}</span>
+)
+
+export default function VideoProject({ project, change, head }: Props) {
+  const input = project.input
+  const run = useRun(project.id)
+  const busy = run.busy
+  const dests = useDests(false)
+  const [text, setText] = useState(() => project.products.filter((p) => !p.etalase).map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format].filter((x, i) => i === 0 || x).join(" | ")).join("\n"))
+  const [report, setReport] = useState("")
+  const [open, setOpen] = useState<string | null>(null)
+  const [panel, setPanel] = useState<"" | "hunt" | "showcase">("")
+  const [hunt, setHunt] = useState<{ market: string; keyword: string; list: any[] }>({ market: "shopee", keyword: "", list: [] })
+  const [showcase, setShowcase] = useState<{ list: ShowcaseProduct[]; pick: Record<string, boolean> }>({ list: [], pick: {} })
+  const fileRef = useRef<HTMLInputElement>(null)
+  const charRef = useRef<HTMLInputElement>(null)
+
+  const s = affiautoSettings(getRuntime().settings(), input)
+  const setInput = <K extends keyof ProjectInput>(k: K, v: ProjectInput[K]) => change({ input: { ...input, [k]: v } })
+  const setProduct = (key: string, patch: Partial<ProductItem>) => change({ products: project.products.map((p) => (p.key === key ? { ...p, ...patch } : p)) })
+
+  const applyText = (value: string) => {
+    const parsed = links.parseTxt(value) as { rows: any[]; dupes: any[]; invalid: any[] }
+    change({ products: mergeProducts(project.products, parsed.rows) })
+    setReport([`${parsed.rows.length} link terbaca`, parsed.dupes.length ? `${parsed.dupes.length} dobel dibuang` : "", parsed.invalid.length ? `${parsed.invalid.length} baris bukan link` : ""].filter(Boolean).join(" · "))
+  }
+
+  const rows = useMemo(() => project.products.map((p, i) => ({ p, it: itemOf(p, i + 1), n: i + 1 })), [project.products])
+  const credits = creditEstimate(project)
+  const unread = project.products.filter((p) => p.status !== "read" && !p.etalase).length
+  const waiting = rows.filter((x) => x.it.script && !x.it.approved && !x.it.video).length
+  const done = rows.filter((x) => x.it.video).length
+  const chosenDests = dests.filter((d) => postingOf(project).dests.includes(d.key))
+  const unsent = unsentKeys(project, chosenDests).length
+  const showTalk = TALK_ANGLES.includes(input.angle) || project.products.some((p) => TALK_ANGLES.includes(p.angle))
+
+  const generate = () => {
+    if (s.confirmGenerate !== false && credits.images + credits.videos > 0) {
+      const what = s.genEngine === "nexabot"
+        ? `±${credits.videos} klip di Nexabot${s.nexabotDirect !== false ? "" : ` + ±${credits.images} gambar di Google Flow`}`
+        : `±${credits.images} gambar + ${credits.videos} video di Google Flow`
+      if (!window.confirm(`Generate memakai kredit: ${what}. Lanjutkan?`)) return
+    }
+    void startRun(project.id, generateVideos)
+  }
+  const approve = (keys: string[]) => {
+    change({ products: project.products.map((p) => (keys.includes(p.key) && (p.result as any)?.script ? { ...p, result: { ...p.result, approved: true } } : p)) })
+    // approving goes straight on: the video is made without another click
+    if (!busy && !run.other) void startRun(project.id, generateVideos)
+  }
+  const post = (start: number) => {
+    const choice = postingOf(project)
+    void startRun(project.id, async (ctx: RunCtx) => {
+      await publishVideos(ctx, unsentKeys(ctx.get(), chosenDests), chosenDests, choice, start)
+      ctx.log("posting selesai")
+    })
+  }
+  const openFolder = async () => {
+    try { await invoke("open_folder_path", { path: await projectRoot(project) }) } catch (e) { setReport(String(e)) }
+  }
+
+  const readEtalase = () => {
+    setPanel("showcase")
+    void startRun(project.id, async (ctx) => {
+      ctx.log("membaca Etalase TikTok (video pancingan diunggah lalu dibuang, tidak diposting)…")
+      try {
+        const list = await readShowcase(getRuntime().pool, (ev) => ctx.step(ev?.phase === "showcase" ? `Membaca Etalase · ${ev.n || 0} produk` : ev?.phase === "upload" ? `Upload video pancingan${ev.pct ? " " + ev.pct + "%" : ""}` : "Memasukkan video pancingan"))
+        setShowcase({ list, pick: {} })
+        ctx.log(list.length ? `${list.length} produk Etalase terbaca: centang yang mau dibuatkan video` : "Etalase kosong")
+      } finally { await getRuntime().pool.closeAll() }
+    })
+  }
+  const addShowcase = () => {
+    const have = new Set(project.products.map((p) => p.key))
+    const defaults = { angle: "", duration: 0, language: "", format: "", videos: 0 }
+    const added = showcase.list.filter((x) => showcase.pick[x.id || x.name])
+      .map((x) => etalaseProduct(x, defaults, factsLib.buildFacts({ url: "", site: "TikTok Shop (Etalase)", name: x.name, price: x.price, description: x.name, features: [], images: [] })))
+      .filter((p) => !have.has(p.key))
+    change({ products: [...project.products, ...added] })
+    setReport(`${added.length} produk Etalase masuk. Keranjang kuning saat upload TikTok memakai produk ini.`)
+    setShowcase({ list: [], pick: {} })
+    setPanel("")
+  }
+  const runHunt = () => {
+    if (!hunt.keyword.trim()) return
+    void startRun(project.id, async (ctx) => {
+      ctx.log(`Pemburu Produk: mencari "${hunt.keyword}"…`)
+      try {
+        const items = await huntProducts(getRuntime().pool, hunt.market, hunt.keyword.trim(), ctx.step)
+        const made = Object.fromEntries(project.products.map((p) => [p.key, true]))
+        const list = (rankProducts(items, made) as any).list.slice(0, 10)
+        setHunt((h) => ({ ...h, list }))
+        ctx.log(`${list.length} produk terbaik ditemukan`)
+      } finally { await getRuntime().pool.closeAll() }
+    })
+  }
+  const addHunted = () => {
+    const next = [text.trim(), ...hunt.list.map((x: any) => x.url)].filter(Boolean).join("\n")
+    setText(next)
+    applyText(next)
+    setHunt((h) => ({ ...h, list: [] }))
+    setPanel("")
+  }
+
+  const select = <K extends keyof ProjectInput>(k: K, label: string, options: readonly (readonly [string | number, string])[]) => (
+    <label className="motion-field">
+      {label}
+      <select value={String(input[k])} disabled={busy} onChange={(e) => { const pick = options.find(([v]) => String(v) === e.target.value); setInput(k, (pick ? pick[0] : e.target.value) as ProjectInput[K]) }}>
+        {options.map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>)}
+      </select>
+    </label>
+  )
+
+  return (
+    <>
+      <div className="motion-grid">
+        <section className="motion-card">
+          {head}
+          <label className="motion-field">
+            Link produk
+            <textarea rows={4} value={text} spellCheck={false} disabled={busy} placeholder="Tempel banyak link sekaligus: koma, spasi atau baris baru" onChange={(e) => setText(e.target.value)} onBlur={() => applyText(text)} />
+            <span>{report || "Kolom TXT: link | link affiliate | jenis | durasi | bahasa | format"}</span>
+          </label>
+          <div className="affiliate-inline-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>Impor TXT</button>
+            <input ref={fileRef} type="file" accept=".txt,text/plain" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const t = await f.text(); setText(t); applyText(t); e.target.value = "" }} />
+            <button type="button" className="secondary" disabled={busy || !!run.other} onClick={readEtalase}>Dari Etalase TikTok</button>
+            <button type="button" className={`secondary ${panel === "hunt" ? "is-active" : ""}`} disabled={busy} onClick={() => setPanel(panel === "hunt" ? "" : "hunt")}>Pemburu Produk</button>
+          </div>
+
+          {panel === "hunt" && (
+            <div className="bulk-inline-panel">
+              <div className="motion-options">
+                <label className="motion-field">Marketplace
+                  <select value={hunt.market} onChange={(e) => setHunt((h) => ({ ...h, market: e.target.value }))}>
+                    {Object.entries(HUNT_MARKETS as Record<string, { label: string }>).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
+                  </select>
+                </label>
+                <label className="motion-field">Kata kunci<input type="text" value={hunt.keyword} onChange={(e) => setHunt((h) => ({ ...h, keyword: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") runHunt() }} placeholder="rak sepatu" /></label>
+              </div>
+              <div className="affiliate-inline-actions">
+                <button type="button" className="secondary" disabled={busy || !!run.other || !hunt.keyword.trim()} onClick={runHunt}>Cari</button>
+                {hunt.list.length > 0 && <button type="button" className="primary" onClick={addHunted}>Tambahkan {hunt.list.length} produk</button>}
+              </div>
+              {hunt.list.length > 0 && <ol className="affiliate-hunt">{hunt.list.map((x: any) => <li key={x.url}><b>{x.name}</b> <span className="muted">{x.priceText} · {x.soldText} · {x.why}</span></li>)}</ol>}
+            </div>
+          )}
+          {panel === "showcase" && showcase.list.length > 0 && (
+            <div className="bulk-inline-panel">
+              <div className="affiliate-inline-actions">
+                <button type="button" className="secondary" onClick={() => { const all = showcase.list.every((x) => showcase.pick[x.id || x.name]); setShowcase((v) => ({ ...v, pick: Object.fromEntries(v.list.map((x) => [x.id || x.name, !all])) })) }}>Pilih semua</button>
+                <button type="button" className="primary" disabled={!Object.values(showcase.pick).some(Boolean)} onClick={addShowcase}>Tambahkan {Object.values(showcase.pick).filter(Boolean).length} produk</button>
+                <button type="button" className="secondary" onClick={() => { setShowcase({ list: [], pick: {} }); setPanel("") }}>Tutup</button>
+              </div>
+              <div className="bulk-share-source-list">
+                {showcase.list.map((x) => (
+                  <label key={x.id || x.name} className="bulk-share-source">
+                    <input type="checkbox" checked={!!showcase.pick[x.id || x.name]} onChange={(e) => setShowcase((v) => ({ ...v, pick: { ...v.pick, [x.id || x.name]: e.target.checked } }))} />
+                    <span>{x.name}{x.price ? ` · ${x.price}` : ""}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {rows.length > 0 && (
+            <ul className="affiliate-project-list">
+              {rows.map(({ p, it, n }) => {
+                const name = it.facts?.shortName || it.reading?.name || it.etalase?.name || hostOf(p.url)
+                const badge = badgeOf(p, it, busy)
+                const pr = progressOf(it, s)
+                const posted = chosenDests.filter((d) => it.posts?.[d.key])
+                return (
+                  <li key={p.key} className="affiliate-product">
+                    <div className="affiliate-row-head">
+                      <strong className="affiliate-name">{pad(n)} {name}</strong>
+                      <span className={`affiliate-state is-${badge.tone}`}>{badge.text}</span>
+                    </div>
+                    <div className="affiliate-chips">
+                      {chip("Fakta", p.status === "read" ? "ok" : p.status === "reading" ? "part" : "no")}
+                      {chip("Naskah", it.script ? (it.approved ? "ok" : "part") : "no")}
+                      {pr.images[1] > 0 && chip("Gambar", pr.images[0] === pr.images[1] ? "ok" : pr.images[0] ? "part" : "no", `${pr.images[0]}/${pr.images[1]}`)}
+                      {pr.videos[1] > 0 && chip("Video", pr.videos[0] === pr.videos[1] ? "ok" : pr.videos[0] ? "part" : "no", `${pr.videos[0]}/${pr.videos[1]}`)}
+                      {chip("Render", it.video ? "ok" : "no")}
+                    </div>
+                    {(it.error || p.error || (busy && it.status && it.status !== "dijeda")) && (
+                      <span className={it.error || p.error ? "affiliate-error" : "muted"}>{it.error || p.error || it.status}</span>
+                    )}
+                    {posted.length > 0 && <span className="muted">{posted.map((d) => `${d.label}: ${stateText(it.posts[d.key])}`).join(" · ")}</span>}
+                    <div className="affiliate-inline-actions">
+                      {it.script && !it.approved && !it.video && <button type="button" className="primary" disabled={!!run.other} onClick={() => approve([p.key])}>Setujui naskah</button>}
+                      {it.script && <button type="button" className="secondary" onClick={() => setOpen(open === p.key ? null : p.key)}>{open === p.key ? "Tutup naskah" : "Lihat naskah"}</button>}
+                      {it.video && <button type="button" className="secondary" onClick={() => void invoke("open_folder_path", { path: String(it.video).replace(/[\\/][^\\/]+$/, "") }).catch((e) => setReport(String(e)))}>Buka folder</button>}
+                      {!it.script && !busy && (
+                        <label className="motion-field affiliate-compact">
+                          <ContentTypeSelect compact value={p.angle || "auto"} onChange={(v) => setProduct(p.key, { angle: v === "auto" ? "" : v })} />
+                        </label>
+                      )}
+                      {!busy && <button type="button" className="secondary" onClick={() => {
+                        const products = project.products.filter((x) => x.key !== p.key)
+                        change({ products })
+                        setText(products.filter((x) => !x.etalase).map((x) => x.url).join("\n"))
+                      }}>Hapus</button>}
+                    </div>
+                    {open === p.key && it.script && <ScriptPanel it={it} />}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </section>
+
+        <section className="motion-card">
+          <h2>Video</h2>
+          <label className="motion-field">
+            Jenis konten
+            <ContentTypeSelect value={input.angle} onChange={(v) => setInput("angle", v)} />
+          </label>
+          {showTalk && (
+            <label className="motion-checkbox">
+              <input type="checkbox" checked={input.talk ?? (input.angle === "mirror")} disabled={busy} onChange={(e) => setInput("talk", e.target.checked)} />
+              <span>Talking / VO (mirror, try-on, flat lay)</span>
+            </label>
+          )}
+          <div className="motion-options">
+            {select("duration", "Durasi", DURATIONS)}
+            {select("platform", "Platform", PLATFORMS)}
+            {select("format", "Format", FORMATS)}
+            {select("language", "Bahasa", LANGUAGES)}
+            {select("videosPerProduct", "Video per produk", COUNTS.map((x) => [x, String(x)] as const))}
+            {select("hookVariants", "Versi hook tambahan", HOOKS)}
+            {select("speech", "Suara", SPEECH)}
+            {select("runMode", "Cara jalan", RUN_MODES)}
+          </div>
+          {select("talent", "Talent", [["hands", "Tangan saja"], ["dna", "Orang dari character sheet"]])}
+          {input.talent === "dna" && (
+            <div className="motion-file">
+              <div className="affiliate-inline-actions">
+                {project.character ? <img src={project.character} alt="Character sheet" width={48} height={48} className="affiliate-thumb is-small" /> : null}
+                <div><strong>Character sheet</strong><span>{project.character ? "Dipakai untuk semua produk" : "Belum ada"}</span></div>
+              </div>
+              <button type="button" className="secondary" disabled={busy} onClick={() => charRef.current?.click()}>{project.character ? "Ganti" : "Unggah"}</button>
+              <input ref={charRef} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; change({ character: await downscale(f) }); e.target.value = "" }} />
+            </div>
+          )}
+          <p className="muted">Generator: {s.genEngine === "nexabot" ? "Nexabot" : "Google Flow"} · ganti di Pengaturan → Generator.</p>
+        </section>
+      </div>
+
+      <PostingCard project={project} change={change} dests={dests} pictures={false} busy={busy || !!run.other} unsent={unsent} onPost={post} />
+
+      <RunBar
+        run={run}
+        label="Generate"
+        disabled={project.products.length === 0 || (input.talent === "dna" && !project.character)}
+        hint={[`${done}/${project.products.length} jadi`, unread ? `${unread} link belum dibaca` : "", credits.images + credits.videos > 0 ? `±${credits.images} gambar + ${credits.videos} klip` : ""].filter(Boolean).join(" · ")}
+        onGenerate={generate}
+        onStop={() => stopRun(project.id)}
+        left={
+          <>
+            {waiting > 0 && !busy && <button type="button" className="secondary" disabled={!!run.other} onClick={() => approve(rows.filter((x) => x.it.script && !x.it.approved).map((x) => x.p.key))}>Setujui semua naskah ({waiting})</button>}
+            {done > 0 && <button type="button" className="secondary" onClick={() => void openFolder()}>Buka folder</button>}
+          </>
+        }
+      />
+      <RunLog id={project.id} run={run} idle="Tempel link produk lalu klik Generate: link dibaca, naskah ditulis, lalu video dibuat. Progres dan error tampil di sini." />
+    </>
+  )
+}

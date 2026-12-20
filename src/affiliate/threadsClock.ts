@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { threadsText } from "./knowledge/post/threads.js"
 import { postAff as pa } from "./knowledge"
+import { getProject, patchProject, saveNow } from "./store"
 
 type Row = { projectId: string; postId: string; at: number; accountId: string; pageId: string }
 const KEY = "flowpilot.affiliate.threadsQueue"
@@ -25,7 +26,7 @@ async function sendDue(): Promise<void> {
   for (const r of due) {
     let state: Record<string, unknown>
     let project: any
-    try { project = await invoke<any>("affiliate_project_load", { id: r.projectId }) } catch { continue }
+    try { project = getProject(r.projectId) || await invoke<any>("affiliate_project_load", { id: r.projectId }) } catch { continue }
     const post = (project.postAff?.posts || []).find((p: any) => p.id === r.postId)
     if (!post) continue
     try {
@@ -35,6 +36,13 @@ async function sendDue(): Promise<void> {
       state = { state: "terkirim", url: res?.url || "", at: Date.now() }
     } catch (e) { state = { state: "gagal", error: String((e as Error).message || e), at: Date.now() } }
     // the project as it is now (the user may have edited it meanwhile), only this post's Threads state changes
+    // an open project is changed in place (its page would otherwise save its older copy over this)
+    const open = getProject(r.projectId)
+    if (open && open.postAff) {
+      patchProject(r.projectId, { postAff: { ...open.postAff, posts: open.postAff.posts.map((p: any) => (p.id === r.postId ? { ...p, sent: { ...(p.sent || {}), threads: state } } : p)) } })
+      await saveNow(r.projectId).catch(() => undefined)
+      continue
+    }
     try {
       const fresh = await invoke<any>("affiliate_project_load", { id: r.projectId })
       fresh.postAff.posts = fresh.postAff.posts.map((p: any) => (p.id === r.postId ? { ...p, sent: { ...(p.sent || {}), threads: state } } : p))

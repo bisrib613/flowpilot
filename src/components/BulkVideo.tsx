@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useMemo, useRef, useState } from "react"
 import BatchPanel from "./BatchPanel"
+import ExcludeProfilesDialog from "./ExcludeProfilesDialog"
 import { useDialogFocus } from "./useDialogFocus"
 import {
   appendBulkLog,
@@ -14,7 +15,6 @@ import {
   resolveBulkProjectFolder,
   resumeBulkVideo,
   saveBulkOutputDir,
-  saveExcludedBulkProfiles,
   setBulkStopAfterEpisode,
   startBulkVideo,
   summarizeTargetSelection,
@@ -75,9 +75,6 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
 
   const [activeTab, setActiveTab] = useState<"json" | "batch">("json")
   const [excludedProfileIds, setExcludedProfileIds] = useState<string[]>([])
-  const [excludeDraftIds, setExcludeDraftIds] = useState<string[]>([])
-  const [savingExcluded, setSavingExcluded] = useState(false)
-  const [excludeError, setExcludeError] = useState("")
 
   const [activeModal, setActiveModal] = useState<ActiveModal>(null)
   const [targetDraftClips, setTargetDraftClips] = useState<string[]>([])
@@ -119,7 +116,7 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
   const excludeProfilesBtnRef = useRef<HTMLButtonElement | null>(null)
   const unfinishedJobsBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  useDialogFocus(activeModal !== null, dialogReturnFocusRef)
+  useDialogFocus(activeModal !== null && activeModal !== "exclude", dialogReturnFocusRef)
 
   const excludedSet = useMemo(() => new Set(excludedProfileIds), [excludedProfileIds])
   const activeProfiles = useMemo(
@@ -207,13 +204,14 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
     if (!activeModal) return
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return
-      if (savingExcluded || removingJobId !== null) return
+      // the exclude dialog closes itself (it knows when it is saving)
+      if (activeModal === "exclude" || removingJobId !== null) return
       event.preventDefault()
       setActiveModal(null)
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [activeModal, savingExcluded, removingJobId])
+  }, [activeModal, removingJobId])
 
   useEffect(() => {
     const el = logViewportRef.current
@@ -237,7 +235,7 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
   }, [])
 
   function closeActiveModal() {
-    if (savingExcluded || removingJobId !== null) return
+    if (removingJobId !== null) return
     setActiveModal(null)
   }
 
@@ -552,28 +550,7 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
 
   function openExcludeDialog() {
     dialogReturnFocusRef.current = excludeProfilesBtnRef.current
-    setExcludeError("")
-    setExcludeDraftIds(
-      profiles.filter((profile) => excludedSet.has(profile.id)).map((profile) => profile.id)
-    )
     setActiveModal("exclude")
-  }
-
-  async function saveExcludeDialog() {
-    setSavingExcluded(true)
-    setExcludeError("")
-    try {
-      const cleaned = profiles
-        .filter((profile) => excludeDraftIds.includes(profile.id))
-        .map((profile) => profile.id)
-      const saved = await saveExcludedBulkProfiles(cleaned)
-      setExcludedProfileIds(Array.isArray(saved) ? saved : cleaned)
-      setActiveModal(null)
-    } catch (error) {
-      setExcludeError(String(error))
-    } finally {
-      setSavingExcluded(false)
-    }
   }
 
   function openUnfinishedDialog() {
@@ -1335,88 +1312,13 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
       )}
 
       {activeModal === "exclude" && (
-        <div
-          className="overlay dialog-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) closeActiveModal()
-          }}
-        >
-          <div
-            className="dialog bulk-share-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-exclude-dialog-title"
-          >
-            <h2 id="bulk-exclude-dialog-title">Exclude Flow Profiles</h2>
-            <p>
-              Checked Google Flow profiles are skipped in Bulk Video start selection and automatic credit failover.
-            </p>
-            <div className="bulk-share-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setExcludeDraftIds(profiles.map((p) => p.id))}
-              >
-                Select all
-              </button>
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setExcludeDraftIds([])}
-              >
-                Clear
-              </button>
-              <span>
-                {excludeDraftIds.length} excluded / {profiles.length} total
-              </span>
-            </div>
-            <div className="bulk-share-source-list" role="group" aria-label="Google Flow profiles">
-              {profiles.length === 0 ? (
-                <p className="bulk-dialog-state">No Google Flow profiles available.</p>
-              ) : (
-                profiles.map((profile) => (
-                  <label key={profile.id} className="bulk-share-source">
-                    <input
-                      type="checkbox"
-                      checked={excludeDraftIds.includes(profile.id)}
-                      onChange={(event) =>
-                        setExcludeDraftIds((current) =>
-                          event.target.checked
-                            ? [...current, profile.id]
-                            : current.filter((id) => id !== profile.id)
-                        )
-                      }
-                    />
-                    <span>{profile.name}</span>
-                  </label>
-                ))
-              )}
-            </div>
-            {excludeError && (
-              <p className="dialog-error" role="alert">
-                {excludeError}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button
-                type="button"
-                className="secondary"
-                disabled={savingExcluded}
-                onClick={closeActiveModal}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary"
-                disabled={savingExcluded}
-                onClick={() => void saveExcludeDialog()}
-              >
-                {savingExcluded ? "Saving..." : "Save"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ExcludeProfilesDialog
+          profiles={profiles}
+          excluded={excludedProfileIds}
+          returnFocus={dialogReturnFocusRef}
+          onClose={() => setActiveModal(null)}
+          onSaved={(ids) => { setExcludedProfileIds(ids); setActiveModal(null) }}
+        />
       )}
 
       {activeModal === "unfinished" && (

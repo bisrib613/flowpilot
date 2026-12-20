@@ -1171,3 +1171,13 @@ aside .side-bottom > .owner-label { margin: 0; color: var(--text); font-size: 14
 .affiliate-now { margin: 0; font-size: 13px; color: var(--accent); }
 .affiliate-dests { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .affiliate-kind { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.affiliate-name { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.affiliate-error { font-size: 12px; color: var(--danger); }
+.affiliate-scenes { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; }
+.affiliate-scenes li { display: grid; gap: 2px; }
+.affiliate-scenes b { font-size: 12px; text-transform: uppercase; color: var(--muted); }
+.affiliate-caption { align-items: flex-start; }
+.affiliate-caption .affiliate-pre { white-space: pre-wrap; overflow: visible; }
+.affiliate-thumb.is-small { width: 48px; height: 48px; }
+.affiliate-thumb.is-post { width: 72px; height: 96px; display: inline-block; background: var(--raised); }
+.affiliate-post { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; }

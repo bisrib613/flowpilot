@@ -31,8 +31,8 @@ export function affiautoSettings(s: AffiliateSettings, input: ProjectInput): any
     language: input.language,
     runMode: input.runMode,
     partCount: "auto",
-    mirrorTalk: true,
-    fashionTalk: false,
+    mirrorTalk: input.talk ?? true,
+    fashionTalk: input.talk ?? false,
   }
 }
 

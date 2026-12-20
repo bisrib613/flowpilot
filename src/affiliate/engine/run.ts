@@ -75,13 +75,17 @@ export async function runProject(h: RunHooks): Promise<void> {
       if (h.stopped()) return
       if (p.status !== "read") continue
       const holder = { item: itemOf(p, i + 1) }
+      if (holder.item.status === "dijeda") holder.item.status = ""
       const ctx = ctxFor(p.key, holder)
       try {
         if (!holder.item.understood) { await understand(ctx, holder.item, i + 1, prev); await ctx.save() }
         if (!holder.item.script) { await writeScript(ctx, holder.item, prev); await ctx.save() }
         holder.item.error = ""
       } catch (e) {
-        holder.item.error = String((e as Error).message || e)
+        const msg = String((e as Error).message || e)
+        // Stop is a pause, not a failure: the next Generate goes on from here
+        if (/dihentikan/i.test(msg)) { holder.item.status = "dijeda"; update(p.key, holder.item); await h.save(); return }
+        holder.item.error = msg
         holder.item.stage = "gagal"
         h.log(`${String(i + 1).padStart(2, "0")} · gagal: ${holder.item.error}`)
       }
@@ -98,15 +102,17 @@ export async function runProject(h: RunHooks): Promise<void> {
       const holder = { item: itemOf(p, i + 1) }
       if (!holder.item.script || holder.item.video || holder.item.stage === "gagal") continue
       if (!holder.item.approved) continue
+      if (/dihentikan/i.test(holder.item.error || "")) holder.item.error = ""
       const ctx = ctxFor(p.key, holder)
       try {
         await produce(ctx, holder.item, i + 1, h.get().character)
         holder.item.error = ""
         h.log(`${String(i + 1).padStart(2, "0")} · video jadi`)
       } catch (e) {
-        holder.item.error = String((e as Error).message || e)
+        const msg = String((e as Error).message || e)
+        if (/dihentikan/i.test(msg)) { holder.item.status = "dijeda"; holder.item.error = ""; update(p.key, holder.item); await h.save(); return }
+        holder.item.error = msg
         h.log(`${String(i + 1).padStart(2, "0")} · berhenti: ${holder.item.error}`)
-        if (/dihentikan/i.test(holder.item.error)) { update(p.key, holder.item); await h.save(); return }
       }
       holder.item.status = ""
       update(p.key, holder.item)

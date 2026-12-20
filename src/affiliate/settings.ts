@@ -32,6 +32,7 @@ export const KEY_LABELS: Record<KeyKind, string> = {
 }
 
 export const GEM_MODES = [["thinking", "Thinking"], ["pro", "Pro"], ["off", "Ikuti Gemini"]] as const satisfies readonly Choice[]
+export const FLOW_VIDEO_MODELS = [["Omni 1.2 Flash", "Omni 1.2 Flash"], ["Veo 3.1 - Lite", "Veo 3.1 - Lite"]] as const satisfies readonly Choice[]
 export const GEN_ENGINES = [["flow", "Google Flow"], ["nexabot", "Nexabot"]] as const satisfies readonly Choice[]
 export const VIDEO_QUALITIES = [["360", "360p"], ["720", "720p"], ["1080", "1080p"], ["4k", "4K"]] as const satisfies readonly Choice[]
 export const PROMPT_FORMATS = [["json", "JSON"], ["text", "Teks"]] as const satisfies readonly Choice[]
@@ -146,7 +147,7 @@ export type AffiliateSettings = {
   amazonTag: string
   amazonLanguage: string
   // Profil Flowpilot
-  profiles: Partial<Record<ProfileService | "shop", string>>
+  profiles: Partial<Record<ProfileService | "shop" | "flow", string>>
   // Penyimpanan
   folder: string
   finalOnly: boolean
@@ -246,7 +247,7 @@ export function normalizeSettings(raw: unknown): AffiliateSettings {
   const profiles: AffiliateSettings["profiles"] = {}
   if (r.profiles && typeof r.profiles === "object") {
     for (const [k, v] of Object.entries(r.profiles as Record<string, unknown>)) {
-      if (typeof v === "string" && v.length <= 200 && (k === "shop" || PROFILE_SERVICES.some(([s]) => s === k))) {
+      if (typeof v === "string" && v.length <= 200 && (k === "shop" || k === "flow" || PROFILE_SERVICES.some(([s]) => s === k))) {
         profiles[k as ProfileService | "shop"] = v
       }
     }

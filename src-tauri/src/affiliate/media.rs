@@ -131,6 +131,33 @@ pub async fn affiliate_save_file(root: String, relative: String, base64: Option<
     .map_err(|e| e.to_string())?
 }
 
+/// Pengaturan → Penyimpanan: the Windows folder picker (like Settings → Download). Returns the chosen folder, or None
+/// when the dialog was cancelled. The folder must exist and be writable; nothing is stored here (the settings save it).
+#[tauri::command]
+pub async fn affiliate_choose_folder(current: Option<String>) -> Result<Option<String>, String> {
+    let picked = tokio::task::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_title("Folder hasil Affiliate");
+        if let Some(dir) = current.map(PathBuf::from).filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog.pick_folder()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    if !path.is_absolute() || !path.is_dir() {
+        return Err("Pilih folder yang ada.".into());
+    }
+    let probe = path.join(format!(".flowpilot-write-check-{}", uuid::Uuid::new_v4()));
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .map_err(|e| format!("Folder ini tidak bisa ditulisi: {e}"))?;
+    let _ = std::fs::remove_file(&probe);
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

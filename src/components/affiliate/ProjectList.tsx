@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import {
   createProject, deleteProject, describeProject, listProjects, loadProject, saveProject, type ProjectListItem,
 } from "../../affiliate/projects"
+import { forgetProject, getProject, patchProject, runningProject, saveNow } from "../../affiliate/store"
 
 export default function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
   const [items, setItems] = useState<ProjectListItem[] | null>(null)
@@ -28,15 +29,21 @@ export default function ProjectList({ onOpen }: { onOpen: (id: string) => void }
   const rename = (item: ProjectListItem) => {
     const name = window.prompt("Nama proyek", item.name)?.trim()
     if (!name || name === item.name) return
-    void run(async () => { const p = await loadProject(item.id); await saveProject({ ...p, name: name.slice(0, 120) }) })
+    void run(async () => {
+      // an open project is renamed in place, so its page and a running job keep the same copy
+      if (getProject(item.id)) { patchProject(item.id, { name: name.slice(0, 120) }); await saveNow(item.id); return }
+      const p = await loadProject(item.id)
+      await saveProject({ ...p, name: name.slice(0, 120) })
+    })
   }
   const duplicate = (item: ProjectListItem) => run(async () => {
-    const p = await loadProject(item.id)
+    const p = getProject(item.id) || await loadProject(item.id)
     await saveProject(createProject(p.kind, p))
   })
   const remove = (item: ProjectListItem) => {
+    if (runningProject() === item.id) { setError("Proyek ini sedang berjalan. Stop dulu, lalu hapus."); return }
     if (!window.confirm(`Hapus proyek "${item.name}"? File hasil di folder tidak ikut terhapus.`)) return
-    void run(() => deleteProject(item.id))
+    void run(async () => { await deleteProject(item.id); forgetProject(item.id) })
   }
 
   return (
@@ -58,7 +65,7 @@ export default function ProjectList({ onOpen }: { onOpen: (id: string) => void }
             <li key={item.id}>
               <button type="button" className="affiliate-project-open" onClick={() => onOpen(item.id)}>
                 <strong>{item.name}</strong>
-                <span>{describeProject(item)}</span>
+                <span>{runningProject() === item.id ? "● berjalan · " : ""}{describeProject(item)}</span>
               </button>
               <div className="affiliate-inline-actions">
                 <button type="button" className="secondary" disabled={busy} onClick={() => rename(item)}>Ganti nama</button>

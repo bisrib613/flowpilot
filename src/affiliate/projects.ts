@@ -19,6 +19,8 @@ export type ProjectInput = {
   language: "Indonesia" | "Malaysia" | "English"
   speech: "mix" | "vo" | "talk"
   runMode: "review" | "full"
+  /** "Talking / VO" for mirror, try-on and flat lay (Affiauto mirrorTalk / fashionTalk); unset = Affiauto's default */
+  talk?: boolean
 }
 
 /** One product of the project: a link line (Affiauto TXT columns) and what was read from its page. */

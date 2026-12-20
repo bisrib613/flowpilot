@@ -1,10 +1,12 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { loadExcludedBulkProfiles, saveExcludedBulkProfiles } from "../../services/bulk-job"
+import { loadExcludedBulkProfiles } from "../../services/bulk-job"
+import { getRuntime } from "../../affiliate/runtime"
+import ExcludeProfilesDialog from "../ExcludeProfilesDialog"
 import { serviceOf, type Account } from "../../types"
 import {
   AMAZON_LANGUAGES, AUDIO_MODES, CLIP_SECONDS, CTA_STYLES, DEFAULT_SETTINGS, DISCLOSURE_MARKETS, FITS, FLOW_PER_HOUR,
-  GEM_MODES, GEN_ENGINES, HOOK_STYLES, KEY_KINDS, KEY_LABELS, MARKETS, NEXABOT_RES, NEXABOT_SPEECH, PROFILE_SERVICES,
+  FLOW_VIDEO_MODELS, GEM_MODES, GEN_ENGINES, HOOK_STYLES, KEY_KINDS, KEY_LABELS, MARKETS, NEXABOT_RES, NEXABOT_SPEECH, PROFILE_SERVICES,
   PROMPT_FORMATS, PROVIDER_KEY, SAFE_ZONES, SALES_TALKS, SCREEN_TEXT_SCOPES, SHOP_READER_SERVICES, TALK_STYLES,
   TEXT_PROVIDERS, VIDEO_QUALITIES, VOICE_GENDERS, VO_SOURCES, WM_BACKGROUNDS, WM_POSITIONS,
   deleteKey, loadKeyStatus, loadSettings, saveKey, saveSettings,
@@ -34,6 +36,9 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
   const [notice, setNotice] = useState("")
   const [nexabotStatus, setNexabotStatus] = useState("")
   const [threadsStatus, setThreadsStatus] = useState("")
+  const [excludeOpen, setExcludeOpen] = useState(false)
+  const [defaultFolder, setDefaultFolder] = useState("")
+  const excludeBtn = useRef<HTMLButtonElement>(null)
   const saveTimer = useRef<number | null>(null)
   const latest = useRef<AffiliateSettings | null>(null)
 
@@ -84,6 +89,10 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
     return map
   }, [accounts])
   const flowProfiles = profilesBy.get("flow") || []
+  const activeFlow = flowProfiles.filter((p) => !excluded.includes(p.id))
+  useEffect(() => {
+    invoke<string>("get_download_folder").then((f) => setDefaultFolder(f ? `${f.replace(/[\\/]+$/, "")}\\Affiliate` : "")).catch(() => undefined)
+  }, [])
 
   if (!settings) {
     return <p className="muted">{error || "Memuat pengaturan…"}</p>
@@ -245,32 +254,32 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
         {s.genEngine === "flow" ? (
           <>
             <div className="motion-options">
-              {textField("flowVideoModel", "Model video di Flow", DEFAULT_SETTINGS.flowVideoModel)}
+              {select("flowVideoModel", "Model video di Flow", FLOW_VIDEO_MODELS)}
               {select("flowVideoQuality", "Resolusi video yang diambil", VIDEO_QUALITIES)}
               {select("flowAccountMax", "Durasi maks per generate di akun Flow", CLIP_SECONDS)}
               {select("flowMaxClip", "Panjang klip maks", CLIP_SECONDS)}
               {select("flowPerHour", "Batas generate per jam", FLOW_PER_HOUR)}
               {number("maxRetries", "Ulang otomatis bila cek visual gagal", 0, 5)}
             </div>
-            <fieldset className="affiliate-exclude">
-              <legend>Profil Flow yang dipakai</legend>
-              <span className="muted">Daftar yang sama dengan Flow Generation. Profil yang dicoret dilewati; kredit habis → pindah ke profil berikutnya.</span>
-              {flowProfiles.length === 0 && <span className="muted">Belum ada profil Flow.</span>}
-              {flowProfiles.map((p) => (
-                <label key={p.id} className="motion-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={!excluded.includes(p.id)}
-                    onChange={(e) => {
-                      const next = e.target.checked ? excluded.filter((id) => id !== p.id) : [...excluded, p.id]
-                      setExcluded(next)
-                      saveExcludedBulkProfiles(next).then(setExcluded).catch((err) => setError(String(err)))
-                    }}
-                  />
-                  <span>{p.name}</span>
-                </label>
-              ))}
-            </fieldset>
+            <label className="motion-field">
+              Start profile
+              <select value={activeFlow.some((p) => p.id === s.profiles.flow) ? s.profiles.flow : ""} disabled={activeFlow.length === 0} onChange={(e) => update("profiles", { ...s.profiles, flow: e.target.value || undefined })}>
+                {flowProfiles.length === 0 ? <option value="">No Google Flow profiles</option> : activeFlow.length === 0 ? <option value="">All Flow profiles excluded</option> : (
+                  <>
+                    <option value="">{activeFlow[0].name} (pertama)</option>
+                    {activeFlow.slice(1).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </>
+                )}
+              </select>
+              <span>Kredit habis: pindah ke profil Flow aktif berikutnya.</span>
+            </label>
+            <div className="motion-file">
+              <div>
+                <strong>Exclude profiles</strong>
+                <span>{activeFlow.length} active, {flowProfiles.length - activeFlow.length} excluded · daftar yang sama dengan Flow Generation</span>
+              </div>
+              <button ref={excludeBtn} type="button" className="secondary" disabled={flowProfiles.length === 0} onClick={() => setExcludeOpen(true)}>Exclude</button>
+            </div>
           </>
         ) : (
           <>
@@ -381,8 +390,32 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
       </Section>
 
       <Section title="Penyimpanan" hint="Folder hasil">
-        {textField("folder", "Folder hasil", "Kosong = Download Folder Flowpilot / Affiliate", "Satu subfolder per produk: video, gambar scene, caption.txt, fakta.txt.")}
+        <div className="motion-file">
+          <div>
+            <strong>Folder hasil</strong>
+            <span title={s.folder || defaultFolder}>{s.folder || `${defaultFolder || "Download Folder Flowpilot"} (bawaan)`}</span>
+          </div>
+          <div className="affiliate-inline-actions">
+            <button type="button" className="secondary" onClick={() => {
+              invoke<string | null>("affiliate_choose_folder", { current: s.folder || defaultFolder || null })
+                .then((picked) => { if (picked) update("folder", picked) })
+                .catch((e) => setError(String(e)))
+            }}>Ganti folder</button>
+            {s.folder && <button type="button" className="secondary" onClick={() => update("folder", "")}>Pakai bawaan</button>}
+            <button type="button" className="secondary" onClick={() => void invoke("open_folder_path", { path: s.folder || defaultFolder }).catch((e) => setError(String(e)))}>Buka folder</button>
+          </div>
+        </div>
+        <p className="muted">Satu subfolder per proyek, di dalamnya satu folder per produk: video, gambar scene, caption.txt, fakta.txt.</p>
       </Section>
+      {excludeOpen && (
+        <ExcludeProfilesDialog
+          profiles={flowProfiles}
+          excluded={excluded}
+          returnFocus={excludeBtn as React.RefObject<HTMLElement>}
+          onClose={() => setExcludeOpen(false)}
+          onSaved={(ids) => { setExcluded(ids); setExcludeOpen(false); void getRuntime().refresh() }}
+        />
+      )}
     </div>
   )
 }
