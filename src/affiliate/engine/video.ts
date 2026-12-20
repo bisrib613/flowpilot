@@ -7,6 +7,7 @@ import { tool, type SessionPool } from "../browser"
 import { angles as A, caption as C, checks as K, context as X, facts as F, flowPrompts as P, sales as S, script as W, stage as ST, visual as V } from "../knowledge"
 import { askJSON } from "../knowledge/brain.js"
 import { isAmazon, ctaPlatform } from "../knowledge/amazon.js"
+import * as NX from "../knowledge/nexabot.js"
 import { fetchPhotos } from "../reader"
 import { wmFrom } from "../render/draw.js"
 import { renderProduct } from "../render/merge"
@@ -224,8 +225,25 @@ export async function writeScript(ctx: EngineCtx, item: any, prev: any): Promise
 
 const FLOW_OUT = /credit|kredit|quota|kuota|limit|habis|exhausted|insufficient/i
 
-async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number): Promise<string> {
+/** Nexabot API (Pengaturan → Generator → Nexabot): Nano Banana Pro pictures, Omni Flash 1.2 clips (Affiauto nexabot.js). */
+async function nexabotGenerate(ctx: EngineCtx, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string): Promise<string> {
+  stopCheck(ctx)
   const s = ctx.settings
+  ctx.log(kind === "video" ? `Nexabot ${NX.VIDEO_MODEL}: membuat klip (bisa beberapa menit)…` : `Nexabot ${NX.IMAGE_MODEL}: membuat gambar…`)
+  return invoke<string>("affiliate_nexabot", {
+    kind, prompt: NX.promptText(prompt), refs: refs.filter(Boolean), startFrame: startFrame || null, aspect: "9:16",
+    clip: clip ? Math.round(clip) : null, resolution: Number(s.nexabotRes) === 1080 ? 1080 : 720,
+    output: `${outDir}\\${filename}.${kind === "video" ? "mp4" : "png"}`,
+  })
+}
+const nexabotOn = (s: any) => s && s.genEngine === "nexabot"
+/** Nexabot "Langsung dari foto produk": no storyboard pictures, every clip from the product photo (and character). */
+const nexabotDirect = (s: any) => nexabotOn(s) && s.nexabotDirect !== false
+
+async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string): Promise<string> {
+  const s = ctx.settings
+  // Nexabot makes the clips; its pictures too unless "storyboard dulu di Google Flow" is chosen
+  if (nexabotOn(s) && kind === "video") return nexabotGenerate(ctx, kind, prompt, refs, filename, outDir, clip, startFrame)
   for (;;) {
     stopCheck(ctx)
     const profile = await ctx.pool.nextProfile("flow")
@@ -306,7 +324,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
   if (p.kind === "parts") {
     for (const pt of p.parts) {
       const sheetKey = "sheet:" + pt.sheet
-      if (!item.media[sheetKey]) {
+      if (!item.media[sheetKey] && !nexabotDirect(s)) {
         const label = p.oneSheet ? "membuat storyboard" : `membuat storyboard part ${pt.part}`
         item.media[sheetKey] = await checkedImage(ctx, item, sheetKey, label, promptFor(item, s, pt.sheet, "image").prompt, refs, `storyboard-${pt.part}`, outDir, true)
         await ctx.save()
@@ -315,7 +333,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
       if (!item.media[clipKey]) {
         ctx.step(item, `membuat video part ${pt.part}`)
         const vp = promptFor(item, s, pt.video, "video")
-        item.media[clipKey] = await flowGenerate(ctx, item, "video", vp.prompt, [item.media[sheetKey], ...refs.slice(0, 1)], `part-${pt.part}`, outDir, vp.clip)
+        item.media[clipKey] = await flowGenerate(ctx, item, "video", vp.prompt, nexabotDirect(s) ? refs : [item.media[sheetKey], ...refs.slice(0, 1)], `part-${pt.part}`, outDir, vp.clip)
         await ctx.save()
       }
       clips.push(item.media[clipKey])
@@ -323,7 +341,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
   } else {
     for (const x of p.list.filter((y: any) => y.slot < 200)) {
       const imgKey = "image:" + (x.frame || x.slot)
-      if (!item.media[imgKey]) {
+      if (!item.media[imgKey] && !nexabotDirect(s)) {
         item.media[imgKey] = await checkedImage(ctx, item, imgKey, `membuat gambar scene ${x.slot}`, promptFor(item, s, x.frame || x.slot, "image").prompt, refs, `scene-${x.frame || x.slot}`, outDir, false)
         await ctx.save()
       }
@@ -331,7 +349,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
       if (!item.media[clipKey]) {
         ctx.step(item, `membuat video scene ${x.slot}`)
         const vp = promptFor(item, s, x.slot, "video")
-        item.media[clipKey] = await flowGenerate(ctx, item, "video", vp.prompt, [item.media[imgKey], ...refs.slice(0, 1)], `klip-${x.slot}`, outDir, vp.clip)
+        item.media[clipKey] = await flowGenerate(ctx, item, "video", vp.prompt, nexabotDirect(s) ? refs : [item.media[imgKey], ...refs.slice(0, 1)], `klip-${x.slot}`, outDir, vp.clip, nexabotDirect(s) ? undefined : item.media[imgKey])
         await ctx.save()
       }
       clips.push(item.media[clipKey])

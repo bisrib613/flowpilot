@@ -16,7 +16,7 @@ export type RunHooks = {
 
 /** The item the engine works on: the product's stored result plus what step ① read. */
 export function itemOf(p: ProductItem, n: number): any {
-  return { ...(p.result || {}), id: p.key, n, url: p.url, affiliate: p.affiliate, angle: (p.result as any)?.angle || p.angle, format: p.format, duration: p.duration, language: p.language, videos: p.videos, facts: (p.result as any)?.facts || p.facts, reading: p.reading }
+  return { ...(p.result || {}), id: p.key, n, url: p.url, affiliate: p.affiliate, angle: (p.result as any)?.angle || p.angle, format: p.format, duration: p.duration, language: p.language, videos: p.videos, facts: (p.result as any)?.facts || p.facts, reading: p.reading, etalase: p.etalase }
 }
 
 /** The project's output folder: Download Folder\Affiliate\<project name>. */

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-nexabot-status"
+description = "Enables the affiliate_nexabot_status command without any pre-configured scope."
+commands.allow = ["affiliate_nexabot_status"]
+
+[[permission]]
+identifier = "deny-affiliate-nexabot-status"
+description = "Denies the affiliate_nexabot_status command without any pre-configured scope."
+commands.deny = ["affiliate_nexabot_status"]

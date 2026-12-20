@@ -229,7 +229,7 @@ fn connect_blocking(file: &Path, account_id: &str, token: &str) -> Result<Vec<Pa
     Ok(infos)
 }
 
-fn ensure_facebook_account<R: Runtime>(app: &AppHandle<R>, account_id: &str) -> Result<(), String> {
+pub(crate) fn ensure_facebook_account<R: Runtime>(app: &AppHandle<R>, account_id: &str) -> Result<(), String> {
     if !valid_account_id(account_id) {
         return Err("invalid account id".into());
     }
@@ -625,6 +625,28 @@ pub(crate) fn allow_generated_media(path: &Path) {
         let overflow = allowed.len().saturating_sub(100);
         allowed.drain(..overflow);
     }
+}
+
+/// Whether a file was picked by the user or made by Flowpilot for the Affiliate menu.
+pub(crate) fn is_allowed_media(path: &Path) -> bool {
+    CHOSEN_MEDIA.lock().map(|allowed| allowed.iter().any(|p| p == path)).unwrap_or(false)
+}
+
+/// A picture uploaded to the Page as a hidden, temporary photo nobody sees; only its public address is returned
+/// (Threads takes pictures from an address). Affiauto fbpost.js uploadPhoto(hidden) + photoUrl.
+pub(crate) fn hidden_photo_url(account_id: &str, page_id: &str, photo: &Path) -> Result<String, String> {
+    let token = page_token(account_id, page_id)?;
+    let client = client()?;
+    let fields = vec![("published", "false".to_string()), ("temporary", "true".to_string())];
+    let body = upload(&client, &format!("{GRAPH}/{page_id}/photos"), &token, &fields, photo)?;
+    let id = string_field(&body, "id").ok_or("Facebook did not return a photo id.")?;
+    let info = graph_result(client.get(format!("{GRAPH}/{id}")).bearer_auth(&token).query(&[("fields", "images")]).send())?;
+    info.get("images")
+        .and_then(Value::as_array)
+        .and_then(|list| list.iter().max_by_key(|i| i.get("width").and_then(Value::as_i64).unwrap_or(0)))
+        .and_then(|i| i.get("source").and_then(Value::as_str))
+        .map(str::to_owned)
+        .ok_or_else(|| "Facebook did not give the photo address.".into())
 }
 
 fn chosen_path(raw: &str) -> Result<PathBuf, String> {

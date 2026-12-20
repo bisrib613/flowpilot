@@ -123,6 +123,32 @@ pub fn affiliate_project_load<R: Runtime>(app: AppHandle<R>, id: String) -> Resu
         .ok_or_else(|| "Proyek tidak ditemukan.".to_string())
 }
 
+/// Media files a saved project lists (finished videos, Flow pictures, slide videos) may be posted to a Facebook Page or
+/// Threads like files the user picked: each path must be named in the project file on disk and be a real picture or
+/// video. Needed after a restart, when the in-memory list of made files is empty.
+#[tauri::command]
+pub fn affiliate_allow_media<R: Runtime>(app: AppHandle<R>, id: String, paths: Vec<String>) -> Result<(), String> {
+    if !valid_project_id(&id) || paths.len() > 200 {
+        return Err("Permintaan tidak valid.".into());
+    }
+    let project = {
+        let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
+        read_json(&root(&app)?.join(PROJECTS_DIR).join(format!("{id}.json")))?.ok_or("Proyek tidak ditemukan.")?
+    };
+    let text = serde_json::to_string(&project).map_err(|e| e.to_string())?;
+    for raw in paths {
+        let path = PathBuf::from(&raw);
+        let quoted = serde_json::to_string(&raw).map_err(|e| e.to_string())?;
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let media = crate::facebook_pages::PHOTO_EXTENSIONS.contains(&ext.as_str()) || crate::facebook_pages::VIDEO_EXTENSIONS.contains(&ext.as_str());
+        if !path.is_absolute() || !media || !text.contains(&quoted) || !path.is_file() {
+            return Err(format!("File tidak bisa diposting: {raw}"));
+        }
+        crate::facebook_pages::allow_generated_media(&path);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn affiliate_project_save<R: Runtime>(app: AppHandle<R>, id: String, project: Value) -> Result<bool, String> {
     if !valid_project_id(&id) {

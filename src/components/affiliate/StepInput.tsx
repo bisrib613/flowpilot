@@ -1,15 +1,18 @@
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
-import { mergeProducts, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
+import { etalaseProduct, mergeProducts, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
 import { huntProducts, readProduct } from "../../affiliate/reader"
 import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
 import { getRuntime } from "../../affiliate/runtime"
+import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
 import ContentTypeSelect, { angleLabel } from "./ContentTypeSelect"
 
 type Props = {
   project: Project
   change: (patch: Partial<Project>) => void
   onStart: () => void
+  /** the Video / Gambar switch, shown at the top of the card */
+  head?: ReactNode
 }
 
 const DURATIONS = [[10, "10 dtk"], [15, "15 dtk"], [20, "20 dtk"], [30, "30 dtk"]] as const
@@ -33,12 +36,13 @@ async function downscale(file: File, max = 1280): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.86)
 }
 
-export default function StepInput({ project, change, onStart }: Props) {
+export default function StepInput({ project, change, onStart, head }: Props) {
   const input = project.input
   const [text, setText] = useState(() => project.products.map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format].filter((x, i) => i === 0 || x).join(" | ")).join("\n"))
   const [busy, setBusy] = useState("")
   const [report, setReport] = useState("")
   const [hunt, setHunt] = useState<{ open: boolean; market: string; keyword: string; list: any[] }>({ open: false, market: "shopee", keyword: "", list: [] })
+  const [showcase, setShowcase] = useState<{ open: boolean; list: ShowcaseProduct[]; pick: Record<string, boolean> }>({ open: false, list: [], pick: {} })
   const stop = useRef(false)
   const fileRef = useRef<HTMLInputElement>(null)
   const charRef = useRef<HTMLInputElement>(null)
@@ -99,6 +103,26 @@ export default function StepInput({ project, change, onStart }: Props) {
     setHunt((h) => ({ ...h, open: false, list: [] }))
   }
 
+  const runShowcase = async () => {
+    setShowcase((x) => ({ ...x, open: true }))
+    setBusy("Membuka TikTok Studio…")
+    try {
+      const list = await readShowcase(getRuntime().pool, (ev) => setBusy(ev?.phase === "showcase" ? `Membaca Etalase · ${ev.n || 0} produk` : ev?.phase === "upload" ? `Upload video pancingan${ev.pct ? " " + ev.pct + "%" : ""}` : "Memasukkan video pancingan"))
+      setShowcase({ open: true, list, pick: {} })
+      setReport(list.length ? `${list.length} produk Etalase terbaca (video pancingan dibuang, tidak diposting). Centang yang mau dibuatkan video.` : "Etalase kosong.")
+    } catch (e) { setReport(String((e as Error).message || e)) }
+    finally { await getRuntime().pool.closeAll(); setBusy("") }
+  }
+  const addShowcase = () => {
+    const picked = showcase.list.filter((x) => showcase.pick[x.id || x.name])
+    const have = new Set(project.products.map((p) => p.key))
+    const defaults = { angle: "", duration: 0, language: "", format: "", videos: 0 }
+    const added = picked.map((x) => etalaseProduct(x, defaults, factsLib.buildFacts({ url: "", site: "TikTok Shop (Etalase)", name: x.name, price: x.price, description: x.name, features: [], images: [] }))).filter((p) => !have.has(p.key))
+    change({ products: [...project.products, ...added] })
+    setReport(`${added.length} produk Etalase masuk proyek. Keranjang kuning saat upload TikTok memakai produk ini.`)
+    setShowcase({ open: false, list: [], pick: {} })
+  }
+
   const readCount = project.products.filter((p) => p.status === "read").length
   const estimate = useMemo(() => {
     const videos = project.products.reduce((n, p) => n + Math.max(1, p.videos || input.videosPerProduct), 0)
@@ -119,6 +143,7 @@ export default function StepInput({ project, change, onStart }: Props) {
 
   return (
     <div className="motion-card">
+      {head}
       <h2>Link produk</h2>
       <label className="motion-field">
         Tempel link (banyak sekaligus: koma, spasi, atau baris baru; kolom TXT: link | link affiliate | jenis | durasi | bahasa | format | video=N)
@@ -137,6 +162,7 @@ export default function StepInput({ project, change, onStart }: Props) {
           const f = e.target.files?.[0]; if (!f) return
           const t = await f.text(); setText(t); applyText(t); e.target.value = ""
         }} />
+        <button type="button" className="secondary" disabled={!!busy} onClick={() => void runShowcase()}>Dari Etalase TikTok</button>
         <button type="button" className="secondary" onClick={() => setHunt((h) => ({ ...h, open: !h.open }))}>Pemburu Produk</button>
         <button type="button" className="primary" disabled={!!busy || project.products.length === 0 || readCount === project.products.length} onClick={() => void readAll()}>
           Ambil data ({project.products.length - readCount})
@@ -144,6 +170,25 @@ export default function StepInput({ project, change, onStart }: Props) {
         {busy && <button type="button" className="secondary" onClick={() => { stop.current = true }}>Berhenti</button>}
       </div>
       {(report || busy) && <p className="muted" role="status">{busy || report}</p>}
+      {showcase.open && showcase.list.length > 0 && (
+        <div className="affiliate-sub">
+          <div className="affiliate-inline-actions">
+            <button type="button" className="secondary" onClick={() => { const all = showcase.list.every((x) => showcase.pick[x.id || x.name]); setShowcase((s0) => ({ ...s0, pick: Object.fromEntries(s0.list.map((x) => [x.id || x.name, !all])) })) }}>Pilih semua</button>
+            <button type="button" className="primary" disabled={!Object.values(showcase.pick).some(Boolean)} onClick={addShowcase}>Tambahkan {Object.values(showcase.pick).filter(Boolean).length} produk</button>
+            <button type="button" className="secondary" onClick={() => setShowcase({ open: false, list: [], pick: {} })}>Tutup</button>
+          </div>
+          <ul className="affiliate-hunt">
+            {showcase.list.map((x) => (
+              <li key={x.id || x.name}>
+                <label className="motion-checkbox affiliate-check">
+                  <input type="checkbox" checked={!!showcase.pick[x.id || x.name]} onChange={(e) => setShowcase((s0) => ({ ...s0, pick: { ...s0.pick, [x.id || x.name]: e.target.checked } }))} />
+                  <span>{x.name}<small>{[x.price, x.status].filter(Boolean).join(" · ")}</small></span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {hunt.open && (
         <div className="affiliate-sub">
           <div className="motion-options">
@@ -173,10 +218,10 @@ export default function StepInput({ project, change, onStart }: Props) {
             return (
               <li key={p.key}>
                 <div className="affiliate-project-open" role="group" aria-label={`Produk ${i + 1}`}>
-                  <strong>{String(i + 1).padStart(2, "0")} {name || hostOf(p.url)}</strong>
+                  <strong>{String(i + 1).padStart(2, "0")} {name || (p.etalase ? p.etalase.name : hostOf(p.url))}</strong>
                   <span>
                     {p.status === "read" ? "fakta terbaca" : p.status === "reading" ? "membaca…" : p.status === "error" ? `gagal: ${p.error}` : "belum dibaca"}
-                    {p.affiliate ? " · link affiliate" : ""}
+                    {p.etalase ? " · Etalase TikTok" : p.affiliate ? " · link affiliate" : ""}
                     {p.videos ? ` · ${p.videos} video` : ""}
                   </span>
                 </div>

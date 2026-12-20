@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { emptyPostAff, runPostAff, type PostAffState } from "../../affiliate/engine/postaff"
 import { affiautoSettings, } from "../../affiliate/engine/video"
 import { projectRoot } from "../../affiliate/engine/run"
 import { postAff as pa, influencer as inf } from "../../affiliate/knowledge"
-import { postOnWeb, type WebTarget } from "../../affiliate/posting"
-import type { Project } from "../../affiliate/projects"
+import { loadDests, MODE_LABEL, modesFor, pauseAfter, sendOne, stateText, timesFor, type Dest, type Mode } from "../../affiliate/publish"
+import { DEFAULT_POSTING, type PostingChoice, type Project } from "../../affiliate/projects"
 import { getRuntime } from "../../affiliate/runtime"
 
 type Props = { project: Project; change: (patch: Partial<Project>) => void; save: () => Promise<void>; getProject: () => Project }
@@ -31,7 +31,7 @@ const STYLES = Object.entries(inf.TEXT_STYLES as Record<string, string>)
 const POSITIONS = Object.entries(inf.TEXT_POS as Record<string, string>)
 
 /** ① Masukkan for picture posts: Affiauto's Post Aff sections 1 and 2 (sources, pictures and captions). */
-export function PostAffInput({ project, change, onStart }: { project: Project; change: Props["change"]; onStart: () => void }) {
+export function PostAffInput({ project, change, onStart, head }: { project: Project; change: Props["change"]; onStart: () => void; head?: ReactNode }) {
   const st = stateOf(project)
   const c = st.cfg
   const avatarRef = useRef<HTMLInputElement>(null)
@@ -55,6 +55,7 @@ export function PostAffInput({ project, change, onStart }: { project: Project; c
   const sourceOn = c.useRek || c.useKw || c.useLinks
   return (
     <div className="motion-card">
+      {head}
       <h2>Sumber produk</h2>
       {check("useRek", "Riset dari Shopee Rekomendasi")}
       {c.useRek && select("category", "Kategori", (pa.CATEGORIES as any[]).map((x) => [x[0], x[1]] as const))}
@@ -124,7 +125,7 @@ function Thumb({ path, alt }: { path: string; alt: string }) {
 }
 
 /** ② Jadi for picture posts: the run and the post library. */
-export function PostAffLibrary({ project, change, save, getProject }: Props) {
+export function PostAffLibrary({ project, change, save, getProject, kick = 0 }: Props & { kick?: number }) {
   const [running, setRunning] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [stepText, setStepText] = useState("")
@@ -160,6 +161,8 @@ export function PostAffLibrary({ project, change, save, getProject }: Props) {
       setStepText("")
     }
   }
+
+  useEffect(() => { if (kick > 0 && !running) void start() }, [kick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editCaption = (id: string, caption: string) => change({ postAff: { ...st, posts: st.posts.map((p) => (p.id === id ? { ...p, caption } : p)) } })
   const remove = (id: string) => change({ postAff: { ...st, posts: st.posts.filter((p) => p.id !== id) } })
@@ -200,93 +203,112 @@ export function PostAffLibrary({ project, change, save, getProject }: Props) {
   )
 }
 
-type PageInfo = { id: string; name: string }
-const WEB: { key: WebTarget; label: string }[] = [
-  { key: "tiktok", label: "TikTok Studio (video slide)" },
-  { key: "youtube", label: "YouTube Shorts (video slide)" },
-  { key: "pinterest", label: "Pinterest (video slide)" },
-  { key: "facebook", label: "Facebook web (video slide)" },
-]
-
-/** ③ Posting for picture posts: Facebook Page (pictures) now or scheduled; web pages for posts with a slide video. */
+/** ③ Posting for picture posts: Facebook Pages and Threads (pictures or carousel), the web pages (slide video). */
 export function PostAffPost({ project, change, save }: Omit<Props, "getProject">) {
   const st = stateOf(project)
-  const [pages, setPages] = useState<{ key: string; label: string; accountId: string; pageId: string }[]>([])
-  const [dest, setDest] = useState("")
-  const [mode, setMode] = useState<"now" | "schedule">("schedule")
+  const cfg = st.cfg
+  const [dests, setDests] = useState<Dest[]>([])
   const [start, setStart] = useState(() => { const d = new Date(Date.now() + 40 * 60000); const p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}` })
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState("")
-  useEffect(() => {
-    invoke<Record<string, PageInfo[]>>("facebook_pages_list").then((idx) => {
-      const list = Object.entries(idx || {}).flatMap(([accountId, ps]) => (ps || []).map((pg) => ({ key: `fb:${accountId}:${pg.id}`, label: `Facebook Page · ${pg.name}`, accountId, pageId: pg.id })))
-      setPages(list)
-      if (list.length) setDest((d) => d || list[0].key)
-    }).catch(() => undefined)
-  }, [])
-  const options = [...pages.map((p) => ({ key: p.key, label: p.label })), ...WEB]
-  const current = dest || options[0]?.key || ""
-  const page = pages.find((p) => p.key === current)
-  const usable = st.posts.filter((p) => (page ? (p.images && p.images.length) || p.image : p.video))
-  const cfg = st.cfg
+  const [error, setError] = useState("")
+  const stop = useRef(false)
+  const latest = useRef(project)
+  latest.current = project
+  const choice: PostingChoice = { ...DEFAULT_POSTING, ...(project.posting || {}) }
+  const setChoice = (patch: Partial<PostingChoice>) => change({ posting: { ...choice, ...patch } })
+  useEffect(() => { loadDests(true).then(setDests).catch(() => setDests([])) }, [])
+  const chosen = dests.filter((d) => choice.dests.includes(d.key))
+  const modes = modesFor(chosen)
+  useEffect(() => { if (chosen.length && !modes.includes(choice.mode)) setChoice({ mode: modes[0] }) }, [chosen.map((d) => d.key).join(",")]) // eslint-disable-line react-hooks/exhaustive-deps
+  const picturesOf = (p: any): string[] => (p.images && p.images.length ? p.images : [p.image]).filter(Boolean)
+  const canGo = (p: any, d: Dest) => (d.kind === "web" ? !!p.video : picturesOf(p).length > 0)
 
   const post = async () => {
-    const list = usable.filter((p) => picked.includes(p.id))
-    const times = mode === "schedule" ? list.map((_, i) => new Date(start).getTime() + i * cfg.gap * 60000) : []
-    let posts = st.posts
-    const rt = getRuntime()
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i]
-      setBusy(`${i + 1}/${list.length}`)
-      let result: Record<string, unknown>
-      try {
-        const text = pa.postText(p, cfg.withLink !== false)
-        if (page) {
-          const photos = (p.images && p.images.length ? p.images : [p.image]).filter(Boolean).slice(0, 10)
-          await invoke("facebook_publish", { accountId: page.accountId, pageId: page.pageId, message: text, link: null, photos, video: null, scheduleAt: mode === "schedule" ? Math.floor(times[i] / 1000) : null })
-        } else {
-          const target = current as WebTarget
-          const job = target === "facebook" ? { caption: text, links: p.link ? [p.link] : [], product: false, autoPost: true, music: null }
-            : target === "youtube" ? { title: [p.hook, p.title].filter(Boolean).join(" | ").slice(0, 100), description: text, mode: mode === "schedule" ? "schedule" : "now", at: times[i] || null, altered: true }
-            : target === "pinterest" ? { title: String(p.title || p.hook).slice(0, 100), description: text.slice(0, 500), link: cfg.withLink !== false ? p.link : "", board: cfg.pinBoard || "", mode: mode === "schedule" ? "schedule" : "now", at: times[i] || null }
-            : { caption: text, mode: mode === "schedule" ? "schedule" : "now", at: times[i] || null, privacy: "everyone", product: "", sound: null, aiLabel: true, disclose: false }
-          const r = await postOnWeb(rt.pool, target, p.video, job)
-          if (!r.ok) throw new Error(r.error || "gagal")
-        }
-        result = { state: mode === "schedule" ? "terjadwal" : "terkirim", at: times[i] || Date.now() }
-      } catch (e) { result = { state: "gagal", error: String((e as Error).message || e), at: Date.now() } }
-      posts = posts.map((x) => (x.id === p.id ? { ...x, sent: { ...(x.sent || {}), [current]: result } } : x))
-      change({ postAff: { ...st, posts } })
-      await save()
+    const startAt = new Date(start).getTime()
+    if (choice.mode === "schedule") {
+      for (const d of chosen) { const { problem } = timesFor(d, picked.length, startAt, choice.gap, choice.perDay); if (problem) { setError(`${d.label}: ${problem}`); return } }
     }
-    await rt.pool.closeAll()
-    setBusy("")
-    setPicked([])
+    setError("")
+    stop.current = false
+    const rt = getRuntime()
+    await rt.refresh()
+    try {
+      for (const dest of chosen) {
+        const list = stateOf(latest.current).posts.filter((p) => picked.includes(p.id) && canGo(p, dest))
+        if (!list.length) continue
+        const { times } = choice.mode === "schedule" ? timesFor(dest, list.length, startAt, choice.gap, choice.perDay) : { times: [] as number[] }
+        try {
+          for (let i = 0; i < list.length; i++) {
+            if (stop.current) return
+            const p = list[i]
+            setBusy(`${dest.label} · ${i + 1}/${list.length}`)
+            const text = pa.postText(p, cfg.withLink !== false)
+            const result = await sendOne(rt.pool, dest, { projectId: latest.current.id, ...(dest.kind === "web" ? { video: p.video } : { images: picturesOf(p) }) }, { caption: text, title: String(p.title || p.hook || "").slice(0, 100), link: cfg.withLink !== false ? p.link || "" : "", postId: p.id }, choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => setBusy(`${dest.label} · ${i + 1}/${list.length} · ${line}`))
+            const now = stateOf(latest.current)
+            change({ postAff: { ...now, posts: now.posts.map((x) => (x.id === p.id ? { ...x, sent: { ...(x.sent || {}), [dest.key]: result } } : x)) } })
+            await save()
+            if (i < list.length - 1) await pauseAfter(dest)
+          }
+        } finally { if (dest.kind === "web") await rt.pool.close(dest.key).catch(() => undefined) }
+      }
+    } finally { setBusy(""); setPicked([]) }
   }
 
   return (
     <div className="motion-card">
       <h2>Posting</h2>
+      <fieldset className="affiliate-exclude">
+        <legend>Tujuan</legend>
+        <div className="affiliate-dests">
+          {dests.map((d) => (
+            <label key={d.key} className="motion-checkbox affiliate-check">
+              <input type="checkbox" checked={choice.dests.includes(d.key)} disabled={!!busy} onChange={(e) => setChoice({ dests: e.target.checked ? [...choice.dests, d.key] : choice.dests.filter((k) => k !== d.key) })} />
+              <span>{d.label}{d.kind === "web" ? <small>video slide</small> : null}</span>
+            </label>
+          ))}
+        </div>
+        {!dests.some((d) => d.kind === "threads") && <span className="muted">Threads muncul setelah token Threads disimpan (Pengaturan → Posting) dan satu Facebook Page terhubung (gambar dititipkan di sana).</span>}
+        {chosen.some((d) => d.kind === "threads") && choice.mode === "schedule" && <span className="muted">Threads tidak punya jadwal: post terjadwal dikirim Flowpilot sendiri pada waktunya, jadi Flowpilot harus menyala.</span>}
+      </fieldset>
       <div className="motion-options">
-        <label className="motion-field">Tujuan<select value={current} onChange={(e) => setDest(e.target.value)}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select></label>
-        <label className="motion-field">Cara<select value={mode} onChange={(e) => setMode(e.target.value as "now" | "schedule")}><option value="schedule">Jadwalkan</option><option value="now">Posting sekarang</option></select></label>
-        {mode === "schedule" && <label className="motion-field">Post pertama<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>}
-        {mode === "schedule" && <label className="motion-field">Jarak (menit)<input type="number" min={10} max={1440} value={cfg.gap} onChange={(e) => change({ postAff: { ...st, cfg: pa.normalise({ cfg: { ...cfg, gap: Number(e.target.value) } }).cfg } })} /></label>}
+        <div className="motion-field">
+          Cara
+          <div className="bulk-template-switch" role="radiogroup" aria-label="Cara">
+            {(["now", "schedule", "draft"] as Mode[]).map((m) => (
+              <button key={m} type="button" role="radio" aria-checked={choice.mode === m} disabled={!!busy || (chosen.length > 0 && !modes.includes(m))} className={`secondary ${choice.mode === m ? "is-active" : ""}`} onClick={() => setChoice({ mode: m })}>{MODE_LABEL[m]}</button>
+            ))}
+          </div>
+        </div>
+        {choice.mode === "schedule" && (
+          <>
+            <label className="motion-field">Mulai<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <label className="motion-field">Jarak (menit)<input type="number" min={10} max={1440} value={choice.gap} onChange={(e) => setChoice({ gap: Math.min(1440, Math.max(10, Number(e.target.value) || 60)) })} /></label>
+            <label className="motion-field">Maks per hari<input type="number" min={1} max={48} value={choice.perDay} onChange={(e) => setChoice({ perDay: Math.min(48, Math.max(1, Number(e.target.value) || 6)) })} /></label>
+          </>
+        )}
       </div>
-      {usable.length === 0 && <p className="muted">{page ? "Belum ada post bergambar." : "Belum ada post dengan video slide (nyalakan Mode influencer + Gambar jadi video slide)."}</p>}
+      {st.posts.length === 0 && <p className="muted">Belum ada post. Buat dulu di langkah Jadi.</p>}
       <ul className="affiliate-project-list">
-        {usable.map((p) => (
+        {st.posts.map((p) => (
           <li key={p.id}>
             <label className="motion-checkbox affiliate-check">
               <input type="checkbox" checked={picked.includes(p.id)} disabled={!!busy} onChange={(e) => setPicked((x) => (e.target.checked ? [...x, p.id] : x.filter((k) => k !== p.id)))} />
-              <span>{p.name}<small>{p.sent?.[current] ? `${p.sent[current].state}${p.sent[current].error ? " · " + p.sent[current].error : ""}` : "belum"}</small></span>
+              <span>{p.name}<small>{chosen.length === 0 ? "pilih tujuan dulu" : chosen.map((d) => `${d.label}: ${canGo(p, d) ? stateText(p.sent?.[d.key]) : "tidak ada video slide"}`).join(" · ")}</small></span>
             </label>
           </li>
         ))}
       </ul>
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+      {busy && <p className="muted" role="status">{busy}</p>}
       <div className="affiliate-row-head">
-        <button type="button" className="secondary" disabled={!!busy} onClick={() => setPicked(usable.filter((p) => !p.sent?.[current] || p.sent[current].state === "gagal").map((p) => p.id))}>Pilih yang belum dipost</button>
-        <button type="button" className="primary" disabled={!!busy || picked.length === 0} onClick={() => void post()}>{busy || (mode === "schedule" ? `Jadwalkan ${picked.length} post` : `Posting ${picked.length} sekarang`)}</button>
+        <button type="button" className="secondary" disabled={!!busy || chosen.length === 0} onClick={() => setPicked(st.posts.filter((p) => chosen.some((d) => canGo(p, d) && (!p.sent?.[d.key] || p.sent[d.key].state === "gagal"))).map((p) => p.id))}>Pilih yang belum dipost</button>
+        <div className="affiliate-inline-actions">
+          {busy && <button type="button" className="secondary" onClick={() => { stop.current = true }}>Berhenti setelah post ini</button>}
+          <button type="button" className="primary" disabled={!!busy || picked.length === 0 || chosen.length === 0} onClick={() => void post()}>
+            {choice.mode === "schedule" ? `Jadwalkan ${picked.length} post` : choice.mode === "draft" ? `Isi ${picked.length} draf` : `Posting ${picked.length} sekarang`}
+          </button>
+        </div>
       </div>
     </div>
   )

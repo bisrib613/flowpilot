@@ -1,46 +1,98 @@
+import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useRef, useState } from "react"
 import { creditEstimate, itemOf, runProject } from "../../affiliate/engine/run"
-import { recheck } from "../../affiliate/engine/video"
-import type { Project } from "../../affiliate/projects"
+import { affiautoSettings, plan, recheck } from "../../affiliate/engine/video"
+import { DEFAULT_POSTING, type Project } from "../../affiliate/projects"
+import { loadDests } from "../../affiliate/publish"
+import { getRuntime } from "../../affiliate/runtime"
 import { angleLabel } from "./ContentTypeSelect"
+import { publishVideos } from "./StepPost"
 
 type Props = {
   project: Project
   change: (patch: Partial<Project>) => void
   save: () => Promise<void>
   getProject: () => Project
+  /** bumped by "Mulai" in step ①: start at once */
+  kick?: number
 }
 
-const STAGE: Record<string, string> = { naskah: "Naskah siap", review: "Naskah perlu dicek", jadi: "Video jadi", gagal: "Gagal" }
+/** How far one product is: pictures and clips made out of the plan's total (Affiauto's stage dots). */
+function progressOf(it: any, s: any): { images: [number, number]; videos: [number, number] } {
+  const media = it.media || {}
+  const made = (prefix: string) => Object.keys(media).filter((k) => k.startsWith(prefix) && media[k]).length
+  let images = 0
+  let videos = 0
+  try {
+    const pl = plan(it, s)
+    if (pl.kind === "parts") { images = pl.oneSheet ? 1 : pl.parts.length; videos = pl.parts.length }
+    else { images = pl.list.filter((x: any) => x.slot < 200 && !x.frame).length; videos = pl.list.filter((x: any) => x.slot < 200).length }
+  } catch { /* no script yet */ }
+  if (s.genEngine === "nexabot" && s.nexabotDirect !== false) images = 0
+  return { images: [Math.min(images, made("sheet:") + made("image:")), images], videos: [Math.min(videos, made("video:")), videos] }
+}
 
-export default function StepProduce({ project, change, save, getProject }: Props) {
+type Badge = { text: string; tone: "run" | "need" | "done" | "fail" | "wait" }
+function badgeOf(it: any, read: boolean, current: boolean): Badge {
+  if (it.video) return { text: "✓ Jadi", tone: "done" }
+  if (it.stage === "gagal" || (it.error && !current)) return { text: "Gagal", tone: "fail" }
+  if (current) return { text: "● Berjalan", tone: "run" }
+  if (it.script && !it.approved) return { text: "⚠ Butuh tindakan", tone: "need" }
+  if (!read) return { text: "Belum dibaca", tone: "wait" }
+  return { text: it.script ? "Menunggu produksi" : "Menunggu naskah", tone: "wait" }
+}
+
+const chip = (label: string, state: "ok" | "part" | "no", detail = "") => (
+  <span className={`affiliate-chip is-${state}`}>{label}{detail ? ` ${detail}` : state === "ok" ? " ✓" : ""}</span>
+)
+
+export default function StepProduce({ project, change, save, getProject, kick = 0 }: Props) {
   const [running, setRunning] = useState(false)
   const [log, setLog] = useState<string[]>([])
   const [open, setOpen] = useState<string | null>(null)
+  const [stepText, setStepText] = useState("")
   const stop = useRef(false)
   const credits = creditEstimate(project)
   const read = project.products.filter((p) => p.status === "read")
+  const s = affiautoSettings(getRuntime().settings(), project.input)
+  const nexabot = s.genEngine === "nexabot"
+  const done = project.products.filter((p) => (p.result as any)?.video).length
 
   useEffect(() => () => { stop.current = true }, [])
 
   const start = async () => {
-    if (credits.images + credits.videos > 0 && !window.confirm(`Generate di Google Flow: sekitar ${credits.images} gambar + ${credits.videos} video. Lanjutkan?`)) return
+    const what = nexabot
+      ? `Generate: ${s.nexabotDirect !== false ? "" : `±${credits.images} gambar di Google Flow + `}±${credits.videos} klip di Nexabot (kredit API Nexabot). Lanjutkan?`
+      : `Generate di Google Flow: sekitar ${credits.images} gambar + ${credits.videos} video. Lanjutkan?`
+    if (credits.images + credits.videos > 0 && !window.confirm(what)) return
     stop.current = false
     setRunning(true)
+    const before = new Set(getProject().products.filter((p) => (p.result as any)?.video).map((p) => p.key))
     try {
       await runProject({
         get: getProject,
         set: change,
         save,
-        log: (line) => setLog((l) => [...l.slice(-199), line]),
+        log: (line) => { setLog((l) => [...l.slice(-199), line]); setStepText(line) },
         stopped: () => stop.current,
       })
+      // "Langsung posting setelah jadi" (step ③, off by default): the videos made in this run go out now
+      const choice = { ...DEFAULT_POSTING, ...(getProject().posting || {}) }
+      const fresh = getProject().products.filter((p) => (p.result as any)?.video && !before.has(p.key)).map((p) => p.key)
+      if (choice.auto && choice.dests.length && fresh.length && !stop.current) {
+        const dests = (await loadDests(false)).filter((d) => choice.dests.includes(d.key))
+        setLog((l) => [...l, `Langsung posting ${fresh.length} video ke ${dests.map((d) => d.label).join(", ")}`])
+        await publishVideos({ get: getProject, set: change, save, step: setStepText, stopped: () => stop.current }, fresh, dests, choice, Date.now() + 40 * 60000)
+      }
     } catch (e) {
       setLog((l) => [...l, `Berhenti: ${String((e as Error).message || e)}`])
     } finally {
       setRunning(false)
+      setStepText("")
     }
   }
+
+  useEffect(() => { if (kick > 0 && !running) void start() }, [kick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const approve = (key: string, all = false) => {
     change({
@@ -66,30 +118,41 @@ export default function StepProduce({ project, change, save, getProject }: Props
         </div>
       </div>
       <p className="muted">
-        {read.length} produk · {project.input.runMode === "review" ? "Cek tiap langkah: video dibuat setelah naskah disetujui" : "Full auto: naskah yang lolos cek langsung dibuat videonya"}
-        {credits.images + credits.videos > 0 ? ` · sisa generate Flow ±${credits.images} gambar + ${credits.videos} video` : ""}
+        {done}/{project.products.length} jadi · {nexabot ? "Generator: Nexabot" : "Generator: Google Flow"} · {project.input.runMode === "review" ? "Cek tiap langkah: video dibuat setelah naskah disetujui" : "Full auto"}
+        {credits.images + credits.videos > 0 ? ` · sisa ±${credits.images} gambar + ${credits.videos} klip` : ""}
       </p>
+      {running && stepText && <p className="affiliate-now" role="status">{stepText}</p>}
 
       <ul className="affiliate-project-list">
         {project.products.map((p, i) => {
           const it = itemOf(p, i + 1)
           const name = it.facts?.shortName || it.reading?.name || p.url
-          const stage = it.video ? "jadi" : it.stage || (p.status === "read" ? "" : "belum dibaca")
           const findings = (it.report && (it.report.findings || it.report.issues)) || []
+          const badge = badgeOf(it, p.status === "read", running && !!it.status)
+          const pr = progressOf(it, s)
           return (
             <li key={p.key} className="affiliate-product">
-              <div className="affiliate-project-open">
-                <strong>{String(i + 1).padStart(2, "0")} {name}</strong>
-                <span>
-                  {it.status || STAGE[stage] || stage || "menunggu"}
-                  {it.angle ? ` · ${angleLabel(it.angle)}` : ""}
-                  {it.chosenFormat ? ` · ${it.chosenFormat}` : ""}
-                  {it.error ? ` · ${it.error}` : ""}
-                </span>
+              <div className="affiliate-row-head">
+                <strong>{String(i + 1).padStart(2, "0")} {name || it.etalase?.name}</strong>
+                <span className={`affiliate-state is-${badge.tone}`}>{badge.text}</span>
               </div>
+              <div className="affiliate-chips">
+                {chip("Fakta", p.status === "read" ? "ok" : "no")}
+                {chip("Naskah", it.script ? (it.approved || project.input.runMode === "full" ? "ok" : "part") : "no", it.script && !it.approved && project.input.runMode !== "full" ? "perlu dicek" : "")}
+                {pr.images[1] > 0 && chip("Gambar", pr.images[0] === pr.images[1] ? "ok" : pr.images[0] ? "part" : "no", `${pr.images[0]}/${pr.images[1]}`)}
+                {pr.videos[1] > 0 && chip("Video", pr.videos[0] === pr.videos[1] ? "ok" : pr.videos[0] ? "part" : "no", `${pr.videos[0]}/${pr.videos[1]}`)}
+                {chip("Render", it.video ? "ok" : "no")}
+              </div>
+              <span className="muted">
+                {it.status ? it.status : ""}
+                {it.angle ? `${it.status ? " · " : ""}${angleLabel(it.angle)}` : ""}
+                {it.chosenFormat ? ` · ${it.chosenFormat}` : ""}
+                {it.error ? ` · ${it.error}` : ""}
+              </span>
               <div className="affiliate-inline-actions">
                 {it.script && <button type="button" className="secondary" onClick={() => setOpen(open === p.key ? null : p.key)}>{open === p.key ? "Tutup naskah" : "Lihat naskah"}</button>}
                 {it.script && !it.approved && !it.video && <button type="button" className="primary" disabled={running} onClick={() => approve(p.key)}>Setujui naskah</button>}
+                {it.video && <button type="button" className="secondary" onClick={() => void invoke("open_folder_path", { path: String(it.video).replace(/[\\/][^\\/]+$/, "") }).catch(() => undefined)}>Buka folder</button>}
               </div>
               {open === p.key && it.script && (
                 <div className="affiliate-script">
@@ -121,7 +184,7 @@ export default function StepProduce({ project, change, save, getProject }: Props
                   ))}
                 </div>
               )}
-              {it.video && <span className="muted affiliate-path">{it.video}</span>}
+              {it.video && <span className="muted affiliate-path">{it.video}{it.square ? ` · versi 1:1 ada` : ""}</span>}
             </li>
           )
         })}

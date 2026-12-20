@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-threads-me"
+description = "Enables the affiliate_threads_me command without any pre-configured scope."
+commands.allow = ["affiliate_threads_me"]
+
+[[permission]]
+identifier = "deny-affiliate-threads-me"
+description = "Denies the affiliate_threads_me command without any pre-configured scope."
+commands.deny = ["affiliate_threads_me"]

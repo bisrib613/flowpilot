@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-allow-media"
+description = "Enables the affiliate_allow_media command without any pre-configured scope."
+commands.allow = ["affiliate_allow_media"]
+
+[[permission]]
+identifier = "deny-affiliate-allow-media"
+description = "Denies the affiliate_allow_media command without any pre-configured scope."
+commands.deny = ["affiliate_allow_media"]

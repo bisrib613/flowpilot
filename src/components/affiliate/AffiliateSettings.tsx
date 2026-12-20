@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadExcludedBulkProfiles, saveExcludedBulkProfiles } from "../../services/bulk-job"
 import { serviceOf, type Account } from "../../types"
@@ -31,6 +32,8 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
   const [excluded, setExcluded] = useState<string[]>([])
   const [error, setError] = useState("")
   const [notice, setNotice] = useState("")
+  const [nexabotStatus, setNexabotStatus] = useState("")
+  const [threadsStatus, setThreadsStatus] = useState("")
   const saveTimer = useRef<number | null>(null)
   const latest = useRef<AffiliateSettings | null>(null)
 
@@ -274,11 +277,18 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
             <div className="motion-options">
               {select("nexabotRes", "Resolusi Nexabot", NEXABOT_RES)}
               {select("nexabotSpeech", "Ucapan di klip", NEXABOT_SPEECH)}
-              {number("nexabotParallel", "Klip sekaligus", 1, 4)}
             </div>
-            {check("nexabotDirect", "Langsung dari foto produk", "Mati = storyboard dulu di Google Flow.")}
-            {check("nexabotWm", "Hapus watermark Gemini dulu, lalu simpan", "Memakai Remove Watermark milik nexabot.id sebelum klip disimpan.")}
+            {check("nexabotDirect", "Langsung dari foto produk", "Mati = storyboard dulu di Google Flow, klip di Nexabot.")}
             {keyRow("nexabot")}
+            <div className="affiliate-inline-actions">
+              <button type="button" className="secondary" disabled={!keys.nexabot} onClick={() => {
+                setNexabotStatus("Mengecek…")
+                invoke<any>("affiliate_nexabot_status")
+                  .then((c) => setNexabotStatus(`Saldo ${Number(c?.credit || 0).toLocaleString("id-ID")} kredit API (Rp${Math.round(Number(c?.credit || 0) * 1000).toLocaleString("id-ID")}) · gambar ${c?.image_credit_cost ?? 0.5} kredit · klip Omni ${c?.video_credit_cost ?? 0.3} kredit. Paket Unlimited website tidak berlaku untuk API.`))
+                  .catch((e) => setNexabotStatus(String(e)))
+              }}>Cek status API</button>
+              {nexabotStatus && <span className="muted">{nexabotStatus}</span>}
+            </div>
           </>
         )}
         {check("budgetOn", "Batas kredit per batch")}
@@ -356,7 +366,18 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
             </select>
           </label>
         </div>
+      </Section>
+
+      <Section title="Threads" hint="Posting gambar Post Aff lewat Threads API">
+        <p className="muted">Token Threads dari app Meta-mu sendiri (izin threads_basic dan threads_content_publish). Gambar dititipkan sebagai foto tersembunyi di Facebook Page pertama yang terhubung, karena Threads hanya menerima gambar dari alamat publik. Post terjadwal dikirim Flowpilot sendiri pada waktunya.</p>
         {keyRow("threads")}
+        <div className="affiliate-inline-actions">
+          <button type="button" className="secondary" disabled={!keys.threads} onClick={() => {
+            setThreadsStatus("Mengecek…")
+            invoke<{ username: string }>("affiliate_threads_me").then((r) => setThreadsStatus(`Terhubung sebagai @${r.username}`)).catch((e) => setThreadsStatus(String(e)))
+          }}>Cek akun Threads</button>
+          {threadsStatus && <span className="muted">{threadsStatus}</span>}
+        </div>
       </Section>
 
       <Section title="Penyimpanan" hint="Folder hasil">

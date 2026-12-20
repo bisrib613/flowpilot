@@ -85,8 +85,13 @@ export async function postOnWeb(pool: SessionPool, target: WebTarget, filePath: 
   const staged = await pool.eval<boolean>(svc, `const f = document.getElementById('__fpFile').files[0]; if (!f) return false;
     FSS.${t.ns}.setFile({ name: f.name, type: f.type || 'video/mp4', blob: f, parts: [] }); return true;`)
   if (!staged) throw new Error("File tidak masuk ke halaman")
+  return drive(pool, svc, s.id, `FSS.${t.ns}.run(${JSON.stringify(job)}, (ev) => window.__fpPost.events.push(ev))`, onStep, timeoutMs)
+}
+
+/** Starts `start` (a page expression giving a Promise) and answers its requests until it settles. */
+async function drive(pool: SessionPool, svc: BrowserService, sessionId: string, start: string, onStep: (ev: any) => void, timeoutMs: number): Promise<PostResult> {
   await pool.eval(svc, `window.__fpPost.done = null; window.__fpPost.events = [];
-    FSS.${t.ns}.run(${JSON.stringify(job)}, (ev) => window.__fpPost.events.push(ev))
+    (${start})
       .then((r) => { window.__fpPost.done = { r }; }, (e) => { window.__fpPost.done = { r: { ok: false, error: String(e && e.message || e) } }; });
     return true;`)
   const end = Date.now() + timeoutMs
@@ -97,8 +102,26 @@ export async function postOnWeb(pool: SessionPool, target: WebTarget, filePath: 
        return { done: window.__fpPost.done, events: window.__fpPost.events.splice(0), reqs: window.__fpPost.reqs.splice(0) };`)
     if (st.gone) throw new Error("Halaman berpindah sebelum posting selesai. Cek hasilnya di halaman itu.")
     for (const ev of st.events) onStep(ev)
-    for (const req of st.reqs) await answer(pool, svc, s.id, req)
+    for (const req of st.reqs) await answer(pool, svc, sessionId, req)
     if (st.done) return st.done.r as PostResult
   }
   throw new Error("Posting terlalu lama")
+}
+
+export type ShowcaseProduct = { name: string; id: string; price: string; status: string; img: string; thumb?: string }
+
+/**
+ * Etalase TikTok (Affiauto "Keranjang kuning"): TikTok Studio shows the showcase only in the upload form, so the page
+ * script puts in a 3 s blank bait clip, reads Add link → Products page by page, then cancels and discards the upload.
+ * Nothing is posted.
+ */
+export async function readShowcase(pool: SessionPool, onStep: (ev: any) => void = () => undefined): Promise<ShowcaseProduct[]> {
+  const t = TARGETS.tiktok
+  await pool.session(t.service, t.url)
+  await pool.navigate(t.service, t.url, "document.body && document.body.innerText.length > 50", 60000)
+  await pool.eval(t.service, bootstrap(t.source), 30)
+  const s = pool.current(t.service)!
+  const r = await drive(pool, t.service, s.id, `FSS.tiktok.steps.readShowcase(() => false, (ev) => window.__fpPost.events.push(ev))`, onStep, 5 * 60000)
+  if (!r.ok) throw new Error(r.error || "Etalase TikTok tidak terbaca")
+  return ((r as any).products || []) as ShowcaseProduct[]
 }

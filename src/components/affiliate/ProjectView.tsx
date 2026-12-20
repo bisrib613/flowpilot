@@ -14,6 +14,9 @@ const STEPS: { id: ProjectStep; label: string }[] = [
 export default function ProjectView({ id, onBack }: { id: string; onBack: () => void }) {
   const [project, setProject] = useState<Project | null>(null)
   const [error, setError] = useState("")
+  // "Mulai" in step ① opens step ② and starts it there (one click, not two)
+  const [kick, setKick] = useState(0)
+  const startRun = () => { change({ step: "produce" }); setKick((k) => k + 1) }
   const saveTimer = useRef<number | null>(null)
   // the engine reads and patches the project while it runs: keep the latest copy outside React's async state
   const latest = useRef<Project | null>(null)
@@ -66,6 +69,16 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
     </button>
   )
 
+  const kindSwitch = (
+    <div className="affiliate-kind">
+      <b>Buat</b>
+      <div className="bulk-template-switch" role="radiogroup" aria-label="Buat">
+        {kindButton("video", "Video")}
+        {kindButton("image", "Gambar (Post Aff)")}
+      </div>
+    </div>
+  )
+
   return (
     <section className="affiliate-project">
       <div className="affiliate-row-head">
@@ -87,7 +100,7 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
               type="button"
               className={i === stepIndex ? "is-current" : i < stepIndex ? "is-done" : ""}
               aria-current={i === stepIndex ? "step" : undefined}
-              onClick={() => change({ step: step.id })}
+              onClick={() => { setKick(0); change({ step: step.id }) }}
             >
               <b>{i + 1}</b> {step.label}
             </button>
@@ -95,29 +108,18 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
         ))}
       </ol>
 
-      {project.step === "input" && (
-        <div className="motion-card">
-          <div className="affiliate-row-head">
-            <h2>Masukkan</h2>
-            <div className="bulk-template-switch" role="radiogroup" aria-label="Buat">
-              {kindButton("video", "Video")}
-              {kindButton("image", "Gambar (Post Aff)")}
-            </div>
-          </div>
-        </div>
-      )}
       {project.step === "input" && project.kind === "video" && (
-        <StepInput project={project} change={change} onStart={() => change({ step: "produce" })} />
+        <StepInput project={project} change={change} onStart={startRun} head={kindSwitch} />
       )}
       {project.step === "input" && project.kind === "image" && (
-        <PostAffInput project={project} change={change} onStart={() => change({ step: "produce" })} />
+        <PostAffInput project={project} change={change} onStart={startRun} head={kindSwitch} />
       )}
       {project.step === "produce" && project.kind === "image" && (
-        <PostAffLibrary project={project} change={change} save={saveNow} getProject={() => latest.current as Project} />
+        <PostAffLibrary project={project} change={change} save={saveNow} getProject={() => latest.current as Project} kick={kick} />
       )}
       {project.step === "post" && project.kind === "image" && <PostAffPost project={project} change={change} save={saveNow} />}
       {project.step === "produce" && project.kind === "video" && (
-        <StepProduce project={project} change={change} save={saveNow} getProject={() => latest.current as Project} />
+        <StepProduce project={project} change={change} save={saveNow} getProject={() => latest.current as Project} kick={kick} />
       )}
       {project.step === "post" && project.kind === "video" && <StepPost project={project} change={change} save={saveNow} />}
     </section>

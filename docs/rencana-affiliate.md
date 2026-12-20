@@ -1,17 +1,17 @@
 # Rencana: menu Affiliate di Flowpilot
 
-Status: **plan v3 di-acc, dikerjakan.** Progres (commit lokal, belum di-push):
+Status: **plan v3 di-acc, semua fase dikerjakan.** Progres:
 
 | Fase | Status |
 |---|---|
 | 1 Fondasi, TikTok, Pengaturan | ✅ |
 | 2 Pengetahuan + tes paritas | ✅ 273 kasus identik dengan Affiauto |
 | 3 Otak | ✅ Claude/ChatGPT/Gemini/AI Studio web (sesi profil, failover per profil), API key (Claude lewat SDK resmi, Gemini, OpenAI-compatible) |
-| 4 Masukkan | ✅ link/TXT, baca halaman toko → fakta, Pemburu Produk, character sheet |
-| 5 Jadi | ✅ konteks, naskah + cek + persetujuan, storyboard/klip Flow (failover kredit), cek visual, VO AI Studio, render native (teks layar, subtitle, end card, watermark, 1:1), caption.txt + fakta.txt |
-| 6 Posting | 🟡 Facebook Page (token), TikTok Studio, YouTube Studio, Pinterest, Facebook web. **Belum:** Threads API |
+| 4 Masukkan | ✅ link/TXT, baca halaman toko → fakta, Etalase TikTok, Pemburu Produk, character sheet |
+| 5 Jadi | ✅ Google Flow atau Nexabot API (Nano Banana Pro + Omni Flash 1.2), konteks, naskah + cek + persetujuan, storyboard/klip Flow (failover kredit), cek visual, VO AI Studio, render native (teks layar, subtitle, end card, watermark, 1:1), caption.txt + fakta.txt |
+| 6 Posting | ✅ banyak tujuan sekaligus: Facebook Page (token), Threads API (gambar, jadwal dikirim Flowpilot), TikTok Studio, YouTube Studio, Pinterest, Facebook web; Posting sekarang / Jadwalkan / Draf; Langsung posting setelah jadi |
 | 7 Post Aff (gambar) | ✅ riset, link affiliate Shopee, caption, gambar Flow / carousel influencer + teks, video slide, Library, posting |
-| 8 Sisa | ⏳ Nexabot, Etalase TikTok sebagai sumber, Threads API |
+| 8 Sisa | ✅ Nexabot API, Etalase TikTok, Threads API. Tidak diadopsi: Nexabot mode website (tanpa API key) dan hapus watermark Nexabot |
 
 Belum ada alur yang diuji di aplikasi hasil build; posting ke halaman web memakai selector Affiauto yang belum divalidasi ulang di halaman sungguhan.
 

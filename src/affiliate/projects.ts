@@ -39,7 +39,13 @@ export type ProductItem = {
   facts?: Record<string, unknown>
   /** results of step ② and ③, filled by the engine */
   result?: Record<string, unknown>
+  /** a product from the TikTok showcase (no page link): its name, Product ID and price; the TikTok upload puts this
+   * very product in the yellow basket */
+  etalase?: { id: string; name: string; price: string }
 }
+
+export type PostingChoice = { dests: string[]; mode: "now" | "schedule" | "draft"; gap: number; perDay: number; auto: boolean }
+export const DEFAULT_POSTING: PostingChoice = { dests: [], mode: "schedule", gap: 60, perDay: 6, auto: false }
 
 export type ProjectSummaryCounts = { products?: number; done?: number; posted?: number; scheduled?: number }
 
@@ -58,6 +64,8 @@ export type Project = {
   postAff?: { cfg: any; products: any[]; posts: any[]; history: string[] }
   /** influencer avatar for Post Aff (downscaled JPEG data URL) */
   avatar?: string
+  /** step ③ choices: destinations (Dest keys), mode, schedule, and "Langsung posting setelah jadi" (off by default) */
+  posting?: PostingChoice
   summary: ProjectSummaryCounts
 }
 
@@ -112,7 +120,7 @@ export function describeProject(item: Pick<ProjectListItem, "kind" | "summary">)
   const s = item.summary || {}
   const parts = [item.kind === "image" ? "Gambar" : "Video"]
   if (s.products) parts.push(`${s.products} produk`)
-  if (s.done) parts.push(`${s.done} jadi`)
+  if (s.done) parts.push(item.kind === "image" ? `${s.done} post` : `${s.done} jadi`)
   if (s.scheduled) parts.push(`${s.scheduled} terjadwal`)
   if (s.posted) parts.push(`${s.posted} terposting`)
   if (parts.length === 1) parts.push("belum dimulai")
@@ -138,10 +146,16 @@ export async function loadProject(id: string): Promise<Project> {
 
 export async function saveProject(project: Project): Promise<void> {
   const products = project.products || []
+  // what went out, per post and destination: Post Aff keeps it on post.sent, videos on result.posts
+  const states: string[] = project.kind === "image"
+    ? (project.postAff?.posts || []).flatMap((p: any) => Object.values(p.sent || {}).map((x: any) => String(x && x.state)))
+    : products.flatMap((p) => Object.values(((p.result as any)?.posts) || {}).map((x: any) => String(x && x.state)))
   const summary: ProjectSummaryCounts = {
     ...project.summary,
-    products: products.length,
-    done: products.filter((p) => p.result && (p.result as { video?: string }).video).length || project.summary.done,
+    products: project.kind === "image" ? (project.postAff?.products || []).length : products.length,
+    done: project.kind === "image" ? (project.postAff?.posts || []).length : products.filter((p) => p.result && (p.result as { video?: string }).video).length,
+    posted: states.filter((x) => x === "terkirim").length,
+    scheduled: states.filter((x) => x === "terjadwal" || x === "antre").length,
   }
   await invoke("affiliate_project_save", { id: project.id, project: { ...project, summary, updatedAt: Date.now() } })
 }
@@ -149,13 +163,30 @@ export async function saveProject(project: Project): Promise<void> {
 /** Merges parsed link rows into the product list: known products keep their reading, removed lines disappear. */
 export function mergeProducts(current: ProductItem[], rows: { url: string; key: string; affiliate: string; angle: string; duration: number; language: string; format: string; videos: number }[]): ProductItem[] {
   const byKey = new Map(current.map((p) => [p.key, p]))
-  return rows.map((r) => {
+  const fromLinks = rows.map((r) => {
     const old = byKey.get(r.key)
     const line = { url: r.url, affiliate: r.affiliate, angle: r.angle, duration: r.duration, language: r.language, format: r.format, videos: r.videos }
     return old ? { ...old, ...line } : { key: r.key, ...line, status: "new" as const }
   })
+  // showcase products have no link line: they stay until removed with their own button
+  return [...fromLinks, ...current.filter((p) => p.etalase)]
 }
 
 export async function deleteProject(id: string): Promise<void> {
   await invoke("affiliate_project_delete", { id })
+}
+
+/** A TikTok showcase product as a project product: name, price and photo are its facts (Affiauto etalaseItem). */
+export function etalaseProduct(p: { id: string; name: string; price: string; img: string; thumb?: string }, defaults: { angle: string; duration: number; language: string; format: string; videos: number }, facts: Record<string, unknown>): ProductItem {
+  const name = String(p.name || "").trim().replace(/\s+/g, " ").slice(0, 255)
+  return {
+    key: `etalase:${p.id || name}`,
+    url: "",
+    affiliate: "",
+    ...defaults,
+    status: "read",
+    etalase: { id: String(p.id || ""), name, price: String(p.price || "") },
+    reading: { site: "Etalase TikTok", host: "tiktok.com", name, price: p.price || "", images: [p.img || p.thumb].filter(Boolean), specs: p.id ? [["Product ID", String(p.id)]] : [], description: "" },
+    facts,
+  }
 }
