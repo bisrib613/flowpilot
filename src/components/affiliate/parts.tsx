@@ -1,7 +1,8 @@
 // Pieces shared by the video and picture project pages, in Flow Generation's layout: the action bar, the log panel,
 // the Posting card and the script panel.
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { DEFAULT_POSTING, type PostingChoice, type Project } from "../../affiliate/projects"
+import { DEFAULT_POSTING, platformOf, type PlatformOpts, type PostingChoice, type Project } from "../../affiliate/projects"
+import { GENERAL_SOUND, PRIVACY } from "../../affiliate/knowledge/post/ttpost.js"
 import { loadDests, MODE_LABEL, modesFor, type Dest, type Mode } from "../../affiliate/publish"
 import { clearLog, type Run } from "../../affiliate/store"
 import { angleLabel } from "./ContentTypeSelect"
@@ -93,6 +94,22 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
   const modes = modesFor(chosen)
   useEffect(() => { if (chosen.length && !modes.includes(choice.mode)) setChoice({ mode: modes[0] }) }, [chosen.map((d) => d.key).join(",")]) // eslint-disable-line react-hooks/exhaustive-deps
   const noPage = dests.length > 0 && !dests.some((d) => d.kind === "page")
+  const on = (key: string) => chosen.some((d) => d.key === key)
+  const setOpt = <K extends keyof PlatformOpts>(key: K, patch: Partial<PlatformOpts[K]>) => setChoice({ platform: { ...(choice.platform || {}), [key]: { ...platformOf(choice, key), ...patch } } })
+  const sw = <K extends keyof PlatformOpts>(key: K, field: keyof PlatformOpts[K] & string, label: string, note?: string) => (
+    <label className="motion-checkbox affiliate-check">
+      <input type="checkbox" checked={!!platformOf(choice, key)[field]} disabled={busy} onChange={(e) => setOpt(key, { [field]: e.target.checked } as Partial<PlatformOpts[K]>)} />
+      <span>{label}{note && <small>{note}</small>}</span>
+    </label>
+  )
+  const pace = <K extends "tiktok" | "youtube" | "pinterest">(key: K) => choice.mode === "schedule" && (
+    <div className="motion-options">
+      <label className="motion-field">Jarak (menit)<input type="number" min={10} max={1440} value={platformOf(choice, key).gap} disabled={busy} onChange={(e) => setOpt(key, { gap: Math.min(1440, Math.max(10, Number(e.target.value) || 180)) } as Partial<PlatformOpts[K]>)} /></label>
+      <label className="motion-field">Maks per hari<input type="number" min={1} max={48} value={platformOf(choice, key).perDay} disabled={busy} onChange={(e) => setOpt(key, { perDay: Math.min(48, Math.max(1, Number(e.target.value) || 3)) } as Partial<PlatformOpts[K]>)} /></label>
+    </div>
+  )
+  const tt = platformOf(choice, "tiktok")
+  const fb = platformOf(choice, "facebook")
   return (
     <section className="motion-card">
       <h2>Posting</h2>
@@ -119,11 +136,59 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
         {choice.mode === "schedule" && (
           <>
             <label className="motion-field">Mulai<input type="datetime-local" value={start} disabled={busy} onChange={(e) => setStart(e.target.value)} /></label>
-            <label className="motion-field">Jarak (menit)<input type="number" min={10} max={1440} value={choice.gap} disabled={busy} onChange={(e) => setChoice({ gap: Math.min(1440, Math.max(10, Number(e.target.value) || 60)) })} /></label>
-            <label className="motion-field">Maks per hari<input type="number" min={1} max={48} value={choice.perDay} disabled={busy} onChange={(e) => setChoice({ perDay: Math.min(48, Math.max(1, Number(e.target.value) || 6)) })} /></label>
+            {chosen.some((d) => d.kind !== "web" || d.key === "facebook") && (
+              <>
+                <label className="motion-field">Jarak (menit){chosen.some((d) => d.kind === "web" && d.key !== "facebook") ? " · FB Page / Threads" : ""}<input type="number" min={10} max={1440} value={choice.gap} disabled={busy} onChange={(e) => setChoice({ gap: Math.min(1440, Math.max(10, Number(e.target.value) || 60)) })} /></label>
+                <label className="motion-field">Maks per hari<input type="number" min={1} max={48} value={choice.perDay} disabled={busy} onChange={(e) => setChoice({ perDay: Math.min(48, Math.max(1, Number(e.target.value) || 6)) })} /></label>
+              </>
+            )}
           </>
         )}
       </div>
+      {on("tiktok") && (
+        <div className="motion-card affiliate-subcard">
+          <strong>TikTok</strong>
+          {sw("tiktok", "aiLabel", 'Label "AI-generated content" (wajib untuk video AI)', "Kalau tombolnya tidak bisa dinyalakan, video tidak diposting.")}
+          {sw("tiktok", "disclose", "Disclose post content + Your brand", "Menandai post mempromosikan produk (affiliate).")}
+          {sw("tiktok", "product", "Pasang keranjang kuning (link produk)", "Produk Etalase yang namanya cocok dengan produk video. Kalau tidak ada yang cocok, video itu tidak diupload.")}
+          {sw("tiktok", "sound", "Tambah sound dari editor TikTok", "Edit → Sounds → cari → tambah → Save, sebelum caption ditulis. Suara video tetap ada, sound ditambahkan di atasnya.")}
+          {tt.sound && sw("tiktok", "soundOwn", "Cari sound sendiri", tt.soundOwn ? "Hasil pertama yang dipakai di semua video." : `Mati: mencari "${GENERAL_SOUND}" dan memilih satu secara acak untuk tiap video.`)}
+          {tt.sound && tt.soundOwn && <label className="motion-field">Nama sound<input type="text" value={tt.soundQuery} disabled={busy} placeholder="contoh: dj tiktokan fyp" onChange={(e) => setOpt("tiktok", { soundQuery: e.target.value })} /></label>}
+          <label className="motion-field">Privasi
+            <select value={tt.privacy} disabled={busy} onChange={(e) => setOpt("tiktok", { privacy: e.target.value })}>
+              {(PRIVACY as [string, string][]).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            {choice.mode === "schedule" && tt.privacy === "self" && <span>TikTok tidak bisa menjadwalkan video "Hanya saya": dijadwalkan sebagai Semua orang.</span>}
+          </label>
+          {pace("tiktok")}
+        </div>
+      )}
+      {on("facebook") && (
+        <div className="motion-card affiliate-subcard">
+          <strong>FB web</strong>
+          {sw("facebook", "product", "Tambahkan produk")}
+          {sw("facebook", "withLink", "Link affiliate di caption")}
+          {sw("facebook", "music", "Tambah musik")}
+          {fb.music && sw("facebook", "musicOwn", "Cari lagu sendiri", fb.musicOwn ? "" : "Mati: salah satu lagu yang disarankan Facebook.")}
+          {fb.music && fb.musicOwn && <label className="motion-field">Nama lagu<input type="text" value={fb.musicQuery} disabled={busy} onChange={(e) => setOpt("facebook", { musicQuery: e.target.value })} /></label>}
+          {fb.music && sw("facebook", "musicQuiet", "Pelankan musik", "Volume musik diturunkan supaya suara video tetap jelas.")}
+        </div>
+      )}
+      {on("youtube") && (
+        <div className="motion-card affiliate-subcard">
+          <strong>YouTube</strong>
+          {sw("youtube", "altered", 'Label "Altered or synthetic content"')}
+          {pace("youtube")}
+        </div>
+      )}
+      {on("pinterest") && (
+        <div className="motion-card affiliate-subcard">
+          <strong>Pinterest</strong>
+          <label className="motion-field">Papan (board)<input type="text" value={platformOf(choice, "pinterest").board} disabled={busy} placeholder="Kosong = papan bawaan Pinterest" onChange={(e) => setOpt("pinterest", { board: e.target.value })} /></label>
+          {sw("pinterest", "withLink", "Link affiliate di Pin")}
+          {pace("pinterest")}
+        </div>
+      )}
       {chosen.some((d) => d.kind === "threads") && choice.mode === "schedule" && <p className="muted">Threads tidak punya jadwal: Flowpilot mengirimnya sendiri pada waktunya, jadi Flowpilot harus menyala.</p>}
       {!pictures && (
         <label className="motion-checkbox">

@@ -73,6 +73,38 @@ pub async fn affiliate_read_image(path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// The kind of a voice-over file Flowpilot saved (AI Studio gives WAV; MP3 and Ogg are accepted too).
+pub(crate) fn audio_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        Some("audio/wav")
+    } else if bytes.starts_with(b"ID3") || (bytes.len() > 1 && bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
+        Some("audio/mpeg")
+    } else if bytes.starts_with(b"OggS") {
+        Some("audio/ogg")
+    } else {
+        None
+    }
+}
+
+/// A voice-over file saved in the project folder (vo/scene-01.wav) as a data URL, for the render.
+#[tauri::command]
+pub async fn affiliate_read_audio(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() || !path.is_file() {
+            return Err("File suara tidak ditemukan".to_string());
+        }
+        if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() as usize > MAX_IMAGE_BYTES * 4 {
+            return Err("File suara terlalu besar".into());
+        }
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let mime = audio_mime(&bytes).ok_or("Bukan file suara")?;
+        Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn affiliate_fetch_image(url: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || fetch_image_blocking(&url)).await.map_err(|e| e.to_string())?
@@ -168,6 +200,13 @@ mod tests {
         assert_eq!(image_mime(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
         assert_eq!(image_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
         assert_eq!(image_mime(b"<html>"), None);
+    }
+
+    #[test]
+    fn only_real_audio_passes() {
+        assert_eq!(audio_mime(b"RIFF\0\0\0\0WAVEfmt "), Some("audio/wav"));
+        assert_eq!(audio_mime(b"ID3\x04rest"), Some("audio/mpeg"));
+        assert_eq!(audio_mime(b"<html>"), None);
     }
 
     #[test]

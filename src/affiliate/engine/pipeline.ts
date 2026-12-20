@@ -43,7 +43,7 @@ function captionOf(it: any, platform: string): string {
 function textFor(it: any, dest: Dest): PostText {
   const name = it.facts?.shortName || it.facts?.name || it.etalase?.name || ""
   const platform = dest.kind === "web" && dest.key === "tiktok" ? "tiktok" : "shopee"
-  return { caption: captionOf(it, platform), title: [it.script?.hook, name].filter(Boolean).join(" | "), link: it.affiliate || it.url || "", product: it.etalase?.name || "" }
+  return { caption: captionOf(it, platform), title: [it.script?.hook, name].filter(Boolean).join(" | "), link: it.affiliate || it.url || "", product: it.etalase?.name || it.facts?.name || name }
 }
 
 /** Finished videos not sent yet (or failed) to at least one of the destinations. */
@@ -62,14 +62,14 @@ export async function publishVideos(ctx: RunCtx, keys: string[], dests: Dest[], 
     const list = ctx.get().products.map((p, i) => ({ p, it: itemOf(p, i + 1), n: i + 1 }))
       .filter((x) => keys.includes(x.p.key) && x.it.video && (!x.it.posts?.[dest.key] || x.it.posts[dest.key].state === "gagal"))
     if (!list.length) continue
-    const { times, problem } = choice.mode === "schedule" ? timesFor(dest, list.length, start, choice.gap, choice.perDay) : { times: [] as number[], problem: "" }
+    const { times, problem } = choice.mode === "schedule" ? timesFor(dest, list.length, start, choice.gap, choice.perDay, choice) : { times: [] as number[], problem: "" }
     if (problem) { ctx.log(`${dest.label}: ${problem}`); continue }
     try {
       for (let i = 0; i < list.length; i++) {
         if (ctx.stopped()) throw new Error("Dihentikan")
         const { p, it, n } = list[i]
         ctx.log(`posting ${dest.label} ${i + 1}/${list.length} · ${pad(n)}`)
-        const result = await sendOne(rt.pool, dest, { projectId: ctx.id, video: it.video }, textFor(it, dest), choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => ctx.step(`${dest.label} ${i + 1}/${list.length} · ${line}`))
+        const result = await sendOne(rt.pool, dest, { projectId: ctx.id, video: it.video }, textFor(it, dest), choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => ctx.step(`${dest.label} ${i + 1}/${list.length} · ${line}`), choice)
         if (result.state === "gagal") ctx.log(`${dest.label} · ${pad(n)} gagal: ${result.error}${result.fix ? " · " + result.fix : ""}`)
         ctx.set({ products: ctx.get().products.map((x) => (x.key === p.key ? { ...x, result: { ...x.result, posts: { ...((x.result as any)?.posts || {}), [dest.key]: result } } } : x)) })
         await ctx.save()

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { loadExcludedBulkProfiles } from "../../services/bulk-job"
 import { getRuntime } from "../../affiliate/runtime"
 import ExcludeProfilesDialog from "../ExcludeProfilesDialog"
+import * as VOICES from "../../affiliate/knowledge/voices.js"
 import { serviceOf, type Account } from "../../types"
 import {
   AMAZON_LANGUAGES, AUDIO_MODES, CLIP_SECONDS, CTA_STYLES, DEFAULT_SETTINGS, DISCLOSURE_MARKETS, FITS, FLOW_PER_HOUR,
@@ -313,11 +314,42 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
           {select("audioMode", "Campuran suara", AUDIO_MODES)}
           {select("fit", "Klip lebih pendek dari VO", FITS)}
           {select("voiceGender", "Pengisi suara", VOICE_GENDERS)}
-          {textField("voice", "Suara AI Studio", "Kosong = otomatis")}
-          {textField("voiceStyle", "Gaya bicara", "Kosong = santai, seperti voice note ke teman")}
         </div>
-        {check("expressions", "Ekspresi di VO (tag AI Studio)")}
-        {s.expressions && textField("expressionTags", "Tag ekspresi", "breath, chuckle, cheer")}
+        {s.voSource === "aistudio" && (
+          <div className="motion-card affiliate-subcard">
+            <strong>Suara AI Studio</strong>
+            <label className="motion-field">
+              Speaker (suara)
+              <select value={s.voice} onChange={(e) => update("voice", e.target.value)}>
+                <option value="">(suara aktif di AI Studio)</option>
+                {(VOICES.VOICE_GROUPS as [string, [string, string][]][]).map(([group, list]) => (
+                  <optgroup key={group} label={group}>
+                    {list.map(([v, d]) => <option key={v} value={v}>{v} · {d}</option>)}
+                  </optgroup>
+                ))}
+                {s.voice && !(VOICES.VOICES as string[]).includes(s.voice) && <optgroup label="Lainnya"><option value={s.voice}>{s.voice}</option></optgroup>}
+              </select>
+              <span>Nama suara dari Speaker settings di AI Studio (model {VOICES.AISTUDIO_TTS_MODEL}). Suara lain bisa diketik di bawah.</span>
+            </label>
+            <div className="motion-field">
+              Style (preset)
+              <div className="bulk-template-switch" role="radiogroup" aria-label="Style preset">
+                {([["", "Tanpa"], ...(VOICES.VOICE_PRESETS as [string, string][])] as [string, string][]).map(([v, d]) => (
+                  <button key={v || "none"} type="button" role="radio" aria-checked={s.voicePreset === v} title={v ? d : "hanya deskripsi di bawah"} className={`secondary ${s.voicePreset === v ? "is-active" : ""}`} onClick={() => update("voicePreset", v)}>{v || "Tanpa"}</button>
+                ))}
+              </div>
+              {s.voicePreset && <span>{s.voicePreset}: {((VOICES.VOICE_PRESETS as [string, string][]).find((x) => x[0] === s.voicePreset) || [])[1]}</span>}
+            </div>
+            <label className="motion-field">
+              Style (deskripsi nada, suasana, tempo)
+              <textarea rows={2} value={s.voiceStyle} placeholder="Kosong = gaya pembeli produk: santai, seperti voice note ke teman" onChange={(e) => update("voiceStyle", e.target.value)} />
+            </label>
+            {check("expressions", "Expression: tag di kalimat yang cocok", "Tag hanya diucapkan, tidak muncul di subtitle dan teks layar.")}
+            {s.expressions && textField("expressionTags", "Tag ekspresi yang boleh dipakai", (VOICES.EXPRESSION_TAGS as string[]).join(", "), "Dari tombol \"+ Expression\" di AI Studio, dipisah koma. Naskah menaruh paling banyak 2 tag.")}
+            {textField("voice", "Suara lain (ketik nama dari Speaker settings)", "mis. Fola, Riko, Kore (ada 2.000+ suara)")}
+            <p className="muted">Alurnya: video Flow dibuat tanpa suara, lalu VO semua scene dibuat sekali jalan di AI Studio dan dipotong per scene, lalu digabung saat render.</p>
+          </div>
+        )}
       </Section>
 
       <Section title="Render" hint="Teks layar, subtitle, end card, watermark">

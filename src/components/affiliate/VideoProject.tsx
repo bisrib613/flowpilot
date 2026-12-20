@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { useMemo, useRef, useState } from "react"
 import { generateVideos, postingOf, publishVideos, unsentKeys } from "../../affiliate/engine/pipeline"
 import { creditEstimate, itemOf, projectRoot } from "../../affiliate/engine/run"
-import { affiautoSettings, directOf, plan } from "../../affiliate/engine/video"
+import { affiautoSettings, directOf, plan, promptFor, scriptStale, silentOf } from "../../affiliate/engine/video"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
 import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
 import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
@@ -65,6 +65,72 @@ function badgeOf(p: ProductItem, it: any, running: boolean): Badge {
   if (it.script && !it.approved) return { text: "Naskah perlu disetujui", tone: "need" }
   if (p.status !== "read") return { text: "Antre", tone: "wait" }
   return { text: it.script ? "Menunggu video" : "Menunggu naskah", tone: "wait" }
+}
+
+/** Every Flow job of a product in order, as the engine sends it (batch.js plan): label, key, slot, kind. */
+type FlowJob = { key: string; label: string; slot: number; kind: "image" | "video"; from?: number }
+function jobsOf(it: any, s: any): FlowJob[] {
+  let pl: any
+  try { pl = plan(it, s) } catch { return [] }
+  const out: FlowJob[] = []
+  const direct = directOf(s, it)
+  if (pl.kind === "scene") {
+    for (const x of pl.list) {
+      if (x.photo) continue
+      if (!direct && !x.frame) out.push({ key: "image:" + x.slot, label: `Gambar ${x.label}`, slot: x.slot, kind: "image" })
+      out.push({ key: "video:" + x.slot, label: `Video ${x.label}`, slot: x.slot, kind: "video", from: x.frame || x.slot })
+    }
+  } else {
+    if (!direct) for (const pt of pl.parts) if (!out.some((j) => j.key === "image:" + pt.sheet)) out.push({ key: "image:" + pt.sheet, label: pl.full ? "Storyboard full" : `Storyboard part ${pt.part}`, slot: pt.sheet, kind: "image" })
+    for (const pt of pl.parts) out.push({ key: "video:" + pt.video, label: pl.full ? "Video" : `Video part ${pt.part}`, slot: pt.video, kind: "video", from: pt.sheet })
+  }
+  return out
+}
+
+/** Scene screen → Prompt (Affiauto): the prompt each Flow job gets, editable; an edit drops what that job made. */
+function PromptList({ it, s, busy, onSave }: { it: any; s: any; busy: boolean; onSave: (key: string, prompt: string | null, drop: string[]) => void }) {
+  const [open, setOpen] = useState<string | null>(null)
+  const [draft, setDraft] = useState("")
+  const jobs = jobsOf(it, s)
+  if (!jobs.length) return null
+  const textOf = (j: { slot: number; kind: "image" | "video" }) => { try { return promptFor(it, s, j.slot, j.kind).prompt } catch (e) { return String((e as Error).message || e) } }
+  // the media keys a job made: an image drops its own clip too (the clip started from it)
+  const dropOf = (j: { key: string; slot: number; kind: string }) => {
+    const media = Object.keys(it.media || {})
+    if (j.kind === "video") return [j.key]
+    const own = media.filter((k) => k === j.key || k === "sheet:" + j.slot)
+    // the clips that started from this picture (a shared frame or one storyboard feeds several)
+    const clips = jobs.filter((x) => x.kind === "video" && x.from === j.slot).map((x) => x.key)
+    return own.concat(clips)
+  }
+  return (
+    <div className="affiliate-prompts">
+      <b>Prompt Flow</b>
+      {jobs.map((j) => {
+        const own = it.prompts && it.prompts[`${j.kind}:${j.slot}`]
+        const made = !!(it.media && (it.media[j.key] || it.media["sheet:" + j.slot]))
+        return (
+          <div key={j.key} className="motion-file affiliate-caption">
+            <div>
+              <strong>{j.label}{own ? " · diedit" : ""}{made ? " · sudah jadi" : ""}</strong>
+              {open === j.key
+                ? <textarea rows={10} value={draft} disabled={busy} spellCheck={false} onChange={(e) => setDraft(e.target.value)} />
+                : <pre className="affiliate-pre affiliate-prompt">{textOf(j)}</pre>}
+            </div>
+            <div className="affiliate-inline-actions">
+              {open === j.key ? (
+                <>
+                  <button type="button" className="primary" disabled={busy} onClick={() => { onSave(`${j.kind}:${j.slot}`, draft.trim() || null, made ? dropOf(j) : []); setOpen(null) }}>Simpan{made ? " & buat ulang" : ""}</button>
+                  {own && <button type="button" className="secondary" disabled={busy} onClick={() => { onSave(`${j.kind}:${j.slot}`, null, made ? dropOf(j) : []); setOpen(null) }}>Pakai otomatis</button>}
+                  <button type="button" className="secondary" onClick={() => setOpen(null)}>Batal</button>
+                </>
+              ) : <button type="button" className="secondary" disabled={busy} onClick={() => { setDraft(textOf(j)); setOpen(j.key) }}>Edit</button>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 const chip = (label: string, state: "ok" | "part" | "no", detail = "") => (
@@ -256,6 +322,9 @@ export default function VideoProject({ project, change, head }: Props) {
                     {(it.error || p.error || (busy && it.status && it.status !== "dijeda")) && (
                       <span className={it.error || p.error ? "affiliate-error" : "muted"}>{it.error || p.error || it.status}</span>
                     )}
+                    {it.script && scriptStale(s, it) && <span className="affiliate-error">Naskah ditulis untuk {scriptStale(s, it)}: ditulis ulang saat Generate.</span>}
+                    {it.script && it.script.silent && !scriptStale(s, it) && <span className="muted">Tanpa bicara: video hanya pose dan gerakan, pesan lewat teks layar. Suara ditambahkan lewat Sound TikTok atau Musik FB (kartu Posting).</span>}
+                    {!it.script && silentOf(s, it) && <span className="muted">Akan dibuat tanpa bicara (tanpa VO, tanpa AI Studio).</span>}
                     {posted.length > 0 && <span className="muted">{posted.map((d) => `${d.label}: ${stateText(it.posts[d.key])}`).join(" · ")}</span>}
                     <div className="affiliate-inline-actions">
                       {it.script && !it.approved && !it.video && <button type="button" className="primary" disabled={!!run.other} onClick={() => approve([p.key])}>Setujui naskah</button>}
@@ -273,6 +342,18 @@ export default function VideoProject({ project, change, head }: Props) {
                       }}>Hapus</button>}
                     </div>
                     {open === p.key && it.script && <ScriptPanel it={it} />}
+                    {open === p.key && it.script && (
+                      <PromptList it={it} s={s} busy={busy} onSave={(key, prompt, drop) => {
+                        const r: any = { ...(p.result || {}) }
+                        const prompts = { ...(r.prompts || {}) }
+                        if (prompt) prompts[key] = prompt; else delete prompts[key]
+                        const media = { ...(r.media || {}) }
+                        drop.forEach((k) => delete media[k])
+                        // a new picture or clip means a new render
+                        const again = drop.length ? { video: undefined, videos: undefined, square: undefined, stage: undefined } : {}
+                        setProduct(p.key, { result: { ...r, prompts, media, ...again } })
+                      }} />
+                    )}
                   </li>
                 )
               })}
@@ -287,9 +368,13 @@ export default function VideoProject({ project, change, head }: Props) {
             <ContentTypeSelect value={input.angle} onChange={(v) => setInput("angle", v)} />
           </label>
           {showTalk && (
-            <label className="motion-checkbox">
+            <label className="motion-checkbox affiliate-check">
               <input type="checkbox" checked={input.talk ?? (input.angle === "mirror")} disabled={busy} onChange={(e) => setInput("talk", e.target.checked)} />
-              <span>Talking / VO (mirror, try-on, flat lay)</span>
+              <span>Talking / VO (mirror, try-on, flat lay)
+                <small>{(input.talk ?? (input.angle === "mirror"))
+                  ? "On: ada VO / orang bicara sesuai pilihan Suara."
+                  : "Off: video hanya pose dan gerakan. Tanpa VO, tanpa orang bicara, tanpa AI Studio, pesan lewat teks layar. Tambahkan suaranya lewat Sound TikTok atau Musik FB di kartu Posting."}</small>
+              </span>
             </label>
           )}
           <div className="motion-options">

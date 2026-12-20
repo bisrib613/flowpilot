@@ -501,6 +501,7 @@ pub fn run() {
             affiliate::render::affiliate_media_duration,
             affiliate::render::affiliate_ffmpeg,
             affiliate::media::affiliate_read_image,
+            affiliate::media::affiliate_read_audio,
             affiliate::media::affiliate_choose_folder,
             affiliate::keys::affiliate_keys_status,
             affiliate::keys::affiliate_key_save,

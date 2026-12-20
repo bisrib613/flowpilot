@@ -4,7 +4,7 @@
 import { tool } from "../browser"
 import type { Project, ProductItem } from "../projects"
 import { getRuntime } from "../runtime"
-import { affiautoSettings, directOf, resetBudget, plan, produce, understand, writeScript, type EngineCtx } from "./video"
+import { affiautoSettings, directOf, resetBudget, scriptStale, plan, produce, understand, writeScript, type EngineCtx } from "./video"
 
 export type RunHooks = {
   get: () => Project
@@ -82,7 +82,10 @@ export async function runProject(h: RunHooks): Promise<void> {
       const ctx = ctxFor(p.key, holder)
       try {
         if (!holder.item.understood) { await understand(ctx, holder.item, i + 1, prev); await ctx.save() }
-        if (!holder.item.script) { await writeScript(ctx, holder.item, prev); await ctx.save() }
+        // a script that no longer fits (talking mode, duration or format changed after it) is written again
+        const old = scriptStale(s, holder.item)
+        if (old) h.log(`${String(i + 1).padStart(2, "0")} · naskah ditulis untuk ${old} → ditulis ulang`)
+        if (!holder.item.script || old) { await writeScript(ctx, holder.item, prev); await ctx.save() }
         holder.item.error = ""
       } catch (e) {
         const msg = String((e as Error).message || e)

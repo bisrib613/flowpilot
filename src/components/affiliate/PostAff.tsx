@@ -95,7 +95,7 @@ export default function PostAffProject({ project, change, head }: Props) {
       for (const dest of chosen) {
         const list = stateOf(ctx.get()).posts.filter((p) => canGo(p, dest) && (!p.sent?.[dest.key] || p.sent[dest.key].state === "gagal"))
         if (!list.length) continue
-        const { times, problem } = choice.mode === "schedule" ? timesFor(dest, list.length, start, choice.gap, choice.perDay) : { times: [] as number[], problem: "" }
+        const { times, problem } = choice.mode === "schedule" ? timesFor(dest, list.length, start, choice.gap, choice.perDay, choice) : { times: [] as number[], problem: "" }
         if (problem) { ctx.log(`${dest.label}: ${problem}`); continue }
         try {
           for (let i = 0; i < list.length; i++) {
@@ -103,7 +103,7 @@ export default function PostAffProject({ project, change, head }: Props) {
             const p = list[i]
             ctx.log(`posting ${dest.label} ${i + 1}/${list.length} · ${p.name}`)
             const text = pa.postText(p, c.withLink !== false)
-            const result = await sendOne(rt.pool, dest, { projectId: ctx.id, ...(dest.kind === "web" ? { video: p.video } : { images: picturesOf(p) }) }, { caption: text, title: String(p.title || p.hook || "").slice(0, 100), link: c.withLink !== false ? p.link || "" : "", postId: p.id }, choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => ctx.step(`${dest.label} ${i + 1}/${list.length} · ${line}`))
+            const result = await sendOne(rt.pool, dest, { projectId: ctx.id, ...(dest.kind === "web" ? { video: p.video } : { images: picturesOf(p) }) }, { caption: text, title: String(p.title || p.hook || "").slice(0, 100), link: c.withLink !== false ? p.link || "" : "", postId: p.id, product: p.fullName || p.name }, choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => ctx.step(`${dest.label} ${i + 1}/${list.length} · ${line}`), choice)
             if (result.state === "gagal") ctx.log(`${dest.label} gagal: ${result.error}`)
             const now = stateOf(ctx.get())
             ctx.set({ postAff: { ...now, posts: now.posts.map((x) => (x.id === p.id ? { ...x, sent: { ...(x.sent || {}), [dest.key]: result } } : x)) } })

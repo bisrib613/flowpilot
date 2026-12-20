@@ -9,6 +9,7 @@ import * as yt from "./knowledge/post/ytpost.js"
 import { threadsText } from "./knowledge/post/threads.js"
 import { postOnWeb, type WebTarget } from "./posting"
 import type { SessionPool } from "./browser"
+import { DEFAULT_POSTING, platformOf, type PostingChoice } from "./projects"
 import { queueThreads } from "./threadsClock"
 
 export type Mode = "now" | "schedule" | "draft"
@@ -77,8 +78,12 @@ export function planTimes(count: number, start: number, gapMin: number, perDay: 
 }
 
 /** The times of one destination (its own planner when Affiauto had one) and a problem with the first, if any. */
-export function timesFor(dest: Dest, count: number, start: number, gap: number, perDay: number): { times: number[]; problem: string } {
+export function timesFor(dest: Dest, count: number, start: number, gap0: number, perDay0: number, choice?: PostingChoice): { times: number[]; problem: string } {
   const planner = dest.kind === "web" ? PLANNERS[dest.key] : null
+  // TikTok, YouTube and Pinterest keep their own pace (Affiauto: 180 min / 3, 3, 5 a day); Pages and Threads the card's
+  const own = choice && dest.kind === "web" && dest.key !== "facebook" ? platformOf(choice, dest.key) : null
+  const gap = own ? own.gap : gap0
+  const perDay = own ? own.perDay : perDay0
   const times = planner ? planner.planTimes(count, start, gap, perDay) : planTimes(count, start, gap, perDay)
   const problem = planner ? String(planner.checkTime(times[0], Date.now()) || "") : times[0] < Date.now() + 10 * 60000 ? "Jadwal pertama minimal 10 menit dari sekarang." : ""
   return { times, problem }
@@ -87,18 +92,25 @@ export function timesFor(dest: Dest, count: number, start: number, gap: number, 
 /** What one post says, per destination kind. */
 export type PostText = { caption: string; title: string; link: string; product?: string; postId?: string }
 
-function webJob(target: WebTarget, t: PostText, mode: Mode, at: number | null, pictures: boolean): Record<string, unknown> {
-  if (target === "tiktok") return { caption: tt.tiktokCaption(t.caption), mode, at, privacy: "everyone", product: t.product || "", sound: null, aiLabel: true, disclose: false }
-  if (target === "youtube") return { title: yt.ytTitle(t.title, t.title), description: yt.ytDescription(t.caption + (t.link && !t.caption.includes(t.link) ? "\n\n" + t.link : "")), mode, at, altered: true }
-  if (target === "pinterest") return { title: pin.pinTitle(t.title, ""), description: pin.pinDescription(t.caption), link: t.link, board: "", mode, at }
-  return { caption: pictures ? t.caption : fbw.webCaption(t.caption, t.link, true), links: t.link ? [t.link] : [], product: false, autoPost: mode === "now", music: null }
+/** The job of each web poster, built from the platform options like Affiauto's panel built it. */
+function webJob(target: WebTarget, t: PostText, mode: Mode, at: number | null, pictures: boolean, choice: PostingChoice): Record<string, unknown> {
+  if (target === "tiktok") {
+    const o = platformOf(choice, "tiktok")
+    // TikTok cannot schedule a private video: Jadwalkan never keeps "Hanya saya"
+    const privacy = mode === "schedule" && o.privacy === "self" ? "everyone" : o.privacy
+    return { caption: tt.tiktokCaption(t.caption), mode, at, privacy, product: o.product ? t.product || "" : "", sound: tt.soundJob(o), aiLabel: o.aiLabel, disclose: o.disclose }
+  }
+  if (target === "youtube") return { title: yt.ytTitle(t.title, t.title), description: yt.ytDescription(t.caption + (t.link && !t.caption.includes(t.link) ? "\n\n" + t.link : "")), mode, at, altered: platformOf(choice, "youtube").altered }
+  if (target === "pinterest") { const o = platformOf(choice, "pinterest"); return { title: pin.pinTitle(t.title, ""), description: pin.pinDescription(t.caption), link: o.withLink ? t.link : "", board: o.board, mode, at } }
+  const o = platformOf(choice, "facebook")
+  return { caption: pictures ? t.caption : fbw.webCaption(t.caption, t.link, o.withLink), links: t.link ? [t.link] : [], product: o.product, autoPost: mode === "now", music: fbw.musicJob(o.music, o.musicOwn, o.musicQuery, o.musicQuiet) }
 }
 
 /**
  * Sends one post to one destination. `video` for video posts; `images` for picture posts (Facebook Page, Threads).
  * Never throws: the result is the state to keep on the post.
  */
-export async function sendOne(pool: SessionPool, dest: Dest, media: { projectId: string; video?: string; images?: string[] }, text: PostText, mode: Mode, at: number | null, onStep: (line: string) => void = () => undefined): Promise<SendState> {
+export async function sendOne(pool: SessionPool, dest: Dest, media: { projectId: string; video?: string; images?: string[] }, text: PostText, mode: Mode, at: number | null, onStep: (line: string) => void = () => undefined, choice: PostingChoice = DEFAULT_POSTING): Promise<SendState> {
   try {
     // files of the saved project may go to Facebook / Threads (also after a restart)
     if (dest.kind !== "web") await invoke("affiliate_allow_media", { id: media.projectId, paths: media.video ? [media.video] : (media.images || []).slice(0, 20) })
@@ -115,7 +127,7 @@ export async function sendOne(pool: SessionPool, dest: Dest, media: { projectId:
     }
     const file = media.video || (media.images || [])[0]
     if (!file) throw new Error("Post ini belum punya video")
-    const r = await postOnWeb(pool, dest.key, file, webJob(dest.key, text, mode, at, !media.video), (ev) => onStep(`${ev?.phase || ""} ${ev?.pct ? ev.pct + "%" : ""}`.trim()))
+    const r = await postOnWeb(pool, dest.key, file, webJob(dest.key, text, mode, at, !media.video, choice), (ev) => onStep(`${ev?.phase || ""} ${ev?.pct ? ev.pct + "%" : ""}`.trim()))
     if (!r.ok) throw new Error(r.error || "gagal")
     return { state: mode === "schedule" ? "terjadwal" : mode === "draft" ? "draf" : "terkirim", url: r.url || "", at: at || Date.now() }
   } catch (e) {

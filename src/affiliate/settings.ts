@@ -120,6 +120,8 @@ export type AffiliateSettings = {
   voiceGender: string
   voice: string
   voiceStyle: string
+  /** AI Studio Style preset: "" (Tanpa) | Whisper | Friendly | Narration | Promote | Podcast */
+  voicePreset: string
   expressions: boolean
   expressionTags: string
   // Render
@@ -196,6 +198,7 @@ export const DEFAULT_SETTINGS: AffiliateSettings = {
   voiceGender: "auto",
   voice: "",
   voiceStyle: "",
+  voicePreset: "",
   expressions: false,
   expressionTags: "breath, chuckle, cheer",
   screenText: true,

@@ -7,13 +7,16 @@ import { tool, type SessionPool } from "../browser"
 import { angles as A, caption as C, checks as K, compliance as CO, context as X, facts as F, flowPrompts as P, sales as S, script as W, stage as ST, visual as V } from "../knowledge"
 import * as PR from "../knowledge/produce.js"
 import { askJSON } from "../knowledge/brain.js"
-import { isAmazon, ctaPlatform } from "../knowledge/amazon.js"
+import { amazonLink, asinOf, ctaPlatform, isAmazon, validTag } from "../knowledge/amazon.js"
+import { expressionTags } from "../knowledge/voices.js"
 import * as NX from "../knowledge/nexabot.js"
 import { fetchPhotos } from "../reader"
 import { wmFrom } from "../render/draw.js"
 import { renderProduct } from "../render/merge"
 import { join as joinAudio } from "../render/audio.js"
-import { speak } from "../tts"
+import { aiStudioVoice } from "../tts"
+import * as VOT from "../knowledge/vo.js"
+import { splitAtPauses } from "../render/audio.js"
 import type { AffiliateSettings } from "../settings"
 import type { ProductItem, Project, ProjectInput } from "../projects"
 
@@ -190,6 +193,36 @@ export async function understand(ctx: EngineCtx, item: any, n: number, prev: any
 }
 
 /** Script + captions (batch.js scriptItem, without the sibling videos and line memory of Affiauto's batch). */
+// ---- store.js usedLines / usedMoves: lines and Mirror moves of recent videos, never said or posed again ------------------
+// (kept in localStorage like Affiauto's chrome.storage: a few hundred short strings)
+const memRead = (key: string): string[] => { try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : [] } catch { return [] } }
+const usedLines = () => memRead("flowpilot.affiliate.usedLines")
+function rememberLines(lines: string[]): void {
+  const add = Array.from(new Set((lines || []).map((x) => String(x || "").replace(/\s+/g, " ").trim()).filter((x) => x.split(" ").length >= 3)))
+  if (!add.length) return
+  const have = usedLines().filter((x) => !add.includes(x))
+  localStorage.setItem("flowpilot.affiliate.usedLines", JSON.stringify(have.concat(add).slice(-400)))
+}
+const usedMoves = () => memRead("flowpilot.affiliate.usedMoves")
+function rememberMoves(moves: string[]): void {
+  const add = Array.from(new Set((moves || []).filter(Boolean)))
+  if (!add.length) return
+  const have = usedMoves().filter((x) => !add.includes(x))
+  localStorage.setItem("flowpilot.affiliate.usedMoves", JSON.stringify(have.concat(add).slice(-60)))
+}
+
+/** batch.js scriptStale: the script no longer fits (talking mode, duration or format changed) → '' when it still fits. */
+export function scriptStale(s: any, item: any): string {
+  if (!item || !item.script || item.video || !item.scriptFor) return ""
+  if (["mirror", "tryon", "flatlay", "asmr"].includes(item.angle || item.script.angle) && !!item.script.silent !== silentOf(s, item)) return silentOf(s, item) ? "mode bicara (sekarang tanpa bicara)" : "mode tanpa bicara (sekarang bicara)"
+  const [d, f] = String(item.scriptFor).split(":")
+  const dur = durOf(s, item)
+  const lim = flowLimit(s)
+  if (Number(d) === Number(dur) && dur <= lim) return ""
+  const full = formatForDuration(item.chosenFormat, dur, lim) === "full"
+  return Number(d) !== Number(dur) || (f === "full") !== full ? d + " dtk" : ""
+}
+
 export async function writeScript(ctx: EngineCtx, item: any, prev: any): Promise<void> {
   const s = ctx.settings
   fitFormat(item, s)
@@ -199,27 +232,44 @@ export async function writeScript(ctx: EngineCtx, item: any, prev: any): Promise
   const ask = async (system: string, user: string, images?: string[]) => (await askJSON(s, { system, user, maxTokens: 2400, log: ctx.log, ...(images ? { images } : {}) })).data
   const scriptPhotos = s.readPhotos ? (item.photoData || []).filter((_: string, i: number) => item.photos[i]?.clean).slice(0, 2) : []
   item.ctaStyle = C.pickCtaStyle(s.ctaStyle, item.n || 1, prev && prev.ctaStyle)
-  if (item.ctaStyle === "cek" && (!s.ctaStyle || s.ctaStyle === "rotate")) { const c0 = item.context; if (!/fashion|rumah|olahraga|otomotif/.test((c0 && c0.category) || "")) item.ctaStyle = "link" }
+  if (item.ctaStyle === "cek" && (!s.ctaStyle || s.ctaStyle === "rotate")) { const c0 = X.contextFor(item); if (!/fashion|rumah|olahraga|otomotif/.test((c0 && c0.category) || "")) item.ctaStyle = "link" }
   if (item.ctaStyle === "cek" && !item.facts.facts.some((f: any) => /ukuran|dimensi|size|kapasitas/i.test(f.k + " " + f.v))) item.ctaStyle = "lembut"
   const full = item.chosenFormat === "full"
   const lim = flowLimit(s)
   const fitSeconds = full ? P.clipLen(Math.min(durOf(s, item), lim), lim) : 0
+  // Amazon product with the user's Associates tracking ID: the clean product link with the tag goes into the caption
+  if (isAmazon(item.url) && !item.affiliate && s.amazonTag) {
+    const link = amazonLink(item.pageUrl && asinOf(item.pageUrl) ? item.pageUrl : item.url, s.amazonTag)
+    if (link) { item.affiliate = link; item.affAuto = true; ctx.log(String(item.n).padStart(2, "0") + " · link Amazon Associates: " + link) }
+    else ctx.log(String(item.n).padStart(2, "0") + " · link Amazon tidak dibuat: " + (validTag(s.amazonTag) ? "link produk tanpa kode ASIN (/dp/…)" : `Tracking ID "${s.amazonTag}" bukan format Associates (contoh: namakamu-20)`))
+  }
   item.facts.sales = S.salesOf(s, item)
+  // Mirror Selfie with Talking / VO off (Try-on, Flat lay unless on; ASMR always): poses only, no words
   const silent = silentOf(s, item)
+  const used = silent || s.lineMemory === false ? [] : usedLines().slice(-30)
+  // Mirror Selfie: this video's own choreography, away from the moves of recent videos
+  let choreo: any = null
+  if (item.angle === "mirror") choreo = ST.mirrorPlan(X.contextFor(item), item.facts.name, { seed: item.id + ":" + (item.variant || 1), avoid: usedMoves(), n: W.sceneCount(full ? Math.min(durOf(s, item), lim) : durOf(s, item)), face: s.talent === "dna" }).beats
+  const hadScript = !!item.script
   const prevList = prev && prev.script ? [{ hook: prev.script.hook, angle: prev.script.angle, hookType: prev.script.hookType, sibling: false }] : []
   const r: any = await W.writeScript(ask, item.facts, {
-    images: scriptPhotos, silent, choreo: null, usedLines: [], sales: item.facts.sales,
+    images: scriptPhotos, silent, choreo, usedLines: used, sales: item.facts.sales,
     affiliate: !!(s.captionAffiliate !== false && item.affiliate), ctaStyle: item.ctaStyle,
     duration: full ? Math.min(durOf(s, item), lim) : durOf(s, item), fitSeconds,
     fillVoice: full && audioModeOf(spokenSettings(s, item)) === "veo", language, platform: ctaPlatform(plats[0], item.url),
-    angle: item.angle, talent: s.talent, voiceGender: s.voiceGender, speech: speechOf(s), expressions: [],
-    hooks: Math.min(MAX_HOOKS, Number(s.hookVariants) || 0), context: item.context,
+    angle: item.angle, talent: s.talent, voiceGender: s.voiceGender, speech: speechOf(s), expressions: voSourceOf(spokenSettings(s, item)) === "aistudio" ? expressionTags(s) : [],
+    hooks: Math.min(MAX_HOOKS, Number(s.hookVariants) || 0), context: X.contextFor(item),
     prev: prevList.length ? prevList : null, avoid: null, video: 0, of: 0, lockAngle: false, focus: null,
     prevHook: prev && prev.script && prev.script.hook, prevHookType: prev && prev.script && prev.script.hookType,
   })
   item.script = r.script
   item.report = r.report
   item.scriptState = r.state
+  if (r.script.moves) rememberMoves(r.script.moves)
+  if (!silent && s.lineMemory !== false) rememberLines(r.script.scenes.map((x: any) => x.vo))
+  item.scriptFor = durOf(s, item) + ":" + item.chosenFormat
+  // a script written again: the pictures, clips and voices of the old one are not used
+  if (hadScript && !item.video) { item.media = {}; item.flowProject = null; item.prompts = {} }
   item.captions = {}
   for (const p of plats) item.captions[p] = captionFor(s, item, p)
   item.approved = s.runMode === "full" && r.state === "ok"
@@ -482,6 +532,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
       await genVideo(pt.video); await ctx.save()
     }
   }
+  await produceVo(ctx, item, kit.folder)
   await renderVideo(ctx, item, p, outDir)
   const plats = Object.keys(item.captions || {})
   for (const p0 of plats) {
@@ -490,6 +541,50 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
   }
   await saveText(ctx, `${kit.folder}/fakta.txt`, F.factsText(item.facts) + "\n\nSumber: " + (item.url || "Etalase TikTok") + "\n")
   item.stage = "jadi"
+}
+
+// ---- voice-over (batch.js voLines / genVo / produceVo, prod.js runVo / runVoAll) ------------------------------------
+/** VO lines of a product: one per scene plus one per extra hook version; none when Veo speaks or the script is silent. */
+export const voLines = (item: any, s0: any): { slot: number; label: string; text: string; expr: string }[] => {
+  const s = spokenSettings(s0, item)
+  if (voSourceOf(s) === "flow" || (item.script && item.script.silent)) return []
+  return item.script.scenes.map((x: any) => ({ slot: x.n, label: "Scene " + x.n, text: x.vo, expr: x.expr || "" }))
+    .concat(item.chosenFormat === "scene" ? hooksToMake(item, s).map(({ h, k }: any) => ({ slot: 200 + k, label: "Hook " + hookLetter(k), text: h.vo, expr: "" })) : [])
+    .filter((v: any) => String(v.text || "").trim())
+}
+const blobToDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(b) })
+const voFile = (v: { label: string }) => "vo/" + v.label.toLowerCase().replace(/\s+/g, "-").replace(/scene-(\d)$/, "scene-0$1") + ".wav"
+
+/** Every VO clip of one product that is still missing: the scene lines in ONE AI Studio run, cut per scene at the
+ * pauses; when that take cannot be cut, or for extra hooks and a single missing line, each line is made alone. */
+async function produceVo(ctx: EngineCtx, item: any, folder: string): Promise<void> {
+  const s = spokenSettings(ctx.settings, item)
+  const vs = { ...s, language: langOf(s, item) }
+  const m = item.media
+  const job = (text: string, style: string) => ({ text, style, preset: s.voicePreset || "", voice: s.voice || "", maxRetries: s.maxRetries ?? 2 })
+  const say = (t: string) => ctx.step(item, t)
+  const keep = async (v: { slot: number; label: string }, blob: Blob) => { m["audio:" + v.slot] = await saveData(ctx, `${folder}/${voFile(v)}`, await blobToDataUrl(blob)) }
+  const missing = voLines(item, s).filter((v) => v.slot < 200 && !m["audio:" + v.slot])
+  if (missing.length >= 2) {
+    stopCheck(ctx)
+    ctx.step(item, "VO semua scene (1x AI Studio)")
+    const t = VOT.oneTake(vs, item, missing)
+    const full = await aiStudioVoice(ctx.pool, job(t.text, t.style), say, ctx.log)
+    await saveData(ctx, `${folder}/vo/semua-scene.wav`, await blobToDataUrl(full)).catch(() => "")
+    const parts: Blob[] | null = await splitAtPauses(full, missing.map((l) => VOT.words(l.text)))
+    if (parts) {
+      for (let k = 0; k < missing.length; k++) await keep(missing[k], parts[k])
+      ctx.log(`VO ${missing.length} scene dibuat sekali jalan di AI Studio, dipotong per scene`)
+      await ctx.save()
+    } else ctx.log("VO sekali jalan tidak bisa dipotong per scene (jeda antar kalimat tidak jelas): tiap scene dibuat sendiri")
+  }
+  for (const v of voLines(item, s)) {
+    stopCheck(ctx)
+    if (m["audio:" + v.slot]) continue
+    ctx.step(item, "VO " + v.label.toLowerCase())
+    await keep(v, await aiStudioVoice(ctx.pool, job(VOT.voText(v.text, v.expr, vs), VOT.styleFor(vs, item)), say, ctx.log))
+    await ctx.save()
+  }
 }
 
 // ---- render (batch.js renderItemOnce) -------------------------------------------------------------------------------------
@@ -527,14 +622,10 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string): P
     return
   }
   // voice-over from AI Studio (Pengaturan → Suara), unless the voice comes from the Flow clips or the video is silent
-  const voOn = voSourceOf(s) === "aistudio" && !(item.script && item.script.silent)
-  const voCache: Record<string, Blob | null> = {}
-  const voOf = async (key: string, text: string): Promise<Blob | null> => {
-    if (!voOn || !String(text || "").trim()) return null
-    if (key in voCache) return voCache[key]
-    ctx.step(item, `membuat suara ${key}`)
-    voCache[key] = await speak(ctx.pool, text, langOf(s, item), { expressions: !!s.expressions, log: ctx.log })
-    return voCache[key]
+  const voOf = async (key: string, _text: string): Promise<Blob | null> => {
+    if (voSourceOf(s) === "flow") return null
+    const file = m["audio:" + key.replace(/^scene /, "")]
+    return file ? toBlob(await invoke<string>("affiliate_read_audio", { path: file })) : null
   }
   const baseClips = async (hookSlot: number): Promise<any[]> => {
     if (p.kind === "scene") {

@@ -46,8 +46,23 @@ export type ProductItem = {
   etalase?: { id: string; name: string; price: string }
 }
 
-export type PostingChoice = { dests: string[]; mode: "now" | "schedule" | "draft"; gap: number; perDay: number; auto: boolean }
+/** Per-platform options of step ③, with Affiauto's defaults (panel.js ttPlan / ytPlan / pinPlan, fbweb DEFAULT_PLAN). */
+export type PlatformOpts = {
+  tiktok: { gap: number; perDay: number; privacy: string; product: boolean; aiLabel: boolean; disclose: boolean; sound: boolean; soundOwn: boolean; soundQuery: string }
+  youtube: { gap: number; perDay: number; altered: boolean }
+  pinterest: { gap: number; perDay: number; board: string; withLink: boolean }
+  facebook: { product: boolean; withLink: boolean; music: boolean; musicOwn: boolean; musicQuery: string; musicQuiet: boolean }
+}
+export const DEFAULT_PLATFORM: PlatformOpts = {
+  tiktok: { gap: 180, perDay: 3, privacy: "everyone", product: false, aiLabel: true, disclose: true, sound: false, soundOwn: false, soundQuery: "" },
+  youtube: { gap: 180, perDay: 3, altered: true },
+  pinterest: { gap: 180, perDay: 5, board: "", withLink: true },
+  facebook: { product: true, withLink: true, music: false, musicOwn: false, musicQuery: "", musicQuiet: true },
+}
+export type PostingChoice = { dests: string[]; mode: "now" | "schedule" | "draft"; gap: number; perDay: number; auto: boolean; platform?: Partial<{ [K in keyof PlatformOpts]: Partial<PlatformOpts[K]> }> }
 export const DEFAULT_POSTING: PostingChoice = { dests: [], mode: "schedule", gap: 60, perDay: 6, auto: false }
+/** One platform's options: the saved ones over Affiauto's defaults. */
+export const platformOf = <K extends keyof PlatformOpts>(choice: PostingChoice, key: K): PlatformOpts[K] => ({ ...DEFAULT_PLATFORM[key], ...((choice.platform && choice.platform[key]) || {}) }) as PlatformOpts[K]
 
 export type ProjectSummaryCounts = { products?: number; done?: number; posted?: number; scheduled?: number }
 

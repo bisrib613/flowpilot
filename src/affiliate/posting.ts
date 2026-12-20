@@ -27,14 +27,15 @@ const TARGETS: Record<WebTarget, { service: BrowserService; url: string; source:
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Page side: the request channel the page code uses for real input, then Affiauto's common + page script. */
-function bootstrap(source: string): string {
+export function bootstrap(source: string): string {
   return `
     if (!window.__fpPost) {
       const reqs = []; const waits = {}; let id = 0;
-      window.__fpPost = { reqs, waits, events: [], done: null };
+      window.__fpPost = { reqs, waits, events: [], done: null, connect: [] };
       window.__fpPost.rt = {
         runtime: {
-          onConnect: { addListener() {} },
+          // a page script listening for its panel port (AI Studio): kept, then given a port by portCall()
+          onConnect: { addListener(fn) { window.__fpPost.connect.push(fn); } },
           sendMessage: (m) => new Promise((res) => { const k = ++id; waits[k] = res; reqs.push({ id: k, m: JSON.parse(JSON.stringify(m)) }); }),
         },
       };
@@ -89,7 +90,7 @@ export async function postOnWeb(pool: SessionPool, target: WebTarget, filePath: 
 }
 
 /** Starts `start` (a page expression giving a Promise) and answers its requests until it settles. */
-async function drive(pool: SessionPool, svc: BrowserService, sessionId: string, start: string, onStep: (ev: any) => void, timeoutMs: number): Promise<PostResult> {
+export async function drive(pool: SessionPool, svc: BrowserService, sessionId: string, start: string, onStep: (ev: any) => void, timeoutMs: number): Promise<PostResult> {
   await pool.eval(svc, `window.__fpPost.done = null; window.__fpPost.events = [];
     (${start})
       .then((r) => { window.__fpPost.done = { r }; }, (e) => { window.__fpPost.done = { r: { ok: false, error: String(e && e.message || e) } }; });
@@ -124,4 +125,25 @@ export async function readShowcase(pool: SessionPool, onStep: (ev: any) => void 
   const r = await drive(pool, t.service, s.id, `FSS.tiktok.steps.readShowcase(() => false, (ev) => window.__fpPost.events.push(ev))`, onStep, 5 * 60000)
   if (!r.ok) throw new Error(r.error || "Etalase TikTok tidak terbaca")
   return ((r as any).products || []) as ShowcaseProduct[]
+}
+
+/**
+ * One request to a page script that talks over a panel port (Affiauto's chrome.runtime.onConnect, e.g. AI Studio's
+ * "fss-aistudio"): a port is made in the page, the message is sent, progress events and the answer are read back
+ * like a posting job. The script must be loaded with bootstrap() first.
+ */
+export async function portCall(pool: SessionPool, svc: BrowserService, portName: string, msg: Record<string, unknown>, onStep: (ev: any) => void = () => undefined, timeoutMs = 5 * 60000): Promise<PostResult> {
+  const s = pool.current(svc)
+  if (!s) throw new Error("Sesi " + svc + " belum terbuka")
+  const start = `new Promise((resolve) => {
+    const id = Date.now();
+    const port = { name: ${JSON.stringify(portName)}, onMessage: { addListener(h) { port.h = h; } }, postMessage(m) {
+      if (m && m.event === 'progress') window.__fpPost.events.push(m.data);
+      else if (m && m.reqId === id) resolve(m);
+    } };
+    window.__fpPost.connect.forEach((fn) => fn(port));
+    if (!port.h) { resolve({ ok: false, error: 'skrip halaman belum siap' }); return; }
+    port.h(Object.assign({}, ${JSON.stringify(msg)}, { reqId: id }));
+  })`
+  return drive(pool, svc, s.id, start, onStep, timeoutMs)
 }
