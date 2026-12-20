@@ -194,3 +194,30 @@ export async function renderProduct(dir: string, clips: RenderInput[], end: { ph
   if (end && end.photo) list.push({ n: list.length + 1, label: "Penutup", video: null, image: await endCard(end.photo, end.cta, o.platform, o.style), vo: null, planned: 2, text: "", ...withWm(null, null) })
   return mergeNative(dir, list, { audioMode: o.audioMode, veoVolume: 0.15, fit: o.fit, square: o.square, onProgress: o.onProgress })
 }
+
+/** Mode influencer "Gambar jadi video slide" (Affiauto merge.js slideVideo, same filters) → `${dir}\slide.mp4`. */
+export async function slideVideoNative(dir: string, frames: Blob[], opts: { holds?: number[]; hold?: number; slide?: number } = {}): Promise<string> {
+  const slide = opts.slide || 0.35
+  const n = frames.length
+  if (!n) throw new Error("Tidak ada gambar untuk video slide")
+  const holds = Array.from({ length: n }, (_, i) => Math.max(1, Number(Array.isArray(opts.holds) ? opts.holds[i] : 0) || Number(opts.hold) || 3.5))
+  const at = (i: number) => holds.slice(0, i).reduce((a, b) => a + b, 0)
+  const args: string[] = []
+  for (let i = 0; i < n; i++) {
+    await writeBlob(dir, `s${i}.jpg`, frames[i])
+    args.push("-loop", "1", "-framerate", "30", "-t", String(holds[i] + (i < n - 1 ? slide : 0)), "-i", `s${i}.jpg`)
+  }
+  args.push("-f", "lavfi", "-t", String(at(n)), "-i", "anullsrc=channel_layout=stereo:sample_rate=44100")
+  let chain = ""
+  let last = "[p0]"
+  for (let i = 0; i < n; i++) chain += `[${i}:v]scale=1080:1920,setsar=1,fps=30[p${i}];`
+  for (let i = 1; i < n; i++) {
+    const out = i === n - 1 ? "[vx]" : `[x${i}]`
+    chain += `${last}[p${i}]xfade=transition=slideleft:duration=${slide}:offset=${at(i).toFixed(2)}${out};`
+    last = out
+  }
+  const vout = n > 1 ? "[vx]" : "[p0]"
+  args.push("-filter_complex", chain + vout + "format=yuv420p[v]", "-map", "[v]", "-map", `${n}:a`, "-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-crf", "15", "-r", "30", "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", "-y", "slide.mp4")
+  await ffmpeg(dir, args)
+  return `${dir}\\slide.mp4`
+}

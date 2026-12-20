@@ -54,6 +54,10 @@ export type Project = {
   products: ProductItem[]
   /** character sheet / talent photo (downscaled JPEG data URL) */
   character?: string
+  /** Post Aff (picture posts): config, products, post library, history (engine/postaff.ts) */
+  postAff?: { cfg: any; products: any[]; posts: any[]; history: string[] }
+  /** influencer avatar for Post Aff (downscaled JPEG data URL) */
+  avatar?: string
   summary: ProjectSummaryCounts
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { loadProject, saveProject, type Project, type ProjectKind, type ProjectStep } from "../../affiliate/projects"
 import StepInput from "./StepInput"
+import { PostAffInput, PostAffLibrary, PostAffPost } from "./PostAff"
 import StepPost from "./StepPost"
 import StepProduce from "./StepProduce"
 
@@ -109,10 +110,12 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
         <StepInput project={project} change={change} onStart={() => change({ step: "produce" })} />
       )}
       {project.step === "input" && project.kind === "image" && (
-        <div className="motion-card">
-          <p className="muted">Sumber produk, post per link, avatar influencer dan gaya gambar diisi di sini.</p>
-        </div>
+        <PostAffInput project={project} change={change} onStart={() => change({ step: "produce" })} />
       )}
+      {project.step === "produce" && project.kind === "image" && (
+        <PostAffLibrary project={project} change={change} save={saveNow} getProject={() => latest.current as Project} />
+      )}
+      {project.step === "post" && project.kind === "image" && <PostAffPost project={project} change={change} save={saveNow} />}
       {project.step === "produce" && project.kind === "video" && (
         <StepProduce project={project} change={change} save={saveNow} getProject={() => latest.current as Project} />
       )}
