@@ -1,0 +1,367 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { loadExcludedBulkProfiles, saveExcludedBulkProfiles } from "../../services/bulk-job"
+import { serviceOf, type Account } from "../../types"
+import {
+  AMAZON_LANGUAGES, AUDIO_MODES, CLIP_SECONDS, CTA_STYLES, DEFAULT_SETTINGS, DISCLOSURE_MARKETS, FITS, FLOW_PER_HOUR,
+  GEM_MODES, GEN_ENGINES, HOOK_STYLES, KEY_KINDS, KEY_LABELS, MARKETS, NEXABOT_RES, NEXABOT_SPEECH, PROFILE_SERVICES,
+  PROMPT_FORMATS, PROVIDER_KEY, SAFE_ZONES, SALES_TALKS, SCREEN_TEXT_SCOPES, SHOP_READER_SERVICES, TALK_STYLES,
+  TEXT_PROVIDERS, VIDEO_QUALITIES, VOICE_GENDERS, VO_SOURCES, WM_BACKGROUNDS, WM_POSITIONS,
+  deleteKey, loadKeyStatus, loadSettings, saveKey, saveSettings,
+  type AffiliateSettings, type KeyKind,
+} from "../../affiliate/settings"
+
+type Option = readonly [string | number, string]
+
+function Section({ title, hint, children, open = false }: { title: string; hint: string; children: ReactNode; open?: boolean }) {
+  return (
+    <details className="motion-card affiliate-section" open={open}>
+      <summary>
+        <strong>{title}</strong>
+        <span>{hint}</span>
+      </summary>
+      <div className="affiliate-section-body">{children}</div>
+    </details>
+  )
+}
+
+export default function AffiliateSettings({ accounts }: { accounts: Account[] }) {
+  const [settings, setSettings] = useState<AffiliateSettings | null>(null)
+  const [keys, setKeys] = useState<Partial<Record<KeyKind, boolean>>>({})
+  const [keyDrafts, setKeyDrafts] = useState<Partial<Record<KeyKind, string>>>({})
+  const [excluded, setExcluded] = useState<string[]>([])
+  const [error, setError] = useState("")
+  const [notice, setNotice] = useState("")
+  const saveTimer = useRef<number | null>(null)
+  const latest = useRef<AffiliateSettings | null>(null)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([loadSettings(), loadKeyStatus().catch(() => ({})), loadExcludedBulkProfiles().catch(() => [])])
+      .then(([loaded, keyStatus, excludedIds]) => {
+        if (!active) return
+        setSettings(loaded)
+        latest.current = loaded
+        setKeys(keyStatus)
+        setExcluded(excludedIds)
+      })
+      .catch((e) => active && setError(`Pengaturan tidak bisa dibaca: ${String(e)}`))
+    return () => {
+      active = false
+      // leaving the tab: write what is still waiting
+      if (saveTimer.current !== null && latest.current) {
+        window.clearTimeout(saveTimer.current)
+        void saveSettings(latest.current).catch(() => undefined)
+      }
+    }
+  }, [])
+
+  // one write for a burst of changes (typing a watermark text, moving a number)
+  const update = <K extends keyof AffiliateSettings>(key: K, value: AffiliateSettings[K]) => {
+    setSettings((current) => {
+      if (!current) return current
+      const next = { ...current, [key]: value }
+      latest.current = next
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(() => {
+        saveTimer.current = null
+        saveSettings(next).then(() => setError("")).catch((e) => setError(`Pengaturan tidak tersimpan: ${String(e)}`))
+      }, 700)
+      return next
+    })
+  }
+
+  const profilesBy = useMemo(() => {
+    const map = new Map<string, Account[]>()
+    for (const account of accounts) {
+      const service = serviceOf(account)
+      // Facebook web posting needs a browser profile, not a Graph API token profile
+      if (service === "facebook" && account.facebookMode === "token") continue
+      map.set(service, [...(map.get(service) || []), account])
+    }
+    return map
+  }, [accounts])
+  const flowProfiles = profilesBy.get("flow") || []
+
+  if (!settings) {
+    return <p className="muted">{error || "Memuat pengaturan…"}</p>
+  }
+  const s = settings
+
+  const select = (key: keyof AffiliateSettings, label: string, options: readonly Option[], hint?: string) => (
+    <label className="motion-field">
+      {label}
+      <select
+        value={String(s[key])}
+        onChange={(e) => {
+          const raw = e.target.value
+          const pick = options.find(([v]) => String(v) === raw)
+          update(key, (pick ? pick[0] : raw) as never)
+        }}
+      >
+        {options.map(([v, l]) => (
+          <option key={String(v)} value={String(v)}>{l}</option>
+        ))}
+      </select>
+      {hint && <span>{hint}</span>}
+    </label>
+  )
+  const check = (key: keyof AffiliateSettings, label: string, hint?: string) => (
+    <label className="motion-checkbox affiliate-check">
+      <input type="checkbox" checked={Boolean(s[key])} onChange={(e) => update(key, e.target.checked as never)} />
+      <span>
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+    </label>
+  )
+  const number = (key: keyof AffiliateSettings, label: string, min: number, max: number, hint?: string) => (
+    <label className="motion-field">
+      {label}
+      <input type="number" min={min} max={max} value={Number(s[key])} onChange={(e) => update(key, Math.min(max, Math.max(min, Number(e.target.value) || min)) as never)} />
+      {hint && <span>{hint}</span>}
+    </label>
+  )
+  const textField = (key: keyof AffiliateSettings, label: string, placeholder = "", hint?: string) => (
+    <label className="motion-field">
+      {label}
+      <input type="text" value={String(s[key])} placeholder={placeholder} spellCheck={false} onChange={(e) => update(key, e.target.value as never)} />
+      {hint && <span>{hint}</span>}
+    </label>
+  )
+
+  const keyRow = (kind: KeyKind) => (
+    <div className="affiliate-key-row" key={kind}>
+      <label className="motion-field">
+        {KEY_LABELS[kind]} {keys[kind] ? <em className="affiliate-badge">tersimpan</em> : <em className="affiliate-badge muted">belum diisi</em>}
+        <input
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={keys[kind] ? "Isi lagi untuk mengganti" : "Tempel key (boleh beberapa, pisahkan koma)"}
+          value={keyDrafts[kind] || ""}
+          onChange={(e) => setKeyDrafts((d) => ({ ...d, [kind]: e.target.value }))}
+        />
+      </label>
+      <div className="affiliate-inline-actions">
+        <button
+          type="button"
+          className="secondary"
+          disabled={!(keyDrafts[kind] || "").trim()}
+          onClick={() => {
+            saveKey(kind, keyDrafts[kind] || "")
+              .then(() => {
+                setKeys((k) => ({ ...k, [kind]: true }))
+                setKeyDrafts((d) => ({ ...d, [kind]: "" }))
+                setNotice(`${KEY_LABELS[kind]} disimpan di Windows Credential Manager.`)
+              })
+              .catch((e) => setError(String(e)))
+          }}
+        >
+          Simpan
+        </button>
+        {keys[kind] && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              deleteKey(kind)
+                .then(() => setKeys((k) => ({ ...k, [kind]: false })))
+                .catch((e) => setError(String(e)))
+            }}
+          >
+            Hapus
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
+  const profileSelect = (service: string, label: string) => {
+    const list = profilesBy.get(service) || []
+    const chosen = s.profiles[service as keyof AffiliateSettings["profiles"]] || ""
+    return (
+      <label className="motion-field" key={service}>
+        {label}
+        {list.length === 0 ? (
+          <span>Belum ada profil {label} di Flowpilot.</span>
+        ) : (
+          <select
+            value={list.some((p) => p.id === chosen) ? chosen : ""}
+            onChange={(e) => update("profiles", { ...s.profiles, [service]: e.target.value || undefined })}
+          >
+            <option value="">Otomatis: {list[0].name} dulu, lalu berikutnya</option>
+            {list.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        )}
+      </label>
+    )
+  }
+
+  const shopOptions = SHOP_READER_SERVICES.flatMap((svc) => (profilesBy.get(svc) || []).map((p) => [`${svc}:${p.id}`, `${svc} · ${p.name}`] as const))
+  const needsKey = PROVIDER_KEY[s.textProvider]
+
+  return (
+    <div className="affiliate-settings">
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+      {notice && <p className="muted" role="status">{notice}</p>}
+
+      <Section title="Otak" hint="Yang menulis naskah, caption, dan cek visual" open>
+        <div className="motion-options">
+          {select("textProvider", "Otak yang dipakai", TEXT_PROVIDERS, needsKey && !keys[needsKey] ? `Butuh key ${KEY_LABELS[needsKey]} di bawah.` : "Claude, ChatGPT, Gemini dan AI Studio web tidak butuh key, cukup login di profilnya.")}
+          {select("gemMode", "Mode jawaban Gemini web", GEM_MODES)}
+        </div>
+        {check("brainFallback", "Jika gagal, pakai otak lain yang sudah siap", "Mati = selalu otak pilihan, berhenti kalau gagal.")}
+        {check("lineMemory", "Ingat kalimat video lama", "Kalimat dari video sebelumnya tidak dipakai lagi di naskah baru.")}
+        {check("readPhotos", "Baca foto produk", "Otak melihat foto produk saat menulis naskah dan memeriksa gambar.")}
+        {check("gptTemp", "ChatGPT web memakai chat sementara", "Tidak masuk riwayat ChatGPT.")}
+        {check("gemTemp", "Gemini web memakai chat sementara")}
+        {check("gemSwitch", "Gemini web pindah profil saat tidak ada akses atau kuota habis")}
+        <details className="affiliate-sub">
+          <summary>API key cadangan (opsional)</summary>
+          <p className="muted">Disimpan di Windows Credential Manager, tidak di file setelan.</p>
+          {KEY_KINDS.filter((k) => k !== "nexabot" && k !== "threads").map(keyRow)}
+          <div className="motion-options">
+            {textField("geminiModel", "Model Gemini API")}
+            {textField("openaiModel", "Model OpenAI")}
+            {textField("deepseekModel", "Model DeepSeek")}
+            {textField("sumopodModel", "Model SumoPod")}
+            {textField("helbiModel", "Model Helbi")}
+            {textField("textModel", "Model teks Groq")}
+            {textField("visionModel", "Model baca foto Groq")}
+          </div>
+        </details>
+      </Section>
+
+      <Section title="Generator" hint="Gambar dan video: Google Flow atau Nexabot">
+        <div className="motion-options">
+          {select("genEngine", "Mesin", GEN_ENGINES)}
+          {select("promptFormat", "Format prompt Flow", PROMPT_FORMATS, "JSON memisah produk, konteks, kamera, larangan dan negatif ke kunci masing-masing.")}
+        </div>
+        {s.genEngine === "flow" ? (
+          <>
+            <div className="motion-options">
+              {textField("flowVideoModel", "Model video di Flow", DEFAULT_SETTINGS.flowVideoModel)}
+              {select("flowVideoQuality", "Resolusi video yang diambil", VIDEO_QUALITIES)}
+              {select("flowAccountMax", "Durasi maks per generate di akun Flow", CLIP_SECONDS)}
+              {select("flowMaxClip", "Panjang klip maks", CLIP_SECONDS)}
+              {select("flowPerHour", "Batas generate per jam", FLOW_PER_HOUR)}
+              {number("maxRetries", "Ulang otomatis bila cek visual gagal", 0, 5)}
+            </div>
+            <fieldset className="affiliate-exclude">
+              <legend>Profil Flow yang dipakai</legend>
+              <span className="muted">Daftar yang sama dengan Flow Generation. Profil yang dicoret dilewati; kredit habis → pindah ke profil berikutnya.</span>
+              {flowProfiles.length === 0 && <span className="muted">Belum ada profil Flow.</span>}
+              {flowProfiles.map((p) => (
+                <label key={p.id} className="motion-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={!excluded.includes(p.id)}
+                    onChange={(e) => {
+                      const next = e.target.checked ? excluded.filter((id) => id !== p.id) : [...excluded, p.id]
+                      setExcluded(next)
+                      saveExcludedBulkProfiles(next).then(setExcluded).catch((err) => setError(String(err)))
+                    }}
+                  />
+                  <span>{p.name}</span>
+                </label>
+              ))}
+            </fieldset>
+          </>
+        ) : (
+          <>
+            <div className="motion-options">
+              {select("nexabotRes", "Resolusi Nexabot", NEXABOT_RES)}
+              {select("nexabotSpeech", "Ucapan di klip", NEXABOT_SPEECH)}
+              {number("nexabotParallel", "Klip sekaligus", 1, 4)}
+            </div>
+            {check("nexabotDirect", "Langsung dari foto produk", "Mati = storyboard dulu di Google Flow.")}
+            {check("nexabotWm", "Hapus watermark Gemini dulu, lalu simpan", "Memakai Remove Watermark milik nexabot.id sebelum klip disimpan.")}
+            {keyRow("nexabot")}
+          </>
+        )}
+        {check("budgetOn", "Batas kredit per batch")}
+        {s.budgetOn && number("budget", "Batas kredit", 1, 100000)}
+        {check("visualCheck", "Cek gambar sebelum jadi video", "Bentuk, warna, label dan jumlah dibandingkan dengan foto produk.")}
+        {check("confirmGenerate", "Tanya dulu sebelum memakai kredit")}
+      </Section>
+
+      <Section title="Suara (VO)" hint="AI Studio web">
+        <div className="motion-options">
+          {select("voSource", "Sumber suara", VO_SOURCES)}
+          {select("audioMode", "Campuran suara", AUDIO_MODES)}
+          {select("fit", "Klip lebih pendek dari VO", FITS)}
+          {select("voiceGender", "Pengisi suara", VOICE_GENDERS)}
+          {textField("voice", "Suara AI Studio", "Kosong = otomatis")}
+          {textField("voiceStyle", "Gaya bicara", "Kosong = santai, seperti voice note ke teman")}
+        </div>
+        {check("expressions", "Ekspresi di VO (tag AI Studio)")}
+        {s.expressions && textField("expressionTags", "Tag ekspresi", "breath, chuckle, cheer")}
+      </Section>
+
+      <Section title="Render" hint="Teks layar, subtitle, end card, watermark">
+        {check("screenText", "Teks layar")}
+        {s.screenText && (
+          <div className="motion-options">
+            {select("screenTextScope", "Caption hook tampil di", SCREEN_TEXT_SCOPES)}
+            {select("hookStyle", "Style caption hook", HOOK_STYLES)}
+            {select("talkStyle", "Style caption talking", TALK_STYLES)}
+          </div>
+        )}
+        {check("subtitles", "Subtitle dari VO")}
+        {check("endCard", "End card 2 detik dari foto asli")}
+        {check("realPhotoReveal", "Scene reveal memakai foto asli")}
+        {check("square", "Ekspor juga versi 1:1")}
+        {check("finalOnly", "Simpan video akhir saja", "Klip per scene tidak disimpan di folder hasil.")}
+        {select("safeZone", "Zona aman", SAFE_ZONES, "Teks tidak ditaruh di area tombol dan caption aplikasi.")}
+        {check("wmOn", "Watermark")}
+        {s.wmOn && (
+          <div className="motion-options">
+            {textField("wmText", "Teks watermark", "@akunmu")}
+            {select("wmPos", "Posisi", WM_POSITIONS)}
+            {number("wmSize", "Ukuran", 8, 60)}
+            {number("wmOpacity", "Opasitas (%)", 10, 100)}
+            {select("wmBg", "Latar", WM_BACKGROUNDS)}
+          </div>
+        )}
+      </Section>
+
+      <Section title="Caption & pasar" hint="CTA, penanda affiliate, hashtag">
+        <div className="motion-options">
+          {select("market", "Pasar", MARKETS, DISCLOSURE_MARKETS.has(s.market) ? "Pasar ini mewajibkan penanda #ad di caption." : undefined)}
+          {select("ctaStyle", "Penutup video", CTA_STYLES)}
+          {select("salesTalk", "Gaya jualan di VO", SALES_TALKS)}
+          {select("amazonLanguage", "Bahasa produk Amazon", AMAZON_LANGUAGES)}
+          {textField("amazonTag", "Tag Amazon Associates", "namamu-20")}
+        </div>
+        {check("disclosure", "Penanda #ad / affiliate link di caption")}
+        {check("captionAffiliate", "Link affiliate ikut di caption")}
+        {check("affAuto", "Buat link affiliate Shopee otomatis")}
+        {check("extraHashtags", "Hashtag umum tambahan")}
+        {check("emoji", "Emoji di caption", "Maksimal satu.")}
+      </Section>
+
+      <Section title="Profil Flowpilot" hint="Profil yang dipakai tiap situs">
+        <p className="muted">Kena limit atau minta login: pindah ke profil berikutnya dari layanan yang sama. Satu profil hanya dipakai satu tugas sekaligus.</p>
+        <div className="motion-options">
+          {PROFILE_SERVICES.map(([service, label]) => profileSelect(service, label))}
+          <label className="motion-field">
+            Toko lain (Tokopedia, Lazada, Amazon…)
+            <select value={s.profiles.shop || ""} onChange={(e) => update("profiles", { ...s.profiles, shop: e.target.value || undefined })}>
+              <option value="">Sama dengan Shopee</option>
+              {shopOptions.map(([v, l]) => (
+                <option key={v} value={v}>{l}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {keyRow("threads")}
+      </Section>
+
+      <Section title="Penyimpanan" hint="Folder hasil">
+        {textField("folder", "Folder hasil", "Kosong = Download Folder Flowpilot / Affiliate", "Satu subfolder per produk: video, gambar scene, caption.txt, fakta.txt.")}
+      </Section>
+    </div>
+  )
+}

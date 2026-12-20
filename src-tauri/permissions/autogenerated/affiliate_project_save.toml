@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-project-save"
+description = "Enables the affiliate_project_save command without any pre-configured scope."
+commands.allow = ["affiliate_project_save"]
+
+[[permission]]
+identifier = "deny-affiliate-project-save"
+description = "Denies the affiliate_project_save command without any pre-configured scope."
+commands.deny = ["affiliate_project_save"]

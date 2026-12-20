@@ -1,6 +1,6 @@
 import { type ServiceId } from "../services/service-registry"
 
-export type AppView = "accounts" | "favorites" | "settings" | "flow" | "prompts" | "motion" | "bulk" | "logs"
+export type AppView = "accounts" | "favorites" | "settings" | "flow" | "prompts" | "motion" | "bulk" | "affiliate" | "logs"
 
 export type BookmarkServiceId = "flow" | "chatgpt" | "gemini" | "shopee"
 

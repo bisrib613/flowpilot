@@ -17,7 +17,7 @@ Flowpilot exposes an authenticated Windows WebView2 multi-profile runtime and me
 
 Flowpilot treats all 14 services as peers and has **no default service**:
 - Creative: `flow` (`https://flow.google.com/`), `chatgpt` (`https://chatgpt.com/`), `claude` (`https://claude.ai/`), `gemini` (`https://gemini.google.com/app`), `aistudio` (`https://aistudio.google.com/`), `dola` (`https://www.dola.com/`), `leonardo` (`https://app.leonardo.ai/`), `migoo` (`https://migoo.ai/home`), `suno` (`https://suno.com/`)
-- Social & Commerce: `youtube` (`https://studio.youtube.com/`), `pinterest` (`https://www.pinterest.com/`), `threads` (`https://www.threads.com/`), `facebook` (`https://www.facebook.com/`), `shopee` (`https://shopee.co.id/`)
+- Social & Commerce: `youtube` (`https://studio.youtube.com/`), `pinterest` (`https://www.pinterest.com/`), `threads` (`https://www.threads.com/`), `facebook` (`https://www.facebook.com/`), `shopee` (`https://shopee.co.id/`), `tiktok` (`https://www.tiktok.com/tiktokstudio`)
 
 ## Workflow Playbooks
 

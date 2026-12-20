@@ -1,0 +1,119 @@
+import { useEffect, useRef, useState } from "react"
+import { loadProject, saveProject, type Project, type ProjectKind, type ProjectStep } from "../../affiliate/projects"
+
+const STEPS: { id: ProjectStep; label: string }[] = [
+  { id: "input", label: "Masukkan" },
+  { id: "produce", label: "Jadi" },
+  { id: "post", label: "Posting" },
+]
+
+export default function ProjectView({ id, onBack }: { id: string; onBack: () => void }) {
+  const [project, setProject] = useState<Project | null>(null)
+  const [error, setError] = useState("")
+  const saveTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    let active = true
+    loadProject(id)
+      .then((p) => active && setProject(p))
+      .catch((e) => active && setError(`Proyek tidak bisa dibuka: ${String(e)}`))
+    return () => { active = false }
+  }, [id])
+
+  const change = (patch: Partial<Project>) => {
+    setProject((current) => {
+      if (!current) return current
+      const next = { ...current, ...patch }
+      if (saveTimer.current !== null) window.clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(() => {
+        saveTimer.current = null
+        saveProject(next).catch((e) => setError(`Proyek tidak tersimpan: ${String(e)}`))
+      }, 600)
+      return next
+    })
+  }
+  useEffect(() => () => { if (saveTimer.current !== null) window.clearTimeout(saveTimer.current) }, [])
+
+  if (!project) {
+    return (
+      <section className="motion-card">
+        <button type="button" className="secondary affiliate-back" onClick={onBack}>← Proyek</button>
+        <p className={error ? "dialog-error" : "muted"}>{error || "Memuat proyek…"}</p>
+      </section>
+    )
+  }
+
+  const stepIndex = STEPS.findIndex((s) => s.id === project.step)
+  const kindButton = (kind: ProjectKind, label: string) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={project.kind === kind}
+      className={`secondary ${project.kind === kind ? "is-active" : ""}`}
+      onClick={() => change({ kind })}
+    >
+      {label}
+    </button>
+  )
+
+  return (
+    <section className="affiliate-project">
+      <div className="affiliate-row-head">
+        <button type="button" className="secondary affiliate-back" onClick={onBack}>← Proyek</button>
+        <input
+          className="affiliate-project-name"
+          aria-label="Nama proyek"
+          value={project.name}
+          maxLength={120}
+          onChange={(e) => change({ name: e.target.value })}
+        />
+      </div>
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+
+      <ol className="affiliate-steps" aria-label="Langkah">
+        {STEPS.map((step, i) => (
+          <li key={step.id}>
+            <button
+              type="button"
+              className={i === stepIndex ? "is-current" : i < stepIndex ? "is-done" : ""}
+              aria-current={i === stepIndex ? "step" : undefined}
+              onClick={() => change({ step: step.id })}
+            >
+              <b>{i + 1}</b> {step.label}
+            </button>
+          </li>
+        ))}
+      </ol>
+
+      {project.step === "input" && (
+        <div className="motion-card">
+          <div className="affiliate-row-head">
+            <h2>Masukkan</h2>
+            <div className="bulk-template-switch" role="radiogroup" aria-label="Buat">
+              {kindButton("video", "Video")}
+              {kindButton("image", "Gambar (Post Aff)")}
+            </div>
+          </div>
+          <p className="muted">
+            {project.kind === "video"
+              ? "Link produk, character sheet, jenis konten, durasi dan platform diisi di sini."
+              : "Sumber produk, post per link, avatar influencer dan gaya gambar diisi di sini."}{" "}
+            Isian langkah ini belum tersedia di versi ini.
+          </p>
+        </div>
+      )}
+      {project.step === "produce" && (
+        <div className="motion-card">
+          <h2>Jadi</h2>
+          <p className="muted">Progres per produk (naskah, gambar, video, suara, render) tampil di sini. Belum tersedia di versi ini.</p>
+        </div>
+      )}
+      {project.step === "post" && (
+        <div className="motion-card">
+          <h2>Posting</h2>
+          <p className="muted">Posting sekarang, jadwalkan, atau simpan draf per hasil. Belum tersedia di versi ini.</p>
+        </div>
+      )}
+    </section>
+  )
+}

@@ -1119,3 +1119,36 @@ aside .side-bottom > .owner-label { margin: 0; color: var(--text); font-size: 14
 .fb-token-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--control); border-radius: var(--radius-md); }
 .mode-choice { border: 0; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .mode-choice label { display: flex; align-items: center; gap: 8px; }
+
+/* Affiliate menu: layout only, colours and controls come from the Flowpilot styles above */
+.affiliate-page { display: grid; gap: 16px; }
+.affiliate-row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.affiliate-row-head h2 { margin: 0; font-size: 16px; }
+.affiliate-inline-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.affiliate-project-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.affiliate-project-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
+.affiliate-project-open { flex: 1 1 260px; min-width: 0; display: grid; gap: 2px; text-align: left; background: transparent; border: 0; padding: 0; color: var(--text); cursor: pointer; }
+.affiliate-project-open strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.affiliate-project-open span { font-size: 12px; color: var(--muted); }
+.affiliate-project { display: grid; gap: 16px; }
+.affiliate-project-name { flex: 1 1 240px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--radius-md); background: var(--raised); color: var(--text); font-size: 16px; font-weight: 600; }
+.affiliate-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.affiliate-steps button { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--muted); font-weight: 600; cursor: pointer; }
+.affiliate-steps button b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid currentColor; font-size: 12px; }
+.affiliate-steps button.is-current { border-color: var(--accent); color: var(--accent); background: var(--selected); }
+.affiliate-steps button.is-done { color: var(--text); }
+.affiliate-settings { display: grid; gap: 12px; }
+.affiliate-section > summary { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; cursor: pointer; color: var(--text); }
+.affiliate-section > summary strong { font-size: 15px; }
+.affiliate-section > summary span { font-size: 12px; color: var(--muted); font-weight: 400; }
+.affiliate-section-body { display: grid; gap: 12px; margin-top: 12px; }
+.affiliate-check span { display: grid; gap: 2px; }
+.affiliate-check small { color: var(--muted); font-size: 12px; }
+.affiliate-sub > summary { cursor: pointer; }
+.affiliate-key-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.affiliate-key-row .motion-field { flex: 1 1 280px; }
+.affiliate-badge { font-style: normal; font-size: 11px; font-weight: 600; color: var(--accent); margin-left: 6px; }
+.affiliate-badge.muted { color: var(--muted); }
+.affiliate-exclude { display: grid; gap: 4px; }
+.affiliate-exclude legend { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
+@media (max-width: 720px) { .affiliate-steps { grid-template-columns: 1fr; } }

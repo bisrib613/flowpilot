@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-settings-load"
+description = "Enables the affiliate_settings_load command without any pre-configured scope."
+commands.allow = ["affiliate_settings_load"]
+
+[[permission]]
+identifier = "deny-affiliate-settings-load"
+description = "Denies the affiliate_settings_load command without any pre-configured scope."
+commands.deny = ["affiliate_settings_load"]

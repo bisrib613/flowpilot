@@ -80,7 +80,7 @@ fn validate(value: &serde_json::Value) -> Result<(), String> {
         let valid = valid && !id.is_empty() && id.len() <= 128
             && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
             && ids.insert(id)
-            && ["flow", "claude", "chatgpt", "dola", "leonardo", "migoo", "gemini", "aistudio", "suno", "pinterest", "threads", "facebook", "shopee", "youtube"].contains(&service)
+            && ["flow", "claude", "chatgpt", "dola", "leonardo", "migoo", "gemini", "aistudio", "suno", "pinterest", "threads", "facebook", "shopee", "tiktok", "youtube"].contains(&service)
             && row.get("service").map_or(true, |v| v.is_string())
             && row.get("flowSessionId").map_or(true, |v| service != "flow" && v.as_str().is_some_and(|id|
                 !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')))

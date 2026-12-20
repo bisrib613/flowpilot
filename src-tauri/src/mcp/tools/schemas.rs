@@ -96,7 +96,7 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                     "service": {
                         "type": "string",
                         "enum": crate::webview_manager::SUPPORTED_SERVICES,
-                        "description": "Optional service filter. Omit to list profiles across all 10 services."
+                        "description": "Optional service filter. Omit to list profiles across all services."
                     }
                 },
                 "additionalProperties": false

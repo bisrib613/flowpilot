@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-projects-list"
+description = "Enables the affiliate_projects_list command without any pre-configured scope."
+commands.allow = ["affiliate_projects_list"]
+
+[[permission]]
+identifier = "deny-affiliate-projects-list"
+description = "Denies the affiliate_projects_list command without any pre-configured scope."
+commands.deny = ["affiliate_projects_list"]

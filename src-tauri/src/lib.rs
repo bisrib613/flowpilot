@@ -12,6 +12,7 @@ mod google_relogin;
 mod flow_auto_login;
 mod name_generator;
 mod facebook_pages;
+mod affiliate;
 mod webview_manager;
 mod webview_setup;
 mod webview_health;
@@ -492,6 +493,15 @@ pub fn run() {
             google_relogin::google_relogin_status,
             google_relogin::google_relogin_save_password,
             google_relogin::google_relogin_disable,
+            affiliate::keys::affiliate_keys_status,
+            affiliate::keys::affiliate_key_save,
+            affiliate::keys::affiliate_key_delete,
+            affiliate::projects::affiliate_settings_load,
+            affiliate::projects::affiliate_settings_save,
+            affiliate::projects::affiliate_projects_list,
+            affiliate::projects::affiliate_project_load,
+            affiliate::projects::affiliate_project_save,
+            affiliate::projects::affiliate_project_delete,
             facebook_pages::facebook_pages_list,
             facebook_pages::facebook_pages_connect,
             facebook_pages::facebook_pages_disconnect,

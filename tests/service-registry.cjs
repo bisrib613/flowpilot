@@ -15,7 +15,7 @@ new Function("module", "exports", transpiled)(moduleObject, moduleObject.exports
 const { SERVICES, SERVICE_IDS, isServiceId, requiresManualSharedSignIn, supportsGoogleSession, usesFlowSessionDirectly } = moduleObject.exports
 
 test("all catalog entries have stable IDs, start URLs, and bundled icons", () => {
-  assert.equal(SERVICE_IDS.length, 14)
+  assert.equal(SERVICE_IDS.length, 15)
   assert.equal(new Set(SERVICE_IDS).size, SERVICE_IDS.length)
   for (const id of SERVICE_IDS) {
     const item = SERVICES[id]
@@ -36,7 +36,8 @@ test("Pinterest and Threads are social services with manual bulk login", () => {
   assert.equal(SERVICES.aistudio.url, "https://aistudio.google.com/")
   assert.equal(SERVICES.youtube.url, "https://studio.youtube.com/")
   assert.equal(SERVICES.facebook.url, "https://www.facebook.com/")
-  for (const id of ["pinterest", "threads", "facebook", "shopee", "youtube"]) {
+  assert.equal(SERVICES.tiktok.url, "https://www.tiktok.com/tiktokstudio")
+  for (const id of ["pinterest", "threads", "facebook", "shopee", "tiktok", "youtube"]) {
     assert.equal(SERVICES[id].category, "social")
     assert.equal(requiresManualSharedSignIn(id), true)
   }
@@ -53,7 +54,7 @@ test("Pinterest and Threads are social services with manual bulk login", () => {
 
 test("services without Google sign-in never offer a Flow session", () => {
   for (const id of ["flow", "facebook", "threads"]) assert.equal(supportsGoogleSession(id), false)
-  for (const id of ["chatgpt", "claude", "pinterest", "shopee", "gemini", "youtube"]) assert.equal(supportsGoogleSession(id), true)
+  for (const id of ["chatgpt", "claude", "pinterest", "shopee", "tiktok", "gemini", "youtube"]) assert.equal(supportsGoogleSession(id), true)
 })
 
 test("account storage and native WebView accept both social service IDs", () => {
@@ -65,7 +66,7 @@ test("account storage and native WebView accept both social service IDs", () => 
     : ""
   assert.match(accounts, /isServiceId\(account\.service\)/)
   assert.match(app + sidebar, /SERVICE_IDS\.map\(/)
-  for (const id of ["pinterest", "threads"]) {
+  for (const id of ["pinterest", "threads", "tiktok"]) {
     assert.ok(rust.includes('"' + id + '" => Ok("' + SERVICES[id].url + '")'))
     assert.ok(rust.includes('"' + id + '.com"'))
     assert.ok(rust.includes('"www.' + id + '.com"'))

@@ -22,6 +22,7 @@ export const SERVICES = {
   pinterest: { name: "Pinterest", shortName: "Pinterest", logo: "/pinterest-logo.svg", url: "https://www.pinterest.com/", category: "social", sharedSignIn: "manual" },
   threads: { name: "Threads", shortName: "Threads", logo: "/threads-logo.svg", url: "https://www.threads.com/", category: "social", sharedSignIn: "manual" },
   shopee: { name: "Shopee", shortName: "Shopee", logo: "/shopee-logo.svg", url: "https://shopee.co.id/", category: "social", sharedSignIn: "manual" },
+  tiktok: { name: "TikTok", shortName: "TikTok", logo: "/tiktok-logo.svg", url: "https://www.tiktok.com/tiktokstudio", category: "social", sharedSignIn: "manual" },
   dola: { name: "Dola", shortName: "Dola", logo: "/dola-logo.png", url: "https://www.dola.com/", category: "creative", sharedSignIn: "assisted-google" },
   migoo: { name: "Migoo", shortName: "Migoo", logo: "/migoo-logo.png", url: "https://migoo.ai/home", category: "creative", sharedSignIn: "assisted-google" },
   leonardo: { name: "Leonardo AI", shortName: "Leonardo", logo: "/leonardo-logo.png", url: "https://app.leonardo.ai/", category: "creative", sharedSignIn: "assisted-google" },

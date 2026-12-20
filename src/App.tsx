@@ -8,6 +8,7 @@ import DeleteAccountDialog from "./components/modals/DeleteAccountDialog"
 import FlowImportLoginDialog from "./components/modals/FlowImportLoginDialog"
 import DownloadNotice from "./components/DownloadNotice"
 import BulkVideo from "./components/BulkVideo"
+import AffiliatePage from "./components/affiliate/AffiliatePage"
 import ConsoleLog from "./components/ConsoleLog"
 import FacebookPageView from "./components/FacebookPageView"
 import FlowShell from "./components/FlowShell"
@@ -773,6 +774,17 @@ export default function App() {
               sortByService.flow
             )}
           />
+        </main>
+      </div>
+    )
+  }
+
+  if (view === "affiliate") {
+    return (
+      <div className="app">
+        <Sidebar view={view} setView={setView} accounts={accounts} activeService={activeService} onService={selectService} profile={profile} />
+        <main className="content motion-page">
+          <AffiliatePage accounts={accounts} />
         </main>
       </div>
     )

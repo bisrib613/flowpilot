@@ -19,7 +19,15 @@ function Brand() {
   )
 }
 
-function NavIcon({ name }: { name: "motion" | "bulk" | "favorites" | "prompts" | "settings" | "logs" }) {
+function NavIcon({ name }: { name: "motion" | "bulk" | "affiliate" | "favorites" | "prompts" | "settings" | "logs" }) {
+  if (name === "affiliate") {
+    return (
+      <svg className="sidebar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+        <path d="M3.5 12.6V4.5a1 1 0 0 1 1-1h8.1l7.9 7.9a1.4 1.4 0 0 1 0 2l-6.1 6.1a1.4 1.4 0 0 1-2 0Z" strokeLinejoin="round" />
+        <circle cx="8.5" cy="8.5" r="1.6" />
+      </svg>
+    )
+  }
   if (name === "motion") {
     return (
       <svg className="sidebar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
@@ -133,6 +141,18 @@ export default function Sidebar({
         >
           <NavIcon name="bulk" />
           <span>Flow Generation</span>
+        </button>
+        <button
+          type="button"
+          disabled={disabled}
+          className={view === "affiliate" ? "active" : ""}
+          aria-current={view === "affiliate" ? "page" : undefined}
+          title="Affiliate"
+          aria-label="Affiliate"
+          onClick={() => setView("affiliate")}
+        >
+          <NavIcon name="affiliate" />
+          <span>Affiliate</span>
         </button>
         <button
           type="button"

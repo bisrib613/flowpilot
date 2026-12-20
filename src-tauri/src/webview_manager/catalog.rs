@@ -3,7 +3,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, Runtime};
 
 use super::{touch_account, WebviewManager, WEBVIEW_LABEL_PREFIX};
-pub(crate) const SUPPORTED_SERVICES: [&str; 14] = [
+pub(crate) const SUPPORTED_SERVICES: [&str; 15] = [
     "flow",
     "chatgpt",
     "claude",
@@ -17,6 +17,7 @@ pub(crate) const SUPPORTED_SERVICES: [&str; 14] = [
     "threads",
     "facebook",
     "shopee",
+    "tiktok",
     "youtube",
 ];
 
@@ -35,6 +36,7 @@ pub(crate) fn canonical_service_id(raw: &str) -> Result<&'static str, String> {
         "threads" => Ok("threads"),
         "facebook" => Ok("facebook"),
         "shopee" => Ok("shopee"),
+        "tiktok" => Ok("tiktok"),
         "youtube" => Ok("youtube"),
         other => Err(format!(
             "Unknown service '{other}'. Valid services: {}.",
@@ -58,6 +60,7 @@ pub(crate) fn service_url(service: &str) -> Result<&'static str, String> {
         "threads" => Ok("https://www.threads.com/"),
         "facebook" => Ok("https://www.facebook.com/"),
         "shopee" => Ok("https://shopee.co.id/"),
+        "tiktok" => Ok("https://www.tiktok.com/tiktokstudio"),
         "youtube" => Ok("https://studio.youtube.com/"),
         _ => Err("invalid service".to_string()),
     }
@@ -186,7 +189,8 @@ pub(crate) fn trusted_service_origin(url: &tauri::Url) -> bool {
         "pinterest.com" | "www.pinterest.com" | "threads.com" | "www.threads.com" |
         "facebook.com" | "www.facebook.com" |
         "shopee.co.id" | "www.shopee.co.id" | "affiliate.shopee.co.id" | "seller.shopee.co.id" |
-        "youtube.com" | "www.youtube.com" | "studio.youtube.com"
+        "youtube.com" | "www.youtube.com" | "studio.youtube.com" |
+        "tiktok.com" | "www.tiktok.com"
     ) || host.ends_with(".oaiusercontent.com")
       || host.ends_with(".oaistatic.com")
       || host == "anthropic.com"
@@ -210,6 +214,10 @@ pub(crate) fn trusted_service_origin(url: &tauri::Url) -> bool {
       || host.ends_with(".fbcdn.net")
       || host.ends_with(".youtube.com")
       || host.ends_with(".shopee.co.id")
+      || host.ends_with(".tiktok.com")
+      || host.ends_with(".tiktokcdn.com")
+      || host.ends_with(".tiktokv.com")
+      || host.ends_with(".ibytedtos.com")
       || host.ends_with(".claude.ai")
 }
 
@@ -282,7 +290,7 @@ mod session_tests {
         for url in [
             "https://claude.ai/new", "https://chatgpt.com/", "https://flow.google.com/",
             "https://labs.google/fx/tools/flow", "https://files.oaiusercontent.com/file",
-            "https://www.pinterest.com/", "https://www.threads.com/",
+            "https://www.pinterest.com/", "https://www.threads.com/", "https://www.tiktok.com/tiktokstudio",
             "https://aistudio.google.com/",
             "blob:https://claude.ai/3fae5655-01b2-4703-9856-22ca553f35f7",
             "blob:https://chatgpt.com/download-item",
@@ -309,6 +317,9 @@ mod session_tests {
         assert_eq!(profile_key("threads", "a").unwrap(), "threads-a");
         assert_eq!(service_url("facebook").unwrap(), "https://www.facebook.com/");
         assert_eq!(profile_key("facebook", "a").unwrap(), "facebook-a");
+        assert_eq!(service_url("tiktok").unwrap(), "https://www.tiktok.com/tiktokstudio");
+        assert_eq!(profile_key("tiktok", "a").unwrap(), "tiktok-a");
+        assert_eq!(super::canonical_service_id("TikTok").unwrap(), "tiktok");
         let accounts = json!([
             {"id":"source","service":"flow"},
             {"id":"pin","service":"pinterest","flowSessionId":"source"},

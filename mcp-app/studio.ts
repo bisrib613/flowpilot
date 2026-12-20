@@ -77,6 +77,7 @@ const SERVICES = [
   "threads",
   "facebook",
   "shopee",
+  "tiktok",
   "youtube",
 ] as const;
 
@@ -94,6 +95,7 @@ const SERVICE_LABELS: Record<string, string> = {
   threads: "Threads",
   facebook: "Facebook",
   shopee: "Shopee",
+  tiktok: "TikTok",
   youtube: "YouTube",
 };
 
