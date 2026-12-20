@@ -5,5 +5,7 @@
 //!   affiliate/projects/<id>.json     one project (inputs, progress, results, posts)
 //! A file is written only when its content changes (fewer SSD writes); writes are atomic.
 
+pub(crate) mod api;
+pub(crate) mod browser;
 pub(crate) mod keys;
 pub(crate) mod projects;

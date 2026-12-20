@@ -1,0 +1,121 @@
+// Browser sessions of the Affiliate menu on Flowpilot profiles (docs/rencana-affiliate.md, 4 and session cycle):
+// one session per service, opened when first needed and reused; closed when the batch ends, on Stop, on an
+// unrecoverable error, or when a limit / login wall moves the service to its next profile.
+import { invoke } from "@tauri-apps/api/core"
+
+export type BrowserService = "flow" | "claude" | "chatgpt" | "gemini" | "aistudio" | "shopee" | "tiktok" | "youtube" | "pinterest" | "facebook" | "threads"
+export type ProfileRow = { id: string; name: string; service: string }
+
+export function tool<T = any>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  return invoke<T>("affiliate_browser", { tool: name, args })
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+type Session = { id: string; service: BrowserService; profileId: string; profileName: string }
+
+/** Which profile each service prefers (Pengaturan → Profil Flowpilot); "" = the first one. */
+export type ProfilePrefs = Partial<Record<string, string>>
+
+export class SessionPool {
+  private sessions = new Map<BrowserService, Session>()
+  private skipped = new Map<BrowserService, Set<string>>()
+  private profiles = new Map<BrowserService, Promise<ProfileRow[]>>()
+
+  constructor(private prefs: () => ProfilePrefs, private excluded: () => string[] = () => []) {}
+
+  async profilesOf(service: BrowserService): Promise<ProfileRow[]> {
+    if (!this.profiles.has(service)) {
+      this.profiles.set(service, tool<{ profiles?: ProfileRow[] }>("service_list_profiles", { service }).then((r) => r.profiles || []).catch(() => []))
+    }
+    const list = await this.profiles.get(service)!
+    // Flow follows Flow Generation's exclude list
+    return service === "flow" ? list.filter((p) => !this.excluded().includes(p.id)) : list
+  }
+
+  /** The profile to use now: the chosen one first, then the others; ones that hit a limit are skipped. */
+  async nextProfile(service: BrowserService): Promise<ProfileRow> {
+    const list = await this.profilesOf(service)
+    const skip = this.skipped.get(service) || new Set<string>()
+    const open = list.filter((p) => !skip.has(p.id))
+    if (!list.length) throw new Error(`Belum ada profil ${service} di Flowpilot.`)
+    if (!open.length) throw new Error(`Semua profil ${service} sudah dicoba (limit, kredit habis, atau perlu login).`)
+    const want = this.prefs()[service]
+    return open.find((p) => p.id === want) || open[0]
+  }
+
+  /** The service's session, opened on the next usable profile when there is none. */
+  async session(service: BrowserService, url?: string): Promise<Session> {
+    const have = this.sessions.get(service)
+    if (have) return have
+    const profile = await this.nextProfile(service)
+    const r = await tool<{ session_id: string }>("browser_open", { service, profile_id: profile.id, ...(url ? { url } : {}) })
+    const s = { id: r.session_id, service, profileId: profile.id, profileName: profile.name }
+    this.sessions.set(service, s)
+    return s
+  }
+
+  current(service: BrowserService): Session | undefined {
+    return this.sessions.get(service)
+  }
+
+  /** The current profile hit a limit / needs login: close it and mark it; returns whether another profile is left. */
+  async rotate(service: BrowserService): Promise<boolean> {
+    const s = this.sessions.get(service)
+    if (s) {
+      const skip = this.skipped.get(service) || new Set<string>()
+      skip.add(s.profileId)
+      this.skipped.set(service, skip)
+      await this.close(service)
+    }
+    const list = await this.profilesOf(service)
+    const skip = this.skipped.get(service) || new Set<string>()
+    return list.some((p) => !skip.has(p.id))
+  }
+
+  async close(service: BrowserService): Promise<void> {
+    const s = this.sessions.get(service)
+    this.sessions.delete(service)
+    if (s) await tool("browser_close", { session_id: s.id }).catch(() => undefined)
+  }
+
+  async closeAll(): Promise<void> {
+    await Promise.all([...this.sessions.keys()].map((svc) => this.close(svc)))
+  }
+
+  /** Runs page code in the service's session; a session that expired is reopened once. */
+  async eval<T = any>(service: BrowserService, expression: string, timeoutSecs = 30): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const s = await this.session(service)
+      try {
+        const r = await tool<{ result: T }>("browser_eval", { session_id: s.id, expression, timeout_secs: Math.min(60, Math.max(1, timeoutSecs)) })
+        return r.result
+      } catch (e) {
+        if (attempt === 0 && /not found or expired/i.test(String(e))) { this.sessions.delete(service); continue }
+        throw e
+      }
+    }
+  }
+
+  async navigate(service: BrowserService, url: string, ready: string, timeoutMs = 30000): Promise<void> {
+    await this.eval(service, `location.assign(${JSON.stringify(url)}); return true;`)
+    await sleep(600)
+    const end = Date.now() + timeoutMs
+    while (Date.now() < end) {
+      const ok = await this.eval<boolean>(service, `return document.readyState !== "loading" && !!(${ready});`).catch(() => false)
+      if (ok) return
+      await sleep(500)
+    }
+    throw new Error(`Halaman ${service} tidak siap`)
+  }
+
+  async upload(service: BrowserService, selector: string, base64: string, filename: string): Promise<void> {
+    const s = await this.session(service)
+    await tool("browser_upload", { session_id: s.id, selector, base64, filename })
+  }
+
+  async click(service: BrowserService, x: number, y: number): Promise<void> {
+    const s = await this.session(service)
+    await tool("browser_click", { session_id: s.id, x, y })
+  }
+}

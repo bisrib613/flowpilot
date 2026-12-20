@@ -25,6 +25,7 @@ futures-util = "0.3"
 keyring = { version = "3", features = ["windows-native"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "blocking"] }
 calamine = "0.40"
+anthropic = "0.3.0"
 
 [target.'cfg(windows)'.dependencies]
 sha2 = "0.10"

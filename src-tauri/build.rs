@@ -59,6 +59,8 @@ fn main() {
                 "google_relogin_status",
                 "google_relogin_save_password",
                 "google_relogin_disable",
+                "affiliate_api_ask",
+                "affiliate_browser",
                 "affiliate_keys_status",
                 "affiliate_key_save",
                 "affiliate_key_delete",

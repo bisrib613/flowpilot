@@ -68,6 +68,8 @@
     "allow-name-generator-status",
     "allow-name-generator-save-key",
     "allow-name-generator-disable",
+    "allow-affiliate-api-ask",
+    "allow-affiliate-browser",
     "allow-affiliate-keys-status",
     "allow-affiliate-key-save",
     "allow-affiliate-key-delete",

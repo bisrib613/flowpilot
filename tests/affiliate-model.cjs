@@ -61,3 +61,30 @@ test("projects get safe ids, copy inputs when duplicated and describe themselves
   assert.equal(P.describeProject({ kind: "video", summary: {} }), "Video · belum dimulai")
   assert.equal(P.describeProject({ kind: "image", summary: { products: 5, scheduled: 15 } }), "Gambar · 5 produk · 15 terjadwal")
 })
+
+test("brain order: chosen brain first, the others only when fallback is on", () => {
+  const ts = require("typescript")
+  const src = fs.readFileSync(path.join(root, "src/affiliate/brain.ts"), "utf8")
+  const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
+  const S = load("src/affiliate/settings.ts")
+  const mod = { exports: {} }
+  const req = (n) => {
+    if (n === "./settings") return S
+    if (n === "./webBrains") return { WEB_BRAINS: ["claudeweb", "chatgptweb", "geminiweb", "aistudio"], PROFILE_OUT: /limit/, askWeb() {}, webBrainLabel: (k) => k, webBrainService: (k) => k }
+    if (n === "./json") return { extractJson: JSON.parse }
+    if (n === "@tauri-apps/api/core") return { invoke: async () => "" }
+    return {}
+  }
+  new Function("module", "exports", "require", out)(mod, mod.exports, req)
+  const { providerOrder } = mod.exports
+  assert.deepEqual(providerOrder({ textProvider: "claudeweb", brainFallback: false }, {}), ["claudeweb"])
+  assert.deepEqual(providerOrder({ textProvider: "claudeweb", brainFallback: true }, { groq: true }), ["claudeweb", "aistudio", "geminiweb", "chatgptweb", "groq"])
+  assert.deepEqual(providerOrder({ textProvider: "groq", brainFallback: true }, { groq: true, claude: true }).slice(0, 2), ["groq", "claudeweb"])
+})
+
+test("JSON answers are read like Affiauto did", () => {
+  const J = load("src/affiliate/json.ts")
+  assert.deepEqual(J.extractJson('Berikut:\n```json\n{"a": 1,}\n```'), { a: 1 })
+  assert.deepEqual(J.extractJson('<think>x</think>{"t": "baris\nbaru"}'), { t: "baris\nbaru" })
+  assert.throws(() => J.extractJson("tidak ada"))
+})

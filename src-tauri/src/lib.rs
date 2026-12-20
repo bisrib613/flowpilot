@@ -493,6 +493,8 @@ pub fn run() {
             google_relogin::google_relogin_status,
             google_relogin::google_relogin_save_password,
             google_relogin::google_relogin_disable,
+            affiliate::api::affiliate_api_ask,
+            affiliate::browser::affiliate_browser,
             affiliate::keys::affiliate_keys_status,
             affiliate::keys::affiliate_key_save,
             affiliate::keys::affiliate_key_delete,

@@ -1,0 +1,183 @@
+// Text brains on the web pages (no key): Claude, ChatGPT, Gemini and AI Studio in their Flowpilot profiles.
+// Selectors were checked on the live pages (docs/rencana-affiliate.md, Lampiran A). Every request starts a new chat,
+// attaches the product photos, pastes the prompt, sends, waits until the answer stops growing, and reads it back.
+import type { BrowserService, SessionPool } from "./browser"
+
+export type WebBrain = "claudeweb" | "chatgptweb" | "geminiweb" | "aistudio"
+
+type Driver = {
+  service: BrowserService
+  label: string
+  newChatUrl: (temp: boolean) => string
+  /** page expression: the prompt box is there */
+  ready: string
+  /** CSS selector of the file input for photos; null = paste into the prompt box */
+  fileInput: string | null
+  /** page function body: put `text` into the prompt box, return true when it is there */
+  type: string
+  /** page function body: press send, return true when pressed */
+  send: string
+  /** page expression: still answering */
+  busy: string
+  /** page expression: number of answers on the page */
+  count: string
+  /** page function body: the text of the last answer ("" when none) */
+  read: string
+  /** page expression: signed out */
+  login: string
+}
+
+const PASTE = `
+  const box = PROMPT; if (!box) return false; box.focus();
+  const dt = new DataTransfer(); dt.setData('text/plain', text);
+  box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  if (!(box.innerText || '').trim()) document.execCommand('insertText', false, text);
+  return (box.innerText || '').trim().length > 0;`
+
+const DRIVERS: Record<WebBrain, Driver> = {
+  claudeweb: {
+    service: "claude",
+    label: "Claude web",
+    newChatUrl: () => "https://claude.ai/new",
+    ready: `document.querySelector('[data-testid="chat-input"]')`,
+    fileInput: null,
+    type: PASTE.replace("PROMPT", `document.querySelector('[data-testid="chat-input"]')`),
+    send: `const b = document.querySelector('button[aria-label="Send message"]'); if (!b || b.disabled) return false; b.click(); return true;`,
+    busy: `!!document.querySelector('button[aria-label="Stop response"]') || !!document.querySelector('[data-is-streaming="true"]')`,
+    count: `document.querySelectorAll('[data-testid="assistant-message"]').length`,
+    // the shown text turns " into curly quotes: the code block first, then the screen-reader copy
+    read: `const all = document.querySelectorAll('[data-testid="assistant-message"]'); const r = all[all.length - 1]; if (!r) return '';
+      const code = [...r.querySelectorAll('pre code, pre')].map((e) => e.textContent || '').filter((t) => /[{[]/.test(t));
+      if (code.length) return code[code.length - 1];
+      const sr = [...r.querySelectorAll('.sr-only')].map((e) => e.textContent || '').find((t) => /^Claude responded:/i.test(t));
+      if (sr) return sr.replace(/^Claude responded:\\s*/i, '');
+      const md = r.querySelector('.standard-markdown, .progressive-markdown, [class*="markdown"]') || r;
+      return (md.innerText || '').replace(/[\\u201C\\u201D]/g, '"');`,
+    login: `/\\/login|\\/signup/i.test(location.pathname)`,
+  },
+  chatgptweb: {
+    service: "chatgpt",
+    label: "ChatGPT web",
+    newChatUrl: (temp) => (temp ? "https://chatgpt.com/?temporary-chat=true" : "https://chatgpt.com/"),
+    ready: `document.querySelector('div.ProseMirror[contenteditable="true"]')`,
+    fileInput: 'input[type="file"][accept="image/*"][multiple]',
+    type: PASTE.replace("PROMPT", `document.querySelector('div.ProseMirror[contenteditable="true"]')`),
+    send: `const b = document.querySelector('button[data-testid="send-button"], #composer-submit-button') || [...document.querySelectorAll('button[aria-label]')].find((x) => /^(send|send prompt|kirim)$/i.test(x.getAttribute('aria-label'))); if (!b || b.disabled) return false; b.click(); return true;`,
+    busy: `!!document.querySelector('button[data-testid="stop-button"]') || [...document.querySelectorAll('button[aria-label]')].some((b) => /^stop/i.test(b.getAttribute('aria-label')))`,
+    count: `document.querySelectorAll('[data-markdown-text-style="assistant-message"], [data-message-author-role="assistant"]').length`,
+    read: `const all = document.querySelectorAll('[data-markdown-text-style="assistant-message"], [data-message-author-role="assistant"]'); const r = all[all.length - 1]; if (!r) return '';
+      const code = [...r.querySelectorAll('pre code')].map((e) => e.textContent || '').filter((t) => /[{[]/.test(t));
+      return code.length ? code[code.length - 1] : (r.innerText || '');`,
+    login: `/auth\\.openai\\.com|\\/auth\\/login/i.test(location.href)`,
+  },
+  geminiweb: {
+    service: "gemini",
+    label: "Gemini web",
+    newChatUrl: () => "https://gemini.google.com/app",
+    ready: `document.querySelector('rich-textarea .ql-editor')`,
+    fileInput: 'input[type="file"][accept="image/*,video/*"]',
+    type: PASTE.replace("PROMPT", `document.querySelector('rich-textarea .ql-editor')`),
+    send: `const b = document.querySelector('button[data-test-id="send-button"]') || [...document.querySelectorAll('button[aria-label]')].find((x) => /^(send message|kirim pesan)$/i.test(x.getAttribute('aria-label'))); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false; b.click(); return true;`,
+    busy: `[...document.querySelectorAll('button[aria-label]')].some((b) => /stop response|stop generating|hentikan/i.test(b.getAttribute('aria-label')))`,
+    count: `document.querySelectorAll('model-response').length`,
+    read: `const all = document.querySelectorAll('model-response'); const r = all[all.length - 1]; if (!r) return '';
+      const code = [...r.querySelectorAll('pre code, code-block code')].map((e) => e.textContent || '').filter((t) => /[{[]/.test(t));
+      if (code.length) return code[code.length - 1];
+      const m = r.querySelector('message-content') || r; return m.innerText || '';`,
+    login: `/accounts\\.google\\.com/.test(location.href) || !!document.querySelector('a[href*="ServiceLogin"]')`,
+  },
+  aistudio: {
+    service: "aistudio",
+    label: "AI Studio",
+    newChatUrl: () => "https://aistudio.google.com/prompts/new_chat",
+    ready: `document.querySelector('textarea[aria-label="Enter a prompt"]')`,
+    fileInput: "ms-add-media-button input[type=file]",
+    type: `const ta = document.querySelector('textarea[aria-label="Enter a prompt"]'); if (!ta) return false; ta.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, text);
+      ta.dispatchEvent(new Event('input', { bubbles: true })); return ta.value.length > 0;`,
+    send: `const b = document.querySelector('ms-run-button button'); if (!b || b.disabled) return false; b.click(); return true;`,
+    busy: `[...document.querySelectorAll('ms-run-button button, button')].some((b) => /^\\s*(progress_activity\\s*)?stop\\s*$/i.test(b.innerText || ''))`,
+    count: `document.querySelectorAll('ms-chat-turn').length`,
+    read: `const turns = document.querySelectorAll('ms-chat-turn'); const r = turns[turns.length - 1]; if (!r) return '';
+      return [...r.querySelectorAll('ms-text-chunk')].map((c) => c.innerText).join('\\n');`,
+    login: `/accounts\\.google\\.com/.test(location.href)`,
+  },
+}
+
+export const WEB_BRAINS = Object.keys(DRIVERS) as WebBrain[]
+export const webBrainLabel = (k: WebBrain) => DRIVERS[k].label
+export const webBrainService = (k: WebBrain) => DRIVERS[k].service
+
+/** Errors after which the next profile of the same service may still answer. */
+export const PROFILE_OUT = /limit|login|masuk|out of (free )?messages|too many requests|usage cap|capacity|kuota|quota|tidak ada akses|semua profil/i
+const PAGE_LIMIT = `(() => { const t = document.body ? document.body.innerText.slice(-4000) : '';
+  const m = t.match(/[^.\\n]*(usage limit|out of (free )?messages|message limit|reached (our|the|your) .{0,20}limit|usage cap|too many requests|try again (later|in)|batas (pesan|pemakaian)|you've reached)[^.\\n]*/i);
+  return m ? m[0].trim().slice(0, 200) : ''; })()`
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export type WebAsk = { system?: string; user: string; images?: string[]; timeoutMs?: number; temp?: boolean; signal?: AbortSignal; log?: (s: string) => void }
+
+/** One request to one web brain on the current profile of its service. Throws with the page's reason. */
+export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): Promise<{ text: string; profile: string }> {
+  const d = DRIVERS[brain]
+  const svc = d.service
+  await pool.session(svc, d.newChatUrl(ask.temp !== false))
+  await pool.navigate(svc, d.newChatUrl(ask.temp !== false), d.ready, 45000)
+  if (await pool.eval<boolean>(svc, `return !!(${d.login});`)) throw new Error(`${d.label}: login dulu di profil ini`)
+  if (svc === "aistudio") {
+    // privacy choice on the cookie banner
+    await pool.eval(svc, `const b = [...document.querySelectorAll('button')].find((x) => (x.innerText || '').trim() === 'No thanks'); if (b) b.click(); return true;`).catch(() => undefined)
+  }
+
+  const images = (ask.images || []).slice(0, 4)
+  if (images.length) {
+    if (d.fileInput) {
+      for (let i = 0; i < images.length; i++) await pool.upload(svc, d.fileInput, images[i], `foto-${i + 1}.jpg`)
+    } else {
+      // Claude: pasted into the prompt box like a person does
+      const pasted = await pool.eval<boolean>(svc, `const urls = ${JSON.stringify(images)};
+        const box = ${d.ready}; if (!box) return false; box.focus();
+        const before = document.querySelectorAll('button[aria-label^="Remove"]').length;
+        const dt = new DataTransfer();
+        for (let i = 0; i < urls.length; i++) { const blob = await (await fetch(urls[i])).blob(); dt.items.add(new File([blob], 'foto-' + (i + 1) + '.jpg', { type: blob.type || 'image/jpeg' })); }
+        box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        for (let i = 0; i < 40; i++) { if (document.querySelectorAll('button[aria-label^="Remove"]').length >= before + urls.length) return true; await new Promise((r) => setTimeout(r, 500)); }
+        return false;`, 40)
+      if (!pasted) throw new Error(`${d.label}: foto tidak terlampir`)
+    }
+    await sleep(1500)
+  }
+
+  const prompt = (ask.system ? "INSTRUCTIONS (follow exactly):\n" + ask.system + "\n\n---\n\nREQUEST:\n" : "") + ask.user +
+    "\n\nReply with ONE JSON object only, inside a ```json code block."
+  const typed = await pool.eval<boolean>(svc, `const text = ${JSON.stringify(prompt)};\n${d.type}`)
+  if (!typed) throw new Error(`${d.label}: prompt tidak bisa diketik`)
+  const n0 = await pool.eval<number>(svc, `return ${d.count};`)
+  let sent = false
+  for (let i = 0; i < 40 && !sent; i++) {
+    sent = await pool.eval<boolean>(svc, d.send)
+    if (!sent) await sleep(500)
+  }
+  if (!sent) throw new Error(`${d.label}: tombol kirim tidak bisa ditekan`)
+
+  const limit = ask.timeoutMs || 240000
+  const t0 = Date.now()
+  let text = ""
+  let same = 0
+  while (Date.now() - t0 < limit) {
+    if (ask.signal?.aborted) throw new Error("Dibatalkan")
+    await sleep(1500)
+    const state = await pool.eval<{ busy: boolean; n: number; text: string; limit: string }>(svc,
+      `return { busy: !!(${d.busy}), n: ${d.count}, text: (() => { ${d.read} })() || '', limit: ${PAGE_LIMIT} };`)
+    if (state.limit && !state.busy && state.n <= n0) throw new Error(`${d.label}: ${state.limit}`)
+    if (state.n > n0 && !state.busy && state.text.trim()) {
+      same = state.text === text ? same + 1 : 0
+      text = state.text
+      // stopped growing for ~3 s
+      if (same >= 2) break
+    }
+  }
+  if (!text.trim()) throw new Error(`${d.label} terlalu lama menjawab`)
+  return { text, profile: pool.current(svc)?.profileName || "" }
+}
