@@ -1,6 +1,19 @@
 # Rencana: menu Affiliate di Flowpilot
 
-Status: **plan v3, menunggu acc.** Belum ada kode.
+Status: **plan v3 di-acc, dikerjakan.** Progres (commit lokal, belum di-push):
+
+| Fase | Status |
+|---|---|
+| 1 Fondasi, TikTok, Pengaturan | ✅ (CI hijau di `1648c1f`) |
+| 2 Pengetahuan + tes paritas | ✅ 273 kasus identik dengan Affiauto |
+| 3 Otak | ✅ Claude/ChatGPT/Gemini/AI Studio web (sesi profil, failover per profil), API key (Claude lewat SDK resmi, Gemini, OpenAI-compatible) |
+| 4 Masukkan | ✅ link/TXT, baca halaman toko → fakta, Pemburu Produk (pembaca), character sheet |
+| 5 Jadi | 🟡 konteks, naskah + cek + persetujuan, storyboard/klip Flow dengan failover kredit, gabung ffmpeg, caption.txt + fakta.txt. **Belum:** cek visual gambar, VO AI Studio (voSource "aistudio"), overlay teks layar/subtitle/end card/watermark |
+| 6 Posting | 🟡 Facebook Page (token): sekarang/jadwal. **Belum:** TikTok Studio, YouTube Studio, Pinterest video, FB web, Threads API |
+| 7 Post Aff (gambar) | ⏳ belum |
+| 8 Sisa (Nexabot, unduhan besar) | ⏳ belum |
+
+Kode Rust baru sejak `1648c1f` (api.rs dengan SDK Anthropic, browser.rs, media.rs, render.rs) belum dikompilasi: menunggu push.
 
 **Flowpilot adalah origin.** Affiauto (extension Chrome, v07.1) hanya menjadi **sumber pengetahuan**: prompt, aturan, alur, dan selector yang sudah teruji. Tidak ada file, folder, panel, shim `chrome.*`, maupun content script extension yang masuk ke Flowpilot.
 

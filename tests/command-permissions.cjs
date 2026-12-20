@@ -29,6 +29,10 @@ const invoked = new Set([
   'src/affiliate/projects.ts',
   'src/affiliate/brain.ts',
   'src/affiliate/browser.ts',
+  'src/affiliate/engine/video.ts',
+  'src/affiliate/engine/run.ts',
+  'src/affiliate/reader.ts',
+  'src/components/affiliate/StepPost.tsx',
 ].flatMap(path =>
   [...read(path).matchAll(/(?:invoke|workspaceCommand)(?:<[^>]+>)?\(\s*"([a-z_]+)"/g)].map(match => match[1])))
 test('registered application commands are declared in the build manifest', () => {

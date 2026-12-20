@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { loadProject, saveProject, type Project, type ProjectKind, type ProjectStep } from "../../affiliate/projects"
 import StepInput from "./StepInput"
+import StepPost from "./StepPost"
 import StepProduce from "./StepProduce"
 
 const STEPS: { id: ProjectStep; label: string }[] = [
@@ -115,12 +116,7 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
       {project.step === "produce" && project.kind === "video" && (
         <StepProduce project={project} change={change} save={saveNow} getProject={() => latest.current as Project} />
       )}
-      {project.step === "post" && (
-        <div className="motion-card">
-          <h2>Posting</h2>
-          <p className="muted">Posting sekarang, jadwalkan, atau simpan draf per hasil. Belum tersedia di versi ini.</p>
-        </div>
-      )}
+      {project.step === "post" && project.kind === "video" && <StepPost project={project} change={change} save={saveNow} />}
     </section>
   )
 }

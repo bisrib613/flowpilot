@@ -614,6 +614,19 @@ pub async fn facebook_choose_media(kind: String) -> Result<Vec<String>, String> 
     Ok(chosen.iter().map(|p| p.to_string_lossy().into_owned()).collect())
 }
 
+/// Files Flowpilot itself made for the Affiliate menu (joined videos, saved pictures) may be posted like files the
+/// user picked: the Affiliate Rust commands add them here, never page code.
+pub(crate) fn allow_generated_media(path: &Path) {
+    if let Ok(mut allowed) = CHOSEN_MEDIA.lock() {
+        let path = path.to_path_buf();
+        if !allowed.contains(&path) {
+            allowed.push(path);
+        }
+        let overflow = allowed.len().saturating_sub(100);
+        allowed.drain(..overflow);
+    }
+}
+
 fn chosen_path(raw: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(raw);
     let allowed = CHOSEN_MEDIA.lock().map_err(|_| "media list unavailable")?;

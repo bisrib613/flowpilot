@@ -104,6 +104,7 @@ pub async fn affiliate_save_file(root: String, relative: String, base64: Option<
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
         std::fs::write(&target, &bytes).map_err(|e| e.to_string())?;
+        crate::facebook_pages::allow_generated_media(&target);
         Ok(target.to_string_lossy().into_owned())
     })
     .await
