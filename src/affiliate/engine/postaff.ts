@@ -155,9 +155,19 @@ async function flowPicture(ctx: PaCtx, product: any, prompt: string, refs: strin
       })
       if (r.projectUrl) product.flowProject = { url: r.projectUrl, profile: profile.id }
       if (!r.path) throw new Error("Flow tidak mengembalikan gambar")
+      ctx.pool.clearBusy("flow")
       return r.path
     } catch (e) {
       const msg = String((e as Error).message || e)
+      if (/already has an automation task/i.test(msg)) {
+        // another task holds this profile: the next free one, or a short wait when every profile is busy
+        if (await ctx.pool.markBusy("flow", profile.id)) { ctx.log(`Flow ${profile.name} sedang dipakai tugas lain → profil Flow berikutnya`); product.flowProject = null; continue }
+        ctx.pool.clearBusy("flow")
+        ctx.log("Semua profil Flow sedang dipakai tugas lain: menunggu 30 dtk")
+        for (let t = 30; t > 0; t--) { stopCheck(ctx); ctx.step(`menunggu profil Flow kosong · ${t} dtk`); await sleep(1000) }
+        product.flowProject = null
+        continue
+      }
       if (FLOW_OUT.test(msg) && (await ctx.pool.skip("flow", profile.id))) { ctx.log(`Flow ${profile.name}: ${msg} → profil Flow berikutnya`); product.flowProject = null; continue }
       throw e
     }

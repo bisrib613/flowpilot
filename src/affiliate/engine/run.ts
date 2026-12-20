@@ -4,7 +4,7 @@
 import { tool } from "../browser"
 import type { Project, ProductItem } from "../projects"
 import { getRuntime } from "../runtime"
-import { affiautoSettings, plan, produce, understand, writeScript, type EngineCtx } from "./video"
+import { affiautoSettings, directOf, resetBudget, plan, produce, understand, writeScript, type EngineCtx } from "./video"
 
 export type RunHooks = {
   get: () => Project
@@ -39,15 +39,18 @@ export function creditEstimate(project: Project): { images: number; videos: numb
     const it = itemOf(p, i + 1)
     if (!it.script || it.video) return
     try {
+      // batch.js costOf: real-photo scenes make nothing, a shared frame one image, Nexabot direct no image at all
       const pl = plan(it, s)
-      if (pl.kind === "parts") { images += pl.oneSheet ? 1 : pl.parts.length; videos += pl.parts.length }
-      else { images += pl.list.filter((x: any) => x.slot < 200 && !x.frame).length; videos += pl.list.filter((x: any) => x.slot < 200).length }
+      const n = pl.kind === "scene" ? pl.list.filter((x: any) => !x.photo).length : pl.parts.length
+      videos += n
+      if (!directOf(s, it)) images += pl.kind === "parts" ? (pl.oneSheet ? 1 : n) : pl.list.filter((x: any) => !x.photo && !x.frame).length
     } catch { /* script without plan yet */ }
   })
   return { images, videos }
 }
 
 export async function runProject(h: RunHooks): Promise<void> {
+  resetBudget()
   const rt = getRuntime()
   await rt.refresh()
   const project0 = h.get()

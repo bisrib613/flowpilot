@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { useMemo, useRef, useState } from "react"
 import { generateVideos, postingOf, publishVideos, unsentKeys } from "../../affiliate/engine/pipeline"
 import { creditEstimate, itemOf, projectRoot } from "../../affiliate/engine/run"
-import { affiautoSettings, plan } from "../../affiliate/engine/video"
+import { affiautoSettings, directOf, plan } from "../../affiliate/engine/video"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
 import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
 import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
@@ -51,7 +51,7 @@ function progressOf(it: any, s: any): { images: [number, number]; videos: [numbe
     if (pl.kind === "parts") { images = pl.oneSheet ? 1 : pl.parts.length; videos = pl.parts.length }
     else { images = pl.list.filter((x: any) => x.slot < 200 && !x.frame).length; videos = pl.list.filter((x: any) => x.slot < 200).length }
   } catch { /* no script yet */ }
-  if (s.genEngine === "nexabot" && s.nexabotDirect !== false) images = 0
+  if (directOf(s, it)) images = 0
   return { images: [Math.min(images, made("sheet:") + made("image:")), images], videos: [Math.min(videos, made("video:")), videos] }
 }
 
@@ -107,7 +107,7 @@ export default function VideoProject({ project, change, head }: Props) {
   const generate = () => {
     if (s.confirmGenerate !== false && credits.images + credits.videos > 0) {
       const what = s.genEngine === "nexabot"
-        ? `±${credits.videos} klip di Nexabot${s.nexabotDirect !== false ? "" : ` + ±${credits.images} gambar di Google Flow`}`
+        ? `±${credits.videos} klip${s.nexabotDirect ? "" : ` + ±${credits.images} gambar`} di Nexabot (kredit API Nexabot)`
         : `±${credits.images} gambar + ${credits.videos} video di Google Flow`
       if (!window.confirm(`Generate memakai kredit: ${what}. Lanjutkan?`)) return
     }

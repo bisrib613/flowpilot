@@ -33,6 +33,7 @@ export const KEY_LABELS: Record<KeyKind, string> = {
 
 export const GEM_MODES = [["thinking", "Thinking"], ["pro", "Pro"], ["off", "Ikuti Gemini"]] as const satisfies readonly Choice[]
 export const FLOW_VIDEO_MODELS = [["Omni 1.2 Flash", "Omni 1.2 Flash"], ["Veo 3.1 - Lite", "Veo 3.1 - Lite"]] as const satisfies readonly Choice[]
+export const FLOW_PACES = [["off", "Tanpa jeda"], ["normal", "Normal (30 dtk)"], ["pelan", "Pelan (90 dtk)"]] as const satisfies readonly Choice[]
 export const GEN_ENGINES = [["flow", "Google Flow"], ["nexabot", "Nexabot"]] as const satisfies readonly Choice[]
 export const VIDEO_QUALITIES = [["360", "360p"], ["720", "720p"], ["1080", "1080p"], ["4k", "4K"]] as const satisfies readonly Choice[]
 export const PROMPT_FORMATS = [["json", "JSON"], ["text", "Teks"]] as const satisfies readonly Choice[]
@@ -104,6 +105,8 @@ export type AffiliateSettings = {
   visualCheck: boolean
   maxRetries: number
   flowPerHour: number
+  /** Affiauto FLOW_GAP: pause between two Flow generates */
+  flowPace: string
   confirmGenerate: boolean
   nexabotRes: string
   nexabotSpeech: string
@@ -180,6 +183,7 @@ export const DEFAULT_SETTINGS: AffiliateSettings = {
   visualCheck: true,
   maxRetries: 2,
   flowPerHour: 30,
+  flowPace: "normal",
   confirmGenerate: true,
   nexabotRes: "720",
   nexabotSpeech: "naskah",
@@ -264,6 +268,7 @@ export function normalizeSettings(raw: unknown): AffiliateSettings {
     budget: clampInt(r.budget, 1, 100000, d.budget),
     maxRetries: clampInt(r.maxRetries, 0, 5, d.maxRetries),
     flowPerHour: inChoices(Number(r.flowPerHour), FLOW_PER_HOUR, d.flowPerHour),
+    flowPace: inChoices(r.flowPace, FLOW_PACES, d.flowPace),
     nexabotRes: inChoices(r.nexabotRes, NEXABOT_RES, d.nexabotRes),
     nexabotSpeech: inChoices(r.nexabotSpeech, NEXABOT_SPEECH, d.nexabotSpeech),
     nexabotParallel: clampInt(r.nexabotParallel, 1, 4, d.nexabotParallel),

@@ -20,6 +20,8 @@ export type ProfilePrefs = Partial<Record<string, string>>
 export class SessionPool {
   private sessions = new Map<BrowserService, Session>()
   private skipped = new Map<BrowserService, Set<string>>()
+  /** profiles held by another automation task right now (not used up: tried again after a wait) */
+  private busy = new Map<BrowserService, Set<string>>()
   private profiles = new Map<BrowserService, Promise<ProfileRow[]>>()
 
   constructor(private prefs: () => ProfilePrefs, private excluded: () => string[] = () => []) {}
@@ -37,7 +39,8 @@ export class SessionPool {
   async nextProfile(service: BrowserService): Promise<ProfileRow> {
     const list = await this.profilesOf(service)
     const skip = this.skipped.get(service) || new Set<string>()
-    const open = list.filter((p) => !skip.has(p.id))
+    const busy = this.busy.get(service) || new Set<string>()
+    const open = list.filter((p) => !skip.has(p.id) && !busy.has(p.id))
     if (!list.length) throw new Error(`Belum ada profil ${service} di Flowpilot.`)
     if (!open.length) throw new Error(`Semua profil ${service} sudah dicoba (limit, kredit habis, atau perlu login).`)
     const want = this.prefs()[service]
@@ -81,6 +84,18 @@ export class SessionPool {
     const list = await this.profilesOf(service)
     return list.some((p) => !skip.has(p.id))
   }
+
+  /** Marks a profile as busy with another task; returns whether a free, not used-up profile is left. */
+  async markBusy(service: BrowserService, profileId: string): Promise<boolean> {
+    const busy = this.busy.get(service) || new Set<string>()
+    busy.add(profileId)
+    this.busy.set(service, busy)
+    const skip = this.skipped.get(service) || new Set<string>()
+    return (await this.profilesOf(service)).some((p) => !skip.has(p.id) && !busy.has(p.id))
+  }
+
+  /** Busy profiles may be tried again (after a wait). */
+  clearBusy(service: BrowserService): void { this.busy.delete(service) }
 
   async close(service: BrowserService): Promise<void> {
     const s = this.sessions.get(service)

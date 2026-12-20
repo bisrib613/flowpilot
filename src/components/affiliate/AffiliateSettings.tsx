@@ -6,7 +6,7 @@ import ExcludeProfilesDialog from "../ExcludeProfilesDialog"
 import { serviceOf, type Account } from "../../types"
 import {
   AMAZON_LANGUAGES, AUDIO_MODES, CLIP_SECONDS, CTA_STYLES, DEFAULT_SETTINGS, DISCLOSURE_MARKETS, FITS, FLOW_PER_HOUR,
-  FLOW_VIDEO_MODELS, GEM_MODES, GEN_ENGINES, HOOK_STYLES, KEY_KINDS, KEY_LABELS, MARKETS, NEXABOT_RES, NEXABOT_SPEECH, PROFILE_SERVICES,
+  FLOW_PACES, FLOW_VIDEO_MODELS, GEM_MODES, GEN_ENGINES, HOOK_STYLES, KEY_KINDS, KEY_LABELS, MARKETS, NEXABOT_RES, NEXABOT_SPEECH, PROFILE_SERVICES,
   PROMPT_FORMATS, PROVIDER_KEY, SAFE_ZONES, SALES_TALKS, SCREEN_TEXT_SCOPES, SHOP_READER_SERVICES, TALK_STYLES,
   TEXT_PROVIDERS, VIDEO_QUALITIES, VOICE_GENDERS, VO_SOURCES, WM_BACKGROUNDS, WM_POSITIONS,
   deleteKey, loadKeyStatus, loadSettings, saveKey, saveSettings,
@@ -259,6 +259,7 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
               {select("flowAccountMax", "Durasi maks per generate di akun Flow", CLIP_SECONDS)}
               {select("flowMaxClip", "Panjang klip maks", CLIP_SECONDS)}
               {select("flowPerHour", "Batas generate per jam", FLOW_PER_HOUR)}
+              {select("flowPace", "Jeda antar generate", FLOW_PACES, "Supaya Flow tidak memblokir karena aktivitas tidak biasa.")}
               {number("maxRetries", "Ulang otomatis bila cek visual gagal", 0, 5)}
             </div>
             <label className="motion-field">
@@ -287,7 +288,7 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
               {select("nexabotRes", "Resolusi Nexabot", NEXABOT_RES)}
               {select("nexabotSpeech", "Ucapan di klip", NEXABOT_SPEECH)}
             </div>
-            {check("nexabotDirect", "Langsung dari foto produk", "Mati = storyboard dulu di Google Flow, klip di Nexabot.")}
+            {check("nexabotDirect", "Langsung dari foto produk", "Tanpa storyboard: klip dibuat dari foto produk. Mati = storyboard / gambar scene dibuat Nano Banana Pro dulu. Format Per scene selalu langsung dari foto.")}
             {keyRow("nexabot")}
             <div className="affiliate-inline-actions">
               <button type="button" className="secondary" disabled={!keys.nexabot} onClick={() => {
