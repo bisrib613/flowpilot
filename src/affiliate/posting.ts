@@ -1,0 +1,104 @@
+// Posting on the web pages (TikTok Studio, YouTube Studio, Pinterest, Facebook web) in Flowpilot profiles.
+// The page automation is Affiauto's (src/affiliate/pages/*: the upload, caption, schedule and publish steps with their
+// selectors). Flowpilot runs it in the profile's session: the video goes in through a hidden file input filled with
+// real CDP file input, the page's requests for real clicks / keys are answered with Flowpilot's CDP input, and the job's
+// progress and result are read back. The page code's `chrome` argument is only that request channel.
+import type { BrowserService, SessionPool } from "./browser"
+import { tool } from "./browser"
+import COMMON from "./pages/common.js?raw"
+import TIKTOK from "./pages/tiktok-content.js?raw"
+import YOUTUBE from "./pages/youtube-content.js?raw"
+import PINTEREST from "./pages/pinterest-content.js?raw"
+import FACEBOOK from "./pages/facebook-content.js?raw"
+import { UPLOAD_URL as TT_URL } from "./knowledge/post/ttpost.js"
+import { UPLOAD_URL as YT_URL } from "./knowledge/post/ytpost.js"
+import { UPLOAD_URL as PIN_URL } from "./knowledge/post/pinpost.js"
+import { COMPOSE_URL as FB_URL } from "./knowledge/post/fbweb.js"
+
+export type WebTarget = "tiktok" | "youtube" | "pinterest" | "facebook"
+
+const TARGETS: Record<WebTarget, { service: BrowserService; url: string; source: string; ns: string }> = {
+  tiktok: { service: "tiktok", url: TT_URL, source: TIKTOK, ns: "tiktok" },
+  youtube: { service: "youtube", url: YT_URL, source: YOUTUBE, ns: "youtube" },
+  pinterest: { service: "pinterest", url: PIN_URL, source: PINTEREST, ns: "pinterest" },
+  facebook: { service: "facebook", url: FB_URL, source: FACEBOOK, ns: "facebook" },
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Page side: the request channel the page code uses for real input, then Affiauto's common + page script. */
+function bootstrap(source: string): string {
+  return `
+    if (!window.__fpPost) {
+      const reqs = []; const waits = {}; let id = 0;
+      window.__fpPost = { reqs, waits, events: [], done: null };
+      window.__fpPost.rt = {
+        runtime: {
+          onConnect: { addListener() {} },
+          sendMessage: (m) => new Promise((res) => { const k = ++id; waits[k] = res; reqs.push({ id: k, m: JSON.parse(JSON.stringify(m)) }); }),
+        },
+      };
+    }
+    (function (chrome) {
+      ${COMMON}
+      ;
+      ${source}
+    }).call(window, window.__fpPost.rt);
+    return true;`
+}
+
+const NAMED_KEYS: Record<string, { key: string; modifiers?: string[] }> = {
+  all: { key: "a", modifiers: ["ctrl"] }, back: { key: "Backspace" }, enter: { key: "Enter" }, shiftenter: { key: "Enter", modifiers: ["shift"] },
+}
+
+async function answer(pool: SessionPool, svc: BrowserService, sessionId: string, req: { id: number; m: any }): Promise<void> {
+  const m = req.m || {}
+  let value: any = { ok: true }
+  try {
+    if (m.type === "trustedClick") await tool("browser_click", { session_id: sessionId, x: m.x, y: m.y })
+    else if (m.type === "trustedEnter") await tool("browser_press_key", { session_id: sessionId, key: "Enter" })
+    else if (m.type === "trustedType") {
+      for (const k0 of m.keys || []) {
+        const k = typeof k0 === "string" ? NAMED_KEYS[k0] : k0 && { key: k0.key, modifiers: k0.mod === 2 ? ["ctrl"] : k0.mod === 4 ? ["meta"] : k0.mod === 8 ? ["shift"] : undefined }
+        if (k) await tool("browser_press_key", { session_id: sessionId, key: k.key, ...(k.modifiers ? { modifiers: k.modifiers } : {}) })
+      }
+      if (m.text) await tool("browser_type", { session_id: sessionId, text: m.text })
+    } else if (m.type === "showTab") { /* a Flowpilot window takes input in the background too */ }
+    else value = { ok: false, error: "unknown " + m.type }
+  } catch (e) { value = { ok: false, error: String((e as Error).message || e) } }
+  await pool.eval(svc, `const w = window.__fpPost && window.__fpPost.waits[${req.id}]; if (w) { delete window.__fpPost.waits[${req.id}]; w(${JSON.stringify(value)}); } return true;`).catch(() => undefined)
+}
+
+export type PostResult = { ok: boolean; error?: string; url?: string; [k: string]: unknown }
+
+/** Puts `filePath` (a video or picture on disk) into the page and runs Affiauto's post job there. */
+export async function postOnWeb(pool: SessionPool, target: WebTarget, filePath: string, job: Record<string, unknown>, onStep: (ev: any) => void = () => undefined, timeoutMs = 15 * 60000): Promise<PostResult> {
+  const t = TARGETS[target]
+  const svc = t.service
+  await pool.session(svc, t.url)
+  await pool.navigate(svc, t.url, "document.body && document.body.innerText.length > 50", 60000)
+  await pool.eval(svc, bootstrap(t.source), 30)
+  // the file: real CDP file input on a hidden input, then handed to the page script as a Blob
+  await pool.eval(svc, `let i = document.getElementById('__fpFile'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = '__fpFile'; i.style.display = 'none'; document.body.appendChild(i); } return true;`)
+  const s = pool.current(svc)!
+  await tool("browser_upload", { session_id: s.id, selector: "#__fpFile", path: filePath })
+  const staged = await pool.eval<boolean>(svc, `const f = document.getElementById('__fpFile').files[0]; if (!f) return false;
+    FSS.${t.ns}.setFile({ name: f.name, type: f.type || 'video/mp4', blob: f, parts: [] }); return true;`)
+  if (!staged) throw new Error("File tidak masuk ke halaman")
+  await pool.eval(svc, `window.__fpPost.done = null; window.__fpPost.events = [];
+    FSS.${t.ns}.run(${JSON.stringify(job)}, (ev) => window.__fpPost.events.push(ev))
+      .then((r) => { window.__fpPost.done = { r }; }, (e) => { window.__fpPost.done = { r: { ok: false, error: String(e && e.message || e) } }; });
+    return true;`)
+  const end = Date.now() + timeoutMs
+  while (Date.now() < end) {
+    await sleep(700)
+    const st = await pool.eval<{ gone?: boolean; done: any; events: any[]; reqs: any[] }>(svc,
+      `if (!window.__fpPost) return { gone: true, done: null, events: [], reqs: [] };
+       return { done: window.__fpPost.done, events: window.__fpPost.events.splice(0), reqs: window.__fpPost.reqs.splice(0) };`)
+    if (st.gone) throw new Error("Halaman berpindah sebelum posting selesai. Cek hasilnya di halaman itu.")
+    for (const ev of st.events) onStep(ev)
+    for (const req of st.reqs) await answer(pool, svc, s.id, req)
+    if (st.done) return st.done.r as PostResult
+  }
+  throw new Error("Posting terlalu lama")
+}
