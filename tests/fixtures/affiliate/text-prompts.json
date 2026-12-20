@@ -1,0 +1,82 @@
+{
+  "input": {
+    "d": {
+      "url": "https://shopee.co.id/x",
+      "site": "shopee",
+      "name": "[PROMO] Rak Sepatu Besi 5 Susun Minimalis Termurah - Hitam",
+      "description": "Bahan: rangka besi dan ujung plastik\nUkuran 120 x 45 x 30 cm\nIsi paket: rangka, 5 papan, baut, kunci L\nAnti karat dan kokoh.",
+      "specs": [
+        [
+          "Merek",
+          "Ruma"
+        ],
+        [
+          "Berat",
+          "3,5 kg"
+        ]
+      ],
+      "variants": [
+        "Hitam",
+        "Putih"
+      ],
+      "images": [],
+      "price": "Rp89.000",
+      "features": []
+    },
+    "raw": {
+      "angle": "detail",
+      "hookType": "masalah",
+      "scenes": [
+        {
+          "fn": "hook",
+          "vo": "Sepatu di lorong rumahku numpuk kayak gini tiap hari.",
+          "screen": "Lorong penuh sepatu",
+          "action": "a hand points at a pile of shoes"
+        },
+        {
+          "fn": "reveal",
+          "vo": "Akhirnya aku pasang rak besi lima susun ini.",
+          "screen": "5 susun",
+          "action": "the rack stands in the hallway"
+        },
+        {
+          "fn": "bukti",
+          "vo": "Tingginya 120 senti, lebarnya 45, masuk sela lemari.",
+          "screen": "120 x 45 cm",
+          "action": "a hand places shoes, then closes the door"
+        },
+        {
+          "fn": "ragu",
+          "vo": "Kurangnya, harus dirakit sendiri.",
+          "screen": "Rakit sendiri",
+          "action": "pours water on the rack"
+        }
+      ],
+      "question": "Sepatu kamu biasa ditaruh di mana?"
+    },
+    "notes": {
+      "shape": "tall five-tier rack",
+      "colors": "matte black",
+      "material": "steel",
+      "count": "one rack",
+      "label": "",
+      "scale": "taller than a hand span"
+    }
+  },
+  "out": {
+    "img": "PRODUCT LOCK: Rak Sepatu Besi 5 Susun (Hitam): tall five-tier rack, colors: matte black, material: steel, count: one rack, size: taller than a hand span; real size 120 x 45 x 30 cm. The attached product photo is the exact product: same shape, proportions, colors, material, cap and packaging, logo and label text, and the same parts and closure (zipper or not, buttons or snaps, pockets, hood, sleeves, straps) exactly as the photo shows. Never redesign, recolor, rename, add text, add accessories, add a part the photo does not show or change the count. One variant only.\nVertical 9:16 photo, medium shot, natural home light, real phone-camera look, shallow depth. Only hands are visible, no face, with Rak Sepatu Besi 5 Susun clearly visible and in focus.\nMoment: a hand places shoes.\nClean frame: no text, no captions, no app interface, no social media logo, no watermark, no price tag, no sale sticker.\nNegative: redesigned product, different color, extra items, parts not on the real product, warped label, misspelled text, extra fingers, deformed hands, watermark, logo, price tag, sale sticker, text overlay.",
+    "imgDna": "PRODUCT LOCK: Rak Sepatu Besi 5 Susun (Hitam); real size 120 x 45 x 30 cm. The attached product photo is the exact product: same shape, proportions, colors, material, cap and packaging, logo and label text, and the same parts and closure (zipper or not, buttons or snaps, pockets, hood, sleeves, straps) exactly as the photo shows. Never redesign, recolor, rename, add text, add accessories, add a part the photo does not show or change the count. One variant only.\nVertical 9:16 photo, medium shot, natural home light, real phone-camera look, shallow depth. The same person as in the attached character sheet (same face, hair or hijab, outfit; the sheet is only a reference, never shown) with Rak Sepatu Besi 5 Susun clearly visible and in focus.\nMoment: a hand points at a pile of shoes.\nClean frame: no text, no captions, no app interface, no social media logo, no watermark, no price tag, no sale sticker.\nNegative: redesigned product, different color, extra items, parts not on the real product, warped label, misspelled text, extra fingers, deformed hands, watermark, logo, price tag, sale sticker, text overlay.",
+    "vid": {
+      "prompt": "The video starts exactly on the attached frame: same Rak Sepatu Besi 5 Susun, same place, same light, only hands.\nOne continuous action only: the bottle tilts slowly and a thin stream flows into one glass. Handheld phone camera held by a person: small natural hand movement, never a slow cinematic glide.\nAudio: natural room sound only, no voice, no music.\nClean frame: no text, no captions, no app interface, no social media logo, no watermark, no price tag, no sale sticker.\nPhysics and continuity: one continuous real-time shot; every hand keeps five fingers and the same grip; objects keep their count, shape, size and printed label, nothing appears, disappears or passes through anything; faces and outfits stay identical; the camera never jumps or drifts on its own.\nNegative: morphing, extra fingers, warped hands, melting objects, objects popping in, warped or changing label text, face drift, sudden zoom, time jump, jitter, flicker.",
+      "removed": [
+        "aksi berisiko diganti: pours water on the rack"
+      ]
+    },
+    "sheet": "PRODUCT LOCK: Rak Sepatu Besi 5 Susun (Hitam): tall five-tier rack, colors: matte black, material: steel, count: one rack, size: taller than a hand span; real size 120 x 45 x 30 cm. The attached product photo is the exact product: same shape, proportions, colors, material, cap and packaging, logo and label text, and the same parts and closure (zipper or not, buttons or snaps, pockets, hood, sleeves, straps) exactly as the photo shows. Never redesign, recolor, rename, add text, add accessories, add a part the photo does not show or change the count. One variant only.\nCreate ONE professional storyboard sheet image for a short vertical product review video, portrait canvas, warm off-white paper background (#F3EEE6), dark charcoal design accents, bold condensed sans-serif headings, everything sharp and readable.\nTOP: a dark rounded pill with white text \"STORYBOARD – REVIEW PRODUK 19 DETIK\" and a small tag \"PART 1/2 · SCENE 1-3\"; below it the big bold title \"RAK SEPATU BESI 5 SUSUN\".\nCHIP ROW of rounded outlined boxes, each with a small line icon, a bold label and a value: FORMAT: Vertical 9:16 | DURASI: 19 DETIK | TALENT: Tangan saja | JUMLAH SCENE: 5.\nPANEL GRID: 1 row × 3 columns of equal cards with thin rounded borders; every card shows a different moment, only hands, never a face, the same Rak Sepatu Besi 5 Susun identical to the attached product photo and the same home location and light in every card.\nPANEL 1: dark bar on top with a white circle badge \"1\", timestamp \"0:00 – 0:04\"; a large realistic photo, portrait, medium shot, showing a hand points at a pile of shoes, the product clearly visible and in focus; no words under or on the photo.\nPANEL 2: dark bar on top with a white circle badge \"2\", timestamp \"0:04 – 0:08\"; a large realistic photo, portrait, medium shot, showing the rack stands in the hallway, the product clearly visible and in focus; no words under or on the photo.\nPANEL 3: dark bar on top with a white circle badge \"3\", timestamp \"0:08 – 0:12.3\"; a large realistic photo, portrait, medium shot, showing a hand places shoes, the product clearly visible and in focus; no words under or on the photo.\nPanel photos: real phone-camera look, natural home light, not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly. No logo, watermark or social handle anywhere on the sheet.\nInside the panel photos: no app interface, no social media logo, no watermark, no price tag, no sale sticker.\nNegative: redesigned product, different color, extra items, warped label, misspelled text, extra fingers, deformed hands, watermark, logo, social media handle, price tag, sale sticker, illustration, cartoon.",
+    "part": {
+      "prompt": "Use the attached storyboard image as the shot list and the exact visual reference: same hands, product, location and lighting as its panels. The attached product photo is the exact product: same shape, colors, material, label text and size.\nCreate ONE realistic vertical 9:16 product review video of 10 seconds that plays storyboard panels 1-3 in order as separate shots with natural hard cuts.\nShow only the photographic scenes full-frame: never show the storyboard sheet itself, panel borders, numbers, timestamps, titles, chips, captions or any text.\nCamera style: handheld phone camera, natural home light, small natural hand movement.\nOnly hands are visible, never a face.\nSHOT 1 (0:00-0:03.3, storyboard panel 1): medium shot. Action: a hand points at a pile of shoes. The action is already under way in the first second; never a still opening. Voice-over (off-screen, the same voice, not lip-synced), said direct and lively, starts talking in the very first second, like showing something on camera right now: \"Sepatu di lorong rumahku numpuk kayak gini tiap hari.\".\nSHOT 2 (0:03.3-0:06.5, storyboard panel 2): medium shot. Action: the rack stands in the hallway. Voice-over (off-screen, the same voice, not lip-synced), said relaxed, a small smile while naming the product: \"Akhirnya aku pasang rak besi lima susun ini.\".\nSHOT 3 (0:06.5-0:10, storyboard panel 3): medium shot. Action: a hand places shoes. Voice-over (off-screen, the same voice, not lip-synced), said natural and present, talking while doing it, eyes on the product: \"Tingginya seratus dua puluh senti, lebarnya empat puluh lima, masuk sela lemari.\".\nTiming: each shot holds its one action until its time ends; the last shot keeps its action going or holds on the finished result until the clip ends, never a frozen still product. Every voice line is said exactly once, clearly; after the last line nobody speaks until the clip ends (never the last line again).\nAudio: Speech: native Indonesian accent, relaxed everyday Indonesian (casual Jakarta style, not formal textbook Bahasa); talks like a real person in a casual phone video, not reading: natural rising and falling intonation, pace that varies a little, the pace of a casual phone video (about 3 words a second), starts talking right away with no slow lead-in, a breath only where a person would take one, words linked the way people really talk; says the words of each line as written, never adds or skips words; the same voice in every shot; after the last line nobody speaks again: mouth closed, the action goes on quietly with only room sound until the clip ends; warm casual voice; each line said in its own mood, a short natural pause at each cut; real room ambience, no music. Voice negative: robotic or text-to-speech voice, monotone delivery, narrator or announcer voice, TV commercial voice, every word stressed the same, over-enunciated reading tone, English accent on Indonesian words, voice changing between shots, echo or studio reverb, a line said twice, mumbled or garbled words, made-up words, talking after the last line, extra sentences that are not in the script.\nProduct lock: Rak Sepatu Besi 5 Susun (Hitam) — the same shape, color, label and size in every shot.\nPhysics and continuity: every shot is one continuous real-time take with hard cuts between shots; every hand keeps five fingers and the same grip inside a shot; the product keeps its count, shape, size and printed label in every shot, nothing appears, disappears or passes through anything; the camera never jumps or drifts on its own.\nNegative: storyboard layout, split screen, panels, text overlay, subtitles, captions, speech bubbles, watermark, redesigned product, extra fingers, product morphing, warped hands, melting objects, objects popping in, warped or changing label text, face drift, sudden zoom, time jump, jitter, flicker.\nClean frame: no text, no captions, no app interface, no social media logo, no watermark, no price tag, no sale sticker.",
+      "removed": [],
+      "clip": 10
+    }
+  }
+}
