@@ -1152,3 +1152,5 @@ aside .side-bottom > .owner-label { margin: 0; color: var(--text); font-size: 14
 .affiliate-exclude { display: grid; gap: 4px; }
 .affiliate-exclude legend { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 @media (max-width: 720px) { .affiliate-steps { grid-template-columns: 1fr; } }
+.affiliate-thumb { width: 96px; height: 96px; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--line); }
+.affiliate-compact select { min-height: 36px; padding: 4px 8px; }

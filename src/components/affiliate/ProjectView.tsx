@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { loadProject, saveProject, type Project, type ProjectKind, type ProjectStep } from "../../affiliate/projects"
+import StepInput from "./StepInput"
 
 const STEPS: { id: ProjectStep; label: string }[] = [
   { id: "input", label: "Masukkan" },
@@ -94,12 +95,14 @@ export default function ProjectView({ id, onBack }: { id: string; onBack: () => 
               {kindButton("image", "Gambar (Post Aff)")}
             </div>
           </div>
-          <p className="muted">
-            {project.kind === "video"
-              ? "Link produk, character sheet, jenis konten, durasi dan platform diisi di sini."
-              : "Sumber produk, post per link, avatar influencer dan gaya gambar diisi di sini."}{" "}
-            Isian langkah ini belum tersedia di versi ini.
-          </p>
+        </div>
+      )}
+      {project.step === "input" && project.kind === "video" && (
+        <StepInput project={project} change={change} onStart={() => change({ step: "produce" })} />
+      )}
+      {project.step === "input" && project.kind === "image" && (
+        <div className="motion-card">
+          <p className="muted">Sumber produk, post per link, avatar influencer dan gaya gambar diisi di sini.</p>
         </div>
       )}
       {project.step === "produce" && (

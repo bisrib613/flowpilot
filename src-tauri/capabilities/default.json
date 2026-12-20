@@ -70,6 +70,8 @@
     "allow-name-generator-disable",
     "allow-affiliate-api-ask",
     "allow-affiliate-browser",
+    "allow-affiliate-fetch-image",
+    "allow-affiliate-save-file",
     "allow-affiliate-keys-status",
     "allow-affiliate-key-save",
     "allow-affiliate-key-delete",

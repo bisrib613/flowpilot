@@ -80,7 +80,7 @@ export class SessionPool {
   }
 
   async closeAll(): Promise<void> {
-    await Promise.all([...this.sessions.keys()].map((svc) => this.close(svc)))
+    await Promise.all(Array.from(this.sessions.keys()).map((svc) => this.close(svc)))
   }
 
   /** Runs page code in the service's session; a session that expired is reopened once. */

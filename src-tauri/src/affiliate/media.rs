@@ -1,0 +1,133 @@
+//! Product photos and generated media for the Affiliate menu.
+//! - `affiliate_fetch_image`: downloads a product photo the shop page listed (images only, size-capped), because the
+//!   app page cannot read shop CDNs across origins. Returned as a data URL for the brain and Google Flow.
+//! - `affiliate_save_file`: writes a finished file (video, picture, caption, fact sheet) into the project's output
+//!   folder, creating the folders; paths stay inside that folder.
+use std::path::{Component, Path, PathBuf};
+
+use base64::Engine;
+
+const MAX_IMAGE_BYTES: usize = 15 * 1024 * 1024;
+const MAX_SAVE_BYTES: usize = 512 * 1024 * 1024;
+
+pub(crate) fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        Some("image/webp")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else {
+        None
+    }
+}
+
+fn fetch_image_blocking(url: &str) -> Result<String, String> {
+    let parsed: reqwest::Url = url.parse().map_err(|_| "Alamat foto tidak valid".to_string())?;
+    if parsed.scheme() != "https" {
+        return Err("Foto harus https".into());
+    }
+    let host = parsed.host_str().unwrap_or("");
+    if host == "localhost" || host.parse::<std::net::IpAddr>().is_ok() {
+        return Err("Alamat foto tidak diizinkan".into());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let res = client.get(parsed).send().map_err(|e| format!("Foto tidak bisa diunduh: {e}"))?;
+    if !res.status().is_success() {
+        return Err(format!("Foto tidak bisa diunduh ({})", res.status().as_u16()));
+    }
+    if res.content_length().is_some_and(|n| n as usize > MAX_IMAGE_BYTES) {
+        return Err("Foto terlalu besar".into());
+    }
+    let bytes = res.bytes().map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("Foto terlalu besar".into());
+    }
+    let mime = image_mime(&bytes).ok_or("Bukan file gambar")?;
+    Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
+#[tauri::command]
+pub async fn affiliate_fetch_image(url: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || fetch_image_blocking(&url)).await.map_err(|e| e.to_string())?
+}
+
+/// `relative` (e.g. "01-rak-sepatu/caption.txt") joined under `root`, refusing anything that climbs out.
+pub(crate) fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(relative);
+    if relative.is_empty() || rel.is_absolute() {
+        return Err("Nama file tidak valid".into());
+    }
+    let mut out = root.to_path_buf();
+    for part in rel.components() {
+        match part {
+            Component::Normal(p) => {
+                let name = p.to_string_lossy();
+                if name.chars().any(|c| matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') || c.is_control()) {
+                    return Err("Nama file tidak valid".into());
+                }
+                out.push(p);
+            }
+            _ => return Err("Nama file tidak valid".into()),
+        }
+    }
+    Ok(out)
+}
+
+/// Saves bytes (base64 or a data URL) or UTF-8 text under the output folder. Returns the full path.
+#[tauri::command]
+pub async fn affiliate_save_file(root: String, relative: String, base64: Option<String>, text: Option<String>) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let root = PathBuf::from(root.trim());
+        if !root.is_absolute() {
+            return Err("Folder hasil harus berupa path lengkap".to_string());
+        }
+        let target = safe_join(&root, &relative)?;
+        let bytes = match (base64, text) {
+            (Some(b), _) => {
+                let data = b.split_once(";base64,").map(|(_, d)| d.to_string()).unwrap_or(b);
+                base64::engine::general_purpose::STANDARD.decode(data.as_bytes()).map_err(|_| "Data file rusak".to_string())?
+            }
+            (None, Some(t)) => t.into_bytes(),
+            (None, None) => return Err("Isi file kosong".into()),
+        };
+        if bytes.len() > MAX_SAVE_BYTES {
+            return Err("File terlalu besar".into());
+        }
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&target, &bytes).map_err(|e| e.to_string())?;
+        Ok(target.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_real_images_pass() {
+        assert_eq!(image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(image_mime(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
+        assert_eq!(image_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_mime(b"<html>"), None);
+    }
+
+    #[test]
+    fn saved_files_stay_in_the_output_folder() {
+        let root = Path::new("C:\\out");
+        assert_eq!(safe_join(root, "01-rak/caption.txt").unwrap(), root.join("01-rak").join("caption.txt"));
+        for bad in ["", "../x.txt", "a/../../x", "C:\\x.txt", "a/b:c.txt", "a/<b>.txt"] {
+            assert!(safe_join(root, bad).is_err(), "{bad}");
+        }
+    }
+}

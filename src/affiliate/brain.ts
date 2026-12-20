@@ -1,5 +1,5 @@
 // Flowpilot's text brain for the Affiliate knowledge modules (knowledge/brain.js → setBrain(askJSON)).
-// Order: the brain chosen in Pengaturan (Claude web by default), then — when "pakai otak lain" is on — the other
+// Order: the brain chosen in Pengaturan (Claude web by default), then : when "pakai otak lain" is on : the other
 // web brains and every API brain with a saved key. A web brain moves to the next profile of its service on a limit
 // or login wall before the next brain is tried (docs/rencana-affiliate.md, 4).
 import { invoke } from "@tauri-apps/api/core"
@@ -72,7 +72,7 @@ async function askOnce(deps: BrainDeps, kind: TextProvider, req: BrainRequest): 
   })
 }
 
-/** askJSON(settings, request) → { data, model, provider } — what the knowledge modules call. */
+/** askJSON(settings, request) → { data, model, provider } : what the knowledge modules call. */
 export function createBrain(deps: BrainDeps) {
   return async function askJSON(_settings: unknown, req: BrainRequest): Promise<BrainAnswer> {
     const s = deps.settings()
@@ -89,7 +89,7 @@ export function createBrain(deps: BrainDeps) {
             return { data: extractJson(text), model: providerName(kind), provider: kind }
           } catch (e) {
             if (again >= 1) throw new Error(`${providerName(kind)}: jawaban bukan JSON yang valid`)
-            req = { ...req, user: (typeof req.user === "string" ? req.user : JSON.stringify(req.user)) + "\n\nIMPORTANT: answer with ONE valid JSON object only — no prose." }
+            req = { ...req, user: (typeof req.user === "string" ? req.user : JSON.stringify(req.user)) + "\n\nIMPORTANT: answer with ONE valid JSON object only : no prose." }
             log?.(`${providerName(kind)}: ${String((e as Error).message)} → diulang`)
           }
         }

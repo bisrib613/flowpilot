@@ -6,7 +6,7 @@ use tauri::AppHandle;
 
 use crate::mcp::tools::{call_tool, ToolCallOutcome, ToolContext};
 
-pub(crate) const ALLOWED_TOOLS: [&str; 15] = [
+pub(crate) const ALLOWED_TOOLS: [&str; 16] = [
     "service_list_profiles",
     "browser_open",
     "browser_navigate",
@@ -22,6 +22,8 @@ pub(crate) const ALLOWED_TOOLS: [&str; 15] = [
     "files_list",
     "files_save_media",
     "files_mkdir",
+    // single Google Flow generation (mcp/tools/flow_handlers.rs handle_flow: lease, refs, output folder)
+    "flow",
 ];
 
 pub(crate) fn outcome_value(outcome: ToolCallOutcome) -> Result<Value, String> {

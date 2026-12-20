@@ -21,6 +21,26 @@ export type ProjectInput = {
   runMode: "review" | "full"
 }
 
+/** One product of the project: a link line (Affiauto TXT columns) and what was read from its page. */
+export type ProductItem = {
+  key: string
+  url: string
+  affiliate: string
+  angle: string
+  duration: number
+  language: string
+  format: string
+  videos: number
+  status: "new" | "reading" | "read" | "error"
+  error?: string
+  /** Affiauto's page reading ({ name, description, specs, variants, images, … }) */
+  reading?: Record<string, unknown>
+  /** Affiauto's fact sheet (knowledge facts.buildFacts) */
+  facts?: Record<string, unknown>
+  /** results of step ② and ③, filled by the engine */
+  result?: Record<string, unknown>
+}
+
 export type ProjectSummaryCounts = { products?: number; done?: number; posted?: number; scheduled?: number }
 
 export type Project = {
@@ -31,6 +51,9 @@ export type Project = {
   createdAt: number
   updatedAt: number
   input: ProjectInput
+  products: ProductItem[]
+  /** character sheet / talent photo (downscaled JPEG data URL) */
+  character?: string
   summary: ProjectSummaryCounts
 }
 
@@ -75,6 +98,7 @@ export function createProject(kind: ProjectKind, from?: Pick<Project, "input" | 
     createdAt: now,
     updatedAt: now,
     input: { ...DEFAULT_INPUT, ...(from ? from.input : {}) },
+    products: [],
     summary: {},
   }
 }
@@ -103,12 +127,29 @@ export async function loadProject(id: string): Promise<Project> {
     ...raw,
     id,
     input: { ...DEFAULT_INPUT, ...(raw.input || {}) },
+    products: Array.isArray(raw.products) ? raw.products : [],
     summary: raw.summary || {},
   }
 }
 
 export async function saveProject(project: Project): Promise<void> {
-  await invoke("affiliate_project_save", { id: project.id, project: { ...project, updatedAt: Date.now() } })
+  const products = project.products || []
+  const summary: ProjectSummaryCounts = {
+    ...project.summary,
+    products: products.length,
+    done: products.filter((p) => p.result && (p.result as { video?: string }).video).length || project.summary.done,
+  }
+  await invoke("affiliate_project_save", { id: project.id, project: { ...project, summary, updatedAt: Date.now() } })
+}
+
+/** Merges parsed link rows into the product list: known products keep their reading, removed lines disappear. */
+export function mergeProducts(current: ProductItem[], rows: { url: string; key: string; affiliate: string; angle: string; duration: number; language: string; format: string; videos: number }[]): ProductItem[] {
+  const byKey = new Map(current.map((p) => [p.key, p]))
+  return rows.map((r) => {
+    const old = byKey.get(r.key)
+    const line = { url: r.url, affiliate: r.affiliate, angle: r.angle, duration: r.duration, language: r.language, format: r.format, videos: r.videos }
+    return old ? { ...old, ...line } : { key: r.key, ...line, status: "new" as const }
+  })
 }
 
 export async function deleteProject(id: string): Promise<void> {
