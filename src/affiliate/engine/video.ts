@@ -8,6 +8,8 @@ import { angles as A, caption as C, checks as K, context as X, facts as F, flowP
 import { askJSON } from "../knowledge/brain.js"
 import { isAmazon, ctaPlatform } from "../knowledge/amazon.js"
 import { fetchPhotos } from "../reader"
+import { wmFrom } from "../render/draw.js"
+import { renderProduct } from "../render/merge"
 import type { AffiliateSettings } from "../settings"
 import type { ProductItem, Project, ProjectInput } from "../projects"
 
@@ -297,13 +299,61 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
       clips.push(item.media[clipKey])
     }
   }
-  ctx.step(item, "menggabung video")
-  item.video = await invoke<string>("affiliate_concat", { clips, output: `${outDir}\\video.mp4` })
-  for (const [p0, text] of Object.entries(item.captions || {})) {
-    await saveText(ctx, `${folder}/${Object.keys(item.captions).length > 1 ? `caption-${p0}` : "caption"}.txt`, String(text))
+  await renderVideo(ctx, item, p, clips, outDir)
+  const plats = Object.keys(item.captions || {})
+  for (const p0 of plats) {
+    const c = item.captions[p0]
+    await saveText(ctx, `${folder}/${plats.length > 1 ? `caption-${p0}` : "caption"}.txt`, String((c && c.text) || c || "") + "\n")
   }
-  await saveText(ctx, `${folder}/fakta.txt`, F.factsText(item.facts))
+  await saveText(ctx, `${folder}/fakta.txt`, F.factsText(item.facts) + "\n\nSumber: " + item.url + "\n")
   item.stage = "jadi"
+}
+
+// ---- render (batch.js renderItemOnce) -------------------------------------------------------------------------------------
+const STYLE_A = { accent: "#FF8A3D", ink: "#141414" }
+export const sceneScreen = (scene: any, endCard: boolean) => (scene.fn === "cta" && endCard ? "" : scene.screen || "")
+export const hookCaption = (s: any, scene: any, endCard: boolean, text?: string) => (!s || !s.screenText || (s.screenTextScope !== "all" && scene.n !== 1) ? "" : text !== undefined ? text || "" : sceneScreen(scene, endCard))
+export function partShots(pt: any, sc: any[], o: { screenText: boolean; scope: string; endCard: boolean }) {
+  const last = pt.shots.length - 1
+  const shots = pt.shots.map((sh: any, i: number) => ({ a: sh.a, b: i === last ? null : sh.b, screen: hookCaption({ screenText: o.screenText, screenTextScope: o.scope || "all" }, sc[sh.n - 1], o.endCard), subtitleText: sc[sh.n - 1].vo }))
+  return { shots, span: last >= 0 ? pt.shots[last].b : 0 }
+}
+const toBlob = async (dataUrl: string) => (await fetch(dataUrl)).blob()
+
+async function renderVideo(ctx: EngineCtx, item: any, p: any, clips: string[], outDir: string): Promise<void> {
+  const s = spokenSettings(ctx.settings, item)
+  const sc = item.script.scenes
+  const cleanIdx = Math.max(0, (item.photos || []).findIndex((x: any) => x.clean))
+  const photo0 = item.photoData && item.photoData[cleanIdx] ? await toBlob(item.photoData[cleanIdx]) : null
+  const endOn = !!(s.endCard && photo0)
+  const wm = wmFrom(s)
+  // Storyboard full with Flow's own voice and nothing laid over it: the clip is kept whole
+  if (item.chosenFormat === "full" && voSourceOf(s) === "flow" && !s.screenText && !s.subtitles && !wm) {
+    ctx.step(item, "menyimpan video Flow apa adanya (tanpa render)")
+    item.video = await invoke<string>("affiliate_concat", { clips, output: `${outDir}\\video.mp4` })
+    return
+  }
+  const inputs: any[] = []
+  if (p.kind === "parts") {
+    p.parts.forEach((pt: any, i: number) => {
+      const { shots, span } = partShots(pt, sc, { screenText: s.screenText, scope: s.screenTextScope, endCard: endOn })
+      inputs.push({ n: pt.part, label: p.full ? "Video" : `Part ${pt.part}/${pt.of}`, video: clips[i], vo: null, shots, span, subtitleText: pt.scenes.map((n: number) => sc[n - 1].vo).join(" "), planned: 0 })
+    })
+  } else {
+    const list = p.list.filter((y: any) => y.slot < 200)
+    list.forEach((x: any, i: number) => {
+      inputs.push({ n: x.scene.n, video: clips[i], vo: null, screen: hookCaption(s, x.scene, endOn), subtitleText: x.scene.vo, planned: 0 })
+    })
+  }
+  ctx.step(item, "render video (teks layar, end card, watermark)")
+  const cta = sc[sc.length - 1].screen || "Detail di link"
+  const r = await renderProduct(`${outDir}\\render`, inputs, endOn && photo0 ? { photo: photo0, cta } : null, {
+    platform: s.safeZone, subtitles: !!s.subtitles, audioMode: audioModeOf(s), fit: s.fit, square: !!s.square,
+    style: { ...STYLE_A, hook: s.hookStyle, talk: s.talkStyle }, wm, screenText: !!s.screenText,
+    onProgress: (m: string) => m && ctx.step(item, m),
+  })
+  item.video = await invoke<string>("affiliate_concat", { clips: [r.final], output: `${outDir}\\video.mp4` })
+  if (r.square) item.square = await invoke<string>("affiliate_concat", { clips: [r.square], output: `${outDir}\\video-1x1.mp4` })
 }
 
 /** Findings of the current script again (after the user edits a line in the review panel). */

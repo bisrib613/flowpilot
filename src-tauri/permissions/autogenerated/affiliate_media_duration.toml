@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-media-duration"
+description = "Enables the affiliate_media_duration command without any pre-configured scope."
+commands.allow = ["affiliate_media_duration"]
+
+[[permission]]
+identifier = "deny-affiliate-media-duration"
+description = "Denies the affiliate_media_duration command without any pre-configured scope."
+commands.deny = ["affiliate_media_duration"]

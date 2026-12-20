@@ -73,6 +73,8 @@
     "allow-affiliate-fetch-image",
     "allow-affiliate-save-file",
     "allow-affiliate-concat",
+    "allow-affiliate-media-duration",
+    "allow-affiliate-ffmpeg",
     "allow-affiliate-keys-status",
     "allow-affiliate-key-save",
     "allow-affiliate-key-delete",
