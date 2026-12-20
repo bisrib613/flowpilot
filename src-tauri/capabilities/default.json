@@ -75,6 +75,7 @@
     "allow-affiliate-concat",
     "allow-affiliate-media-duration",
     "allow-affiliate-ffmpeg",
+    "allow-affiliate-read-image",
     "allow-affiliate-keys-status",
     "allow-affiliate-key-save",
     "allow-affiliate-key-delete",

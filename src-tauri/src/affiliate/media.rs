@@ -53,6 +53,26 @@ fn fetch_image_blocking(url: &str) -> Result<String, String> {
     Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
 }
 
+/// A picture Flow made (or a saved product photo) as a data URL, for the visual check and the brain.
+#[tauri::command]
+pub async fn affiliate_read_image(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let path = PathBuf::from(path);
+        if !path.is_absolute() || !path.is_file() {
+            return Err("Gambar tidak ditemukan".to_string());
+        }
+        let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+        if meta.len() as usize > MAX_IMAGE_BYTES {
+            return Err("Gambar terlalu besar".into());
+        }
+        let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+        let mime = image_mime(&bytes).ok_or("Bukan file gambar")?;
+        Ok(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn affiliate_fetch_image(url: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || fetch_image_blocking(&url)).await.map_err(|e| e.to_string())?

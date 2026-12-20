@@ -10,6 +10,8 @@ import { isAmazon, ctaPlatform } from "../knowledge/amazon.js"
 import { fetchPhotos } from "../reader"
 import { wmFrom } from "../render/draw.js"
 import { renderProduct } from "../render/merge"
+import { join as joinAudio } from "../render/audio.js"
+import { speak } from "../tts"
 import type { AffiliateSettings } from "../settings"
 import type { ProductItem, Project, ProjectInput } from "../projects"
 
@@ -250,6 +252,43 @@ async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", 
   }
 }
 
+/** A picture scaled down for the visual check (Affiauto image.js downscale). */
+async function downscaleUrl(dataUrl: string, max: number, quality: number): Promise<string> {
+  const bmp = await createImageBitmap(await (await fetch(dataUrl)).blob())
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height))
+  const c = document.createElement("canvas")
+  c.width = Math.round(bmp.width * k)
+  c.height = Math.round(bmp.height * k)
+  c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height)
+  return c.toDataURL("image/jpeg", quality)
+}
+
+/** One picture + its visual check, made again while the check fails (batch.js checkedImage, max Pengaturan retries). */
+async function checkedImage(ctx: EngineCtx, item: any, key: string, label: string, prompt: string, refs: string[], filename: string, outDir: string, sheet: boolean): Promise<string> {
+  const s = ctx.settings
+  const cleanIdx = Math.max(0, (item.photos || []).findIndex((x: any) => x.clean))
+  const productUrl = item.photoData && item.photoData[cleanIdx]
+  item.checks = item.checks || {}
+  const tries = s.maxRetries ?? 2
+  for (let attempt = 0; attempt <= tries; attempt++) {
+    stopCheck(ctx)
+    ctx.step(item, label + (attempt ? ` (ulang ${attempt})` : ""))
+    const path = await flowGenerate(ctx, item, "image", prompt, refs, attempt ? `${filename}-${attempt}` : filename, outDir)
+    if (!s.visualCheck || !productUrl) return path
+    try {
+      const made = await invoke<string>("affiliate_read_image", { path })
+      const chk: any = await V.compareScene(s, await downscaleUrl(productUrl, 768, 0.8), await downscaleUrl(made, sheet ? 1280 : 768, 0.8), ctx.log, { sheet })
+      item.checks[key] = chk
+      if (chk.verdict !== "gagal") return path
+      ctx.log(`${label}: cek visual gagal (${(chk.checks || []).filter((c: any) => !c.ok).map((c: any) => c.k + " " + c.note).join(", ")})`)
+    } catch (e) {
+      ctx.log(`cek visual tidak jalan (${(e as Error).message}), gambar dipakai`)
+      return path
+    }
+  }
+  throw new Error(`${label}: produk di gambar tetap berbeda dari foto setelah ${tries + 1} kali. Cek gambarnya, lalu matikan cek visual atau ulangi.`)
+}
+
 /** Pictures + clips in Google Flow, then one video (batch.js produceVisuals + renderItem for the Flow voice). */
 export async function produce(ctx: EngineCtx, item: any, n: number, character?: string): Promise<void> {
   const s = ctx.settings
@@ -268,8 +307,8 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
     for (const pt of p.parts) {
       const sheetKey = "sheet:" + pt.sheet
       if (!item.media[sheetKey]) {
-        ctx.step(item, p.oneSheet ? "membuat storyboard" : `membuat storyboard part ${pt.part}`)
-        item.media[sheetKey] = await flowGenerate(ctx, item, "image", promptFor(item, s, pt.sheet, "image").prompt, refs, `storyboard-${pt.part}`, outDir)
+        const label = p.oneSheet ? "membuat storyboard" : `membuat storyboard part ${pt.part}`
+        item.media[sheetKey] = await checkedImage(ctx, item, sheetKey, label, promptFor(item, s, pt.sheet, "image").prompt, refs, `storyboard-${pt.part}`, outDir, true)
         await ctx.save()
       }
       const clipKey = "video:" + pt.video
@@ -285,8 +324,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
     for (const x of p.list.filter((y: any) => y.slot < 200)) {
       const imgKey = "image:" + (x.frame || x.slot)
       if (!item.media[imgKey]) {
-        ctx.step(item, `membuat gambar scene ${x.slot}`)
-        item.media[imgKey] = await flowGenerate(ctx, item, "image", promptFor(item, s, x.frame || x.slot, "image").prompt, refs, `scene-${x.frame || x.slot}`, outDir)
+        item.media[imgKey] = await checkedImage(ctx, item, imgKey, `membuat gambar scene ${x.slot}`, promptFor(item, s, x.frame || x.slot, "image").prompt, refs, `scene-${x.frame || x.slot}`, outDir, false)
         await ctx.save()
       }
       const clipKey = "video:" + x.slot
@@ -333,17 +371,29 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, clips: string[], o
     item.video = await invoke<string>("affiliate_concat", { clips, output: `${outDir}\\video.mp4` })
     return
   }
+  // voice-over from AI Studio (Pengaturan → Suara), unless the voice comes from the Flow clips or the video is silent
+  const voOn = voSourceOf(s) === "aistudio" && !(item.script && item.script.silent)
+  const voOf = async (n: number): Promise<Blob | null> => {
+    if (!voOn) return null
+    ctx.step(item, `membuat suara scene ${n}`)
+    return speak(ctx.pool, sc[n - 1].vo, langOf(s, item), { expressions: !!s.expressions, log: ctx.log })
+  }
   const inputs: any[] = []
   if (p.kind === "parts") {
-    p.parts.forEach((pt: any, i: number) => {
+    for (let i = 0; i < p.parts.length; i++) {
+      const pt = p.parts[i]
       const { shots, span } = partShots(pt, sc, { screenText: s.screenText, scope: s.screenTextScope, endCard: endOn })
-      inputs.push({ n: pt.part, label: p.full ? "Video" : `Part ${pt.part}/${pt.of}`, video: clips[i], vo: null, shots, span, subtitleText: pt.scenes.map((n: number) => sc[n - 1].vo).join(" "), planned: 0 })
-    })
+      const blobs: Blob[] = []
+      for (const n of pt.scenes) { const b = await voOf(n); if (b) blobs.push(b) }
+      const vo = blobs.length > 1 ? await joinAudio(blobs, 0.15) : blobs[0] || null
+      inputs.push({ n: pt.part, label: p.full ? "Video" : `Part ${pt.part}/${pt.of}`, video: clips[i], vo, shots, span, subtitleText: pt.scenes.map((n: number) => sc[n - 1].vo).join(" "), planned: voSourceOf(s) === "flow" ? 0 : null })
+    }
   } else {
     const list = p.list.filter((y: any) => y.slot < 200)
-    list.forEach((x: any, i: number) => {
-      inputs.push({ n: x.scene.n, video: clips[i], vo: null, screen: hookCaption(s, x.scene, endOn), subtitleText: x.scene.vo, planned: 0 })
-    })
+    for (let i = 0; i < list.length; i++) {
+      const x = list[i]
+      inputs.push({ n: x.scene.n, video: clips[i], vo: await voOf(x.scene.n), screen: hookCaption(s, x.scene, endOn), subtitleText: x.scene.vo, planned: voSourceOf(s) === "flow" ? 0 : 4 })
+    }
   }
   ctx.step(item, "render video (teks layar, end card, watermark)")
   const cta = sc[sc.length - 1].screen || "Detail di link"

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-read-image"
+description = "Enables the affiliate_read_image command without any pre-configured scope."
+commands.allow = ["affiliate_read_image"]
+
+[[permission]]
+identifier = "deny-affiliate-read-image"
+description = "Denies the affiliate_read_image command without any pre-configured scope."
+commands.deny = ["affiliate_read_image"]

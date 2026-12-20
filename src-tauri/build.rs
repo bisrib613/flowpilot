@@ -66,6 +66,7 @@ fn main() {
                 "affiliate_concat",
                 "affiliate_media_duration",
                 "affiliate_ffmpeg",
+                "affiliate_read_image",
                 "affiliate_keys_status",
                 "affiliate_key_save",
                 "affiliate_key_delete",
