@@ -820,7 +820,17 @@ impl Browser {
     }
 
     pub(crate) fn upload(&self, selector: &str, path: &Path) -> Result<(), AutomationError> {
-        let path = local_file(path)?;
+        self.upload_many(selector, &[path.to_path_buf()])
+    }
+
+    pub(crate) fn upload_many(&self, selector: &str, paths: &[PathBuf]) -> Result<(), AutomationError> {
+        if paths.is_empty() {
+            return Err(AutomationError::InvalidInput("At least one media file is required"));
+        }
+        let mut resolved = Vec::with_capacity(paths.len());
+        for path in paths {
+            resolved.push(local_file(path)?);
+        }
         let candidate = json!(selector);
         self.wait(&format!("!!document.querySelector({candidate})"), 20)?;
         let document = self.cdp("DOM.getDocument", json!({ "depth": 0 }))?;
@@ -833,7 +843,7 @@ impl Browser {
         }
         self.cdp(
             "DOM.setFileInputFiles",
-            json!({"nodeId": input["nodeId"], "files": [path]}),
+            json!({"nodeId": input["nodeId"], "files": resolved}),
         )?;
         Ok(())
     }

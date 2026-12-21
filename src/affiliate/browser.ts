@@ -121,9 +121,7 @@ export class SessionPool {
     }
   }
 
-  async navigate(service: BrowserService, url: string, ready: string, timeoutMs = 30000): Promise<void> {
-    await this.eval(service, `location.assign(${JSON.stringify(url)}); return true;`)
-    await sleep(600)
+  async waitReady(service: BrowserService, ready: string, timeoutMs = 30000): Promise<void> {
     const end = Date.now() + timeoutMs
     while (Date.now() < end) {
       const ok = await this.eval<boolean>(service, `return document.readyState !== "loading" && !!(${ready});`).catch(() => false)
@@ -133,9 +131,25 @@ export class SessionPool {
     throw new Error(`Halaman ${service} tidak siap`)
   }
 
+  async navigate(service: BrowserService, url: string, ready: string, timeoutMs = 30000): Promise<void> {
+    await this.eval(service, `location.assign(${JSON.stringify(url)}); return true;`)
+    await sleep(600)
+    await this.waitReady(service, ready, timeoutMs)
+  }
+
   async upload(service: BrowserService, selector: string, base64: string, filename: string): Promise<void> {
     const s = await this.session(service)
     await tool("browser_upload", { session_id: s.id, selector, base64, filename })
+  }
+
+  async uploadMany(service: BrowserService, selector: string, files: Array<{ base64: string; filename: string }>): Promise<void> {
+    if (!files.length) return
+    const s = await this.session(service)
+    if (files.length === 1) {
+      await tool("browser_upload", { session_id: s.id, selector, base64: files[0].base64, filename: files[0].filename })
+      return
+    }
+    await tool("browser_upload", { session_id: s.id, selector, files })
   }
 
   async click(service: BrowserService, x: number, y: number): Promise<void> {

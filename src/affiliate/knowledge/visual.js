@@ -34,7 +34,7 @@ export async function compareScene(settings, productDataUrl, sceneDataUrl, log, 
     user: sheet
       ? { checks: ['Bentuk', 'Warna', 'Jumlah', 'Ukuran'], rule: 'Image 2 is a storyboard sheet with several panels. verdict "gagal" only when the product in the panels has a different shape or colors than the photo, or a panel shows a different product or several copies of it; the product appearing once in each panel is correct. Small label text that cannot be read is fine. "ragu" when the panels are too small to tell; else "lolos". note: short Indonesian phrase.', return: '{"verdict":"lolos","checks":[{"k":"Bentuk","ok":true,"note":""}]}' }
       : { checks: ['Bentuk', 'Warna', 'Detail', 'Label', 'Jumlah', 'Ukuran'], rule: 'Detail = the parts and the way it closes (zipper, buttons, snaps, pockets, hood, sleeves, straps) are the same as in image 1. verdict "gagal" when the shape, colors, parts, readable label text or the number of items differ; "ragu" when only light or angle makes it hard to tell; else "lolos". note: short Indonesian phrase.', return: '{"verdict":"lolos","checks":[{"k":"Bentuk","ok":true,"note":""}]}' },
-    images: [productDataUrl, sceneDataUrl], maxTokens: 600, log
+    images: [productDataUrl, sceneDataUrl], requireImages: true, maxTokens: 600, log
   });
   const d = r.data || {};
   // the brain did not get both images (ChatGPT web attaches them one by one): no verdict, the image is not made again

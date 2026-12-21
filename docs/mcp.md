@@ -82,7 +82,7 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 | `browser_scroll` | Menggulir halaman |
 | `browser_wait` | Menunggu elemen atau durasi tertentu |
 | `browser_eval` | Menjalankan ekspresi JavaScript di halaman |
-| `browser_upload` | Mengunggah file ke `<input type="file">` (dari `path` lokal, `base64` maks 25 MB, atau `https://` URL maks 200 MB tanpa simpan permanen) |
+| `browser_upload` | Mengunggah satu atau beberapa file sekaligus ke `<input type="file">` (dari `path`/`paths` lokal, `base64`, `https://` URL, atau `files[]` tanpa simpan permanen) |
 | `browser_close` | Menutup sesi dan melepaskan *profile lease* (selalu panggil setelah selesai) |
 
 ### File & Media
@@ -104,6 +104,11 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 | `facebook_posts` | Melihat post terbaru (atau terjadwal dengan `scheduled: true`) dari sebuah Page: id, teks, waktu, gambar, url, jumlah reaksi/komentar/share. Mendukung paging lewat `after` |
 | `facebook_post_update` | Mengedit teks post, menayangkan post terjadwal sekarang (`publish_now`), atau memindah jadwal (`schedule_at`) |
 | `facebook_post_delete` | Menghapus post secara permanen |
+
+### Pinterest Auto Pin (WebView2)
+| Tool | Fungsi |
+| :--- | :--- |
+| `pinterest_pin` | Membuat, menjadwalkan (`mode: "schedule"` + `schedule_at`), atau menyimpan draf (`mode: "draft"`) Pin di `https://id.pinterest.com/pin-creation-tool/` (otomatis mampir ke `/business/hub/` 3,5 dtk jika halaman awal blank >20 dtk). Mendukung `media_path` (dalam `allowed_folders`), `title`, `description`, `link`, `board`, dan multiple `topics` (maks 10) |
 
 Cara menghubungkan: di service **Facebook** klik **Add account**, pilih mode **Token**, lalu tempel access token (Page token atau user token) yang dibuat di Graph API Explorer dengan izin `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`. Perpanjang token di Access Token Debugger supaya tidak kedaluwarsa. Token disimpan di Windows Credential Manager. Membuka profil Token menampilkan daftar Page dengan tab **Recent posts**, **Scheduled**, dan **Add post** (edit, hapus, tayangkan sekarang, ubah jadwal, buka di browser); token bisa diganti lewat **Replace token**. Facebook bisa menolak edit pada post yang tidak dibuat lewat API. API resmi Facebook tidak mendukung posting ke profil pribadi atau Grup; untuk itu gunakan `browser_open` dengan service `facebook`.
 

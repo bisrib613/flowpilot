@@ -39,11 +39,11 @@ const DRIVERS: Record<WebBrain, Driver> = {
     service: "claude",
     label: "Claude web",
     newChatUrl: () => "https://claude.ai/new",
-    ready: `document.querySelector('[data-testid="chat-input"]')`,
-    fileInput: null,
-    type: PASTE.replace("PROMPT", `document.querySelector('[data-testid="chat-input"]')`),
-    send: `const b = document.querySelector('button[aria-label="Send message"]'); if (!b || b.disabled) return false; b.click(); return true;`,
-    busy: `!!document.querySelector('button[aria-label="Stop response"]') || !!document.querySelector('[data-is-streaming="true"]')`,
+    ready: `document.querySelector('[data-testid="chat-input"], div.ProseMirror[aria-label="Write your prompt to Claude"]')`,
+    fileInput: 'input[type="file"]',
+    type: PASTE.replace("PROMPT", `document.querySelector('[data-testid="chat-input"], div.ProseMirror[aria-label="Write your prompt to Claude"]')`),
+    send: `const b = document.querySelector('button[aria-label="Send message"], button[aria-label="Send Message"], button[data-testid="send-button"]') || [...document.querySelectorAll('button[aria-label]')].find((x) => /^(send|kirim)/i.test(x.getAttribute('aria-label'))); if (!b || b.disabled) return false; b.click(); return true;`,
+    busy: `!!document.querySelector('button[aria-label*="Stop" i], button[data-testid="stop-button"]') || !!document.querySelector('[data-is-streaming="true"]')`,
     count: `document.querySelectorAll('[data-testid="assistant-message"]').length`,
     // the shown text turns " into curly quotes: the code block first, then the screen-reader copy
     read: `const all = document.querySelectorAll('[data-testid="assistant-message"]'); const r = all[all.length - 1]; if (!r) return '';
@@ -60,7 +60,7 @@ const DRIVERS: Record<WebBrain, Driver> = {
     label: "ChatGPT web",
     newChatUrl: (temp) => (temp ? "https://chatgpt.com/?temporary-chat=true" : "https://chatgpt.com/"),
     ready: `document.querySelector('div.ProseMirror[contenteditable="true"]')`,
-    fileInput: 'input[type="file"][accept="image/*"][multiple]',
+    fileInput: 'input[type="file"][accept*="image"], input[type="file"]',
     type: PASTE.replace("PROMPT", `document.querySelector('div.ProseMirror[contenteditable="true"]')`),
     send: `const b = document.querySelector('button[data-testid="send-button"], #composer-submit-button') || [...document.querySelectorAll('button[aria-label]')].find((x) => /^(send|send prompt|kirim)$/i.test(x.getAttribute('aria-label'))); if (!b || b.disabled) return false; b.click(); return true;`,
     busy: `!!document.querySelector('button[data-testid="stop-button"]') || [...document.querySelectorAll('button[aria-label]')].some((b) => /^stop/i.test(b.getAttribute('aria-label')))`,
@@ -75,7 +75,7 @@ const DRIVERS: Record<WebBrain, Driver> = {
     label: "Gemini web",
     newChatUrl: () => "https://gemini.google.com/app",
     ready: `document.querySelector('rich-textarea .ql-editor')`,
-    fileInput: 'input[type="file"][accept="image/*,video/*"]',
+    fileInput: 'input[type="file"][accept*="image"], input[type="file"]',
     type: PASTE.replace("PROMPT", `document.querySelector('rich-textarea .ql-editor')`),
     send: `const b = document.querySelector('button[data-test-id="send-button"]') || [...document.querySelectorAll('button[aria-label]')].find((x) => /^(send message|kirim pesan)$/i.test(x.getAttribute('aria-label'))); if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return false; b.click(); return true;`,
     busy: `[...document.querySelectorAll('button[aria-label]')].some((b) => /stop response|stop generating|hentikan/i.test(b.getAttribute('aria-label')))`,
@@ -91,7 +91,7 @@ const DRIVERS: Record<WebBrain, Driver> = {
     label: "AI Studio",
     newChatUrl: () => "https://aistudio.google.com/prompts/new_chat",
     ready: `document.querySelector('textarea[aria-label="Enter a prompt"]')`,
-    fileInput: "ms-add-media-button input[type=file]",
+    fileInput: 'ms-add-media-button input[type=file], input[type="file"]',
     type: `const ta = document.querySelector('textarea[aria-label="Enter a prompt"]'); if (!ta) return false; ta.focus();
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(ta, text);
       ta.dispatchEvent(new Event('input', { bubbles: true })); return ta.value.length > 0;`,
@@ -122,8 +122,16 @@ export type WebAsk = { system?: string; user: string; images?: string[]; timeout
 export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): Promise<{ text: string; profile: string }> {
   const d = DRIVERS[brain]
   const svc = d.service
-  await pool.session(svc, d.newChatUrl(ask.temp !== false))
-  await pool.navigate(svc, d.newChatUrl(ask.temp !== false), d.ready, 45000)
+  const targetUrl = d.newChatUrl(ask.temp !== false)
+  const hadSession = !!pool.current(svc)
+  ask.log?.(`${d.label}: membuka halaman chat baru…`)
+  await pool.session(svc, targetUrl)
+  if (!hadSession) {
+    // session() just opened targetUrl; avoid a redundant second reload
+    await pool.waitReady(svc, d.ready, 45000)
+  } else {
+    await pool.navigate(svc, targetUrl, d.ready, 45000)
+  }
   if (await pool.eval<boolean>(svc, `return !!(${d.login});`)) throw new Error(`${d.label}: login dulu di profil ini`)
   if (svc === "aistudio") {
     // privacy choice on the cookie banner
@@ -132,23 +140,55 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
 
   const images = (ask.images || []).slice(0, 4)
   if (images.length) {
+    ask.log?.(`${d.label}: melampirkan ${images.length} gambar…`)
+    const files = images.map((base64, i) => ({ base64, filename: `foto-${i + 1}.jpg` }))
+    let attached = false
     if (d.fileInput) {
-      for (let i = 0; i < images.length; i++) await pool.upload(svc, d.fileInput, images[i], `foto-${i + 1}.jpg`)
-    } else {
-      // Claude: pasted into the prompt box like a person does
+      try {
+        // Ensure hidden file input exists on Gemini (sometimes mounted after opening upload menu)
+        if (svc === "gemini") {
+          const hasInput = await pool.eval<boolean>(svc, `return !!document.querySelector(${JSON.stringify(d.fileInput)});`).catch(() => false)
+          if (!hasInput) {
+            await pool.eval(svc, `const b = [...document.querySelectorAll('button[aria-label]')].find((x) => /upload|attach|add file|tambah|unggah|lampir/i.test(x.getAttribute('aria-label') || '')); if (b) b.click(); return !!b;`).catch(() => false)
+            await sleep(400)
+          }
+        }
+        await pool.uploadMany(svc, d.fileInput, files)
+        attached = true
+      } catch (e) {
+        if (brain !== "claudeweb") throw e
+        ask.log?.(`${d.label}: upload input gagal (${(e as Error).message}), mencoba paste langsung…`)
+      }
+    }
+    if (!attached) {
+      // Fallback for Claude: pure base64 → Uint8Array → Blob (no fetch() so CSP connect-src cannot block it)
       const pasted = await pool.eval<boolean>(svc, `const urls = ${JSON.stringify(images)};
         const box = ${d.ready}; if (!box) return false; box.focus();
-        const before = document.querySelectorAll('button[aria-label^="Remove"]').length;
+        const countAttachments = () => document.querySelectorAll('button[aria-label^="Remove" i], button[aria-label*="remove" i], button[aria-label*="hapus" i], [data-testid*="thumbnail"], [data-testid*="attachment"]').length;
+        const before = countAttachments();
         const dt = new DataTransfer();
-        for (let i = 0; i < urls.length; i++) { const blob = await (await fetch(urls[i])).blob(); dt.items.add(new File([blob], 'foto-' + (i + 1) + '.jpg', { type: blob.type || 'image/jpeg' })); }
+        for (let i = 0; i < urls.length; i++) {
+          const u = urls[i];
+          const [meta, b64] = u.includes(',') ? u.split(',', 2) : ['data:image/jpeg;base64', u];
+          const mimeMatch = /data:([^;]+)/.exec(meta || '');
+          const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+          dt.items.add(new File([bytes], 'foto-' + (i + 1) + '.jpg', { type: mime }));
+        }
         box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-        for (let i = 0; i < 40; i++) { if (document.querySelectorAll('button[aria-label^="Remove"]').length >= before + urls.length) return true; await new Promise((r) => setTimeout(r, 500)); }
-        return false;`, 40)
+        for (let i = 0; i < 40; i++) {
+          if (countAttachments() >= before + urls.length) return true;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        return false;`, 45)
       if (!pasted) throw new Error(`${d.label}: foto tidak terlampir`)
     }
-    await sleep(1500)
+    await sleep(1800)
   }
 
+  ask.log?.(`${d.label}: mengetik dan mengirim prompt…`)
   const prompt = (ask.system ? "INSTRUCTIONS (follow exactly):\n" + ask.system + "\n\n---\n\nREQUEST:\n" : "") + ask.user +
     "\n\nReply with ONE JSON object only, inside a ```json code block."
   const typed = await pool.eval<boolean>(svc, `const text = ${JSON.stringify(prompt)};\n${d.type}`)
@@ -160,6 +200,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
     if (!sent) await sleep(500)
   }
   if (!sent) throw new Error(`${d.label}: tombol kirim tidak bisa ditekan`)
+  ask.log?.(`${d.label}: menunggu jawaban…`)
 
   const limit = ask.timeoutMs || 240000
   const t0 = Date.now()

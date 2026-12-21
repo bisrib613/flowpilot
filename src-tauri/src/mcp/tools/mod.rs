@@ -13,6 +13,7 @@ use super::config;
 mod chat_studio;
 mod facebook;
 mod flow_handlers;
+mod pinterest;
 mod schemas;
 
 pub(crate) const BULK_TEMPLATE_URI: &str = "flowpilot://templates/bulk-project.json";
@@ -289,6 +290,7 @@ pub(crate) fn list_tools() -> Vec<ToolDefinition> {
     tools.extend(super::browser_tools::list_browser_tools());
     tools.extend(super::file_tools::list_file_tools());
     tools.extend(facebook::list_facebook_tools());
+    tools.extend(pinterest::list_pinterest_tools());
     tools
 }
 
@@ -368,6 +370,10 @@ pub(crate) async fn call_tool(ctx: &ToolContext, name: &str, args: Value) -> Too
             Err(err) => ToolCallOutcome::ToolError(err),
         },
         "facebook_post_delete" => match facebook::handle_post_delete(ctx, args).await {
+            Ok(val) => ToolCallOutcome::Success(val),
+            Err(err) => ToolCallOutcome::ToolError(err),
+        },
+        "pinterest_pin" => match pinterest::handle_pin(ctx, args).await {
             Ok(val) => ToolCallOutcome::Success(val),
             Err(err) => ToolCallOutcome::ToolError(err),
         },

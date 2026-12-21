@@ -45,10 +45,10 @@ function modelFor(kind: TextProvider, s: AffiliateSettings): string {
   }
 }
 
-async function askOnce(deps: BrainDeps, kind: TextProvider, req: BrainRequest): Promise<string> {
+async function askOnce(deps: BrainDeps, kind: TextProvider, req: BrainRequest & { requireImages?: boolean }): Promise<string> {
   const s = deps.settings()
   const user = typeof req.user === "string" ? req.user : JSON.stringify(req.user)
-  const images = s.readPhotos ? (req.images || []).slice(0, 4) : []
+  const images = s.readPhotos || req.requireImages ? (req.images || []).slice(0, 4) : []
   if (isWeb(kind)) {
     const svc = webBrainService(kind)
     // same service, next profile on a limit or login wall

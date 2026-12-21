@@ -2,12 +2,22 @@ use std::path::Path;
 
 use super::AutomationError;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PinPublishMode {
+    Now,
+    Schedule,
+    Draft,
+}
+
 pub(crate) struct PinRequest<'a> {
     pub(crate) profile_id: &'a str,
     pub(crate) board: &'a str,
     pub(crate) title: &'a str,
     pub(crate) description: &'a str,
     pub(crate) destination_url: Option<&'a str>,
+    pub(crate) topics: &'a [String],
+    pub(crate) mode: PinPublishMode,
+    pub(crate) schedule_at_ms: Option<i64>,
     pub(crate) media: &'a Path,
 }
 

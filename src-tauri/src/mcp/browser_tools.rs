@@ -459,16 +459,30 @@ pub(crate) fn list_browser_tools() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "browser_upload",
-            description: "Upload a file into an <input type='file'> element in an open browser session (e.g. image-to-image reference on Google Flow Nano Banana). Accepts EITHER a local 'path' inside Download Folder/Bulk Output Folder/allowed_folders, OR direct 'base64' (up to 25 MB) / 'url' (https://, up to 200 MB) without permanently saving to disk (temp file is auto-cleaned when browser closes).",
+            description: "Upload one or more files into an <input type='file'> element in an open browser session (e.g. image-to-image reference on Google Flow Nano Banana or multi-image visual checks). Accepts EITHER local 'path' / 'paths' inside Download Folder/Bulk Output Folder/allowed_folders, OR direct 'base64' (up to 25 MB) / 'url' (https://, up to 200 MB), OR 'files' array of { base64 | url, filename } (temp files auto-cleaned when browser closes).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "session_id": { "type": "string", "description": "Active browser session_id returned by browser_open." },
                     "selector": { "type": "string", "default": "input[type=\"file\"]", "description": "CSS selector for the file input element (default: 'input[type=\"file\"]')." },
-                    "path": { "type": "string", "description": "Absolute local file path inside Download Folder, Bulk Output Folder, or allowed_folders (mutually exclusive with base64/url)." },
+                    "path": { "type": "string", "description": "Absolute local file path inside Download Folder, Bulk Output Folder, or allowed_folders (mutually exclusive with paths/base64/url/files)." },
+                    "paths": { "type": "array", "items": { "type": "string" }, "description": "Array of absolute local file paths to attach together in a single DOM.setFileInputFiles call." },
                     "base64": { "type": "string", "description": "Direct base64-encoded bytes or data:<mime>;base64,... URL (max 25 MB) to upload without saving permanently to Download Folder." },
                     "url": { "type": "string", "description": "Direct https:// URL (max 200 MB, downloaded directly on this PC) to fetch and upload without saving permanently to Download Folder." },
-                    "filename": { "type": "string", "default": "upload.png", "description": "Filename to use when uploading via 'base64' or 'url' (e.g. 'character_sheet.png', default: 'upload.png')." }
+                    "filename": { "type": "string", "default": "upload.png", "description": "Filename to use when uploading via 'base64' or 'url' (e.g. 'character_sheet.png', default: 'upload.png')." },
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "base64": { "type": "string" },
+                                "url": { "type": "string" },
+                                "filename": { "type": "string" }
+                            },
+                            "additionalProperties": false
+                        },
+                        "description": "Array of inline files ({ base64 | url, filename }) to attach together in a single DOM.setFileInputFiles call."
+                    }
                 },
                 "required": ["session_id"],
                 "additionalProperties": false
@@ -626,6 +640,16 @@ fn default_eval_timeout() -> u64 {
 }
 
 #[derive(Deserialize)]
+struct UploadInlineFile {
+    #[serde(default)]
+    base64: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default = "default_upload_filename")]
+    filename: String,
+}
+
+#[derive(Deserialize)]
 struct BrowserUploadArgs {
     session_id: String,
     #[serde(default = "default_file_input_selector")]
@@ -633,11 +657,15 @@ struct BrowserUploadArgs {
     #[serde(default)]
     path: Option<String>,
     #[serde(default)]
+    paths: Option<Vec<String>>,
+    #[serde(default)]
     base64: Option<String>,
     #[serde(default)]
     url: Option<String>,
     #[serde(default = "default_upload_filename")]
     filename: String,
+    #[serde(default)]
+    files: Option<Vec<UploadInlineFile>>,
 }
 
 fn default_file_input_selector() -> String {
@@ -1431,54 +1459,94 @@ async fn handle_browser_upload(ctx: &ToolContext, args: Value) -> ToolCallOutcom
         return ToolCallOutcome::ToolError("selector cannot be empty.".into());
     }
     let has_path = parsed.path.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let has_paths = parsed.paths.as_ref().is_some_and(|v| !v.is_empty());
+    let has_files = parsed.files.as_ref().is_some_and(|v| !v.is_empty());
     let has_inline = parsed.base64.as_deref().is_some_and(|s| !s.trim().is_empty())
         || parsed.url.as_deref().is_some_and(|s| !s.trim().is_empty());
-    if has_path && has_inline {
+    let source_kinds = usize::from(has_path) + usize::from(has_paths) + usize::from(has_inline) + usize::from(has_files);
+    if source_kinds > 1 {
         return ToolCallOutcome::ToolError(
-            "Provide either local 'path' OR direct 'base64'/'url', not both.".into(),
+            "Provide only one of 'path', 'paths', 'base64'/'url', or 'files'.".into(),
         );
     }
-    if !has_path && !has_inline {
+    if source_kinds == 0 {
         return ToolCallOutcome::ToolError(
-            "Provide 'path' (local file), 'base64', or 'url' to upload.".into(),
+            "Provide 'path', 'paths', 'base64', 'url', or 'files' to upload.".into(),
         );
     }
 
-    let (upload_path, temp_dir_opt, size_bytes) = if has_path {
+    let (upload_paths, temp_dir_opt, size_bytes) = if has_path || has_paths {
         let allowed_roots = match ctx.allowed_roots() {
             Ok(r) => r,
             Err(e) => return ToolCallOutcome::ToolError(e),
         };
         let sandbox = PathSandbox::from_strings(&allowed_roots);
-        let safe = match sandbox.check_existing_file(std::path::Path::new(
-            parsed.path.as_deref().unwrap_or("").trim(),
-        )) {
-            Ok(p) => p,
-            Err(e) => return ToolCallOutcome::ToolError(e),
+        let raw_paths: Vec<String> = if let Some(list) = parsed.paths.clone() {
+            list
+        } else {
+            vec![parsed.path.clone().unwrap_or_default()]
         };
-        let sz = std::fs::metadata(&safe).map(|m| m.len() as usize).unwrap_or(0);
-        (safe, None, sz)
+        let mut safe_paths = Vec::with_capacity(raw_paths.len());
+        let mut total_size = 0usize;
+        for raw in raw_paths {
+            let safe = match sandbox.check_existing_file(std::path::Path::new(raw.trim())) {
+                Ok(p) => p,
+                Err(e) => return ToolCallOutcome::ToolError(e),
+            };
+            total_size += std::fs::metadata(&safe).map(|m| m.len() as usize).unwrap_or(0);
+            safe_paths.push(safe);
+        }
+        (safe_paths, None, total_size)
     } else {
-        let b64 = parsed.base64.clone();
-        let url = parsed.url.clone();
-        let fname = super::file_tools::sanitize_upload_filename(&parsed.filename);
+        let items: Vec<(Option<String>, Option<String>, String)> = if let Some(list) = parsed.files {
+            list.into_iter()
+                .map(|f| (f.base64, f.url, super::file_tools::sanitize_upload_filename(&f.filename)))
+                .collect()
+        } else {
+            vec![(
+                parsed.base64.clone(),
+                parsed.url.clone(),
+                super::file_tools::sanitize_upload_filename(&parsed.filename),
+            )]
+        };
         let staged = tokio::task::spawn_blocking(move || {
-            let bytes = super::file_tools::decode_or_fetch_media_bytes(
-                b64.as_deref(),
-                url.as_deref(),
-            )?;
             let dir = std::env::temp_dir()
                 .join(format!("flowpilot-mcp-upload-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir)
                 .map_err(|e| format!("Failed to create temp upload dir: {e}"))?;
-            let file_path = dir.join(&fname);
-            std::fs::write(&file_path, &bytes)
-                .map_err(|e| format!("Failed to stage upload file: {e}"))?;
-            Ok::<_, String>((file_path, dir, bytes.len()))
+            let mut staged_paths = Vec::with_capacity(items.len());
+            let mut total_size = 0usize;
+            for (idx, (b64, url, fname)) in items.into_iter().enumerate() {
+                let bytes = match super::file_tools::decode_or_fetch_media_bytes(
+                    b64.as_deref(),
+                    url.as_deref(),
+                ) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = std::fs::remove_dir_all(&dir);
+                        return Err(e);
+                    }
+                };
+                let unique_name = if staged_paths.iter().any(|p: &std::path::PathBuf| {
+                    p.file_name().and_then(|s| s.to_str()) == Some(fname.as_str())
+                }) {
+                    format!("{idx}-{fname}")
+                } else {
+                    fname
+                };
+                let file_path = dir.join(&unique_name);
+                if let Err(e) = std::fs::write(&file_path, &bytes) {
+                    let _ = std::fs::remove_dir_all(&dir);
+                    return Err(format!("Failed to stage upload file: {e}"));
+                }
+                total_size += bytes.len();
+                staged_paths.push(file_path);
+            }
+            Ok::<_, String>((staged_paths, dir, total_size))
         })
         .await;
         match staged {
-            Ok(Ok((fp, dir, sz))) => (fp, Some(dir), sz),
+            Ok(Ok((fps, dir, sz))) => (fps, Some(dir), sz),
             Ok(Err(e)) => return ToolCallOutcome::ToolError(e),
             Err(e) => return ToolCallOutcome::ToolError(format!("Upload staging failed: {e}")),
         }
@@ -1486,7 +1554,7 @@ async fn handle_browser_upload(ctx: &ToolContext, args: Value) -> ToolCallOutcom
 
     let sid = parsed.session_id.clone();
     let sel = selector.clone();
-    let fp = upload_path.clone();
+    let fps = upload_paths.clone();
     let temp_dir_for_session = temp_dir_opt.clone();
     let is_temp = temp_dir_opt.is_some();
 
@@ -1494,17 +1562,23 @@ async fn handle_browser_upload(ctx: &ToolContext, args: Value) -> ToolCallOutcom
         with_session(&sid, |session| {
             session
                 .browser
-                .upload(&sel, &fp)
+                .upload_many(&sel, &fps)
                 .map_err(|e| format!("Browser upload failed: {e:?}"))?;
             if let Some(dir) = temp_dir_for_session {
                 session.temp_uploads.push(dir);
             }
             Ok(())
         })?;
+        let names: Vec<String> = fps
+            .iter()
+            .map(|p| p.file_name().and_then(|s| s.to_str()).unwrap_or("").to_string())
+            .collect();
         Ok::<_, String>(json!({
             "session_id": sid,
             "selector": sel,
-            "filename": fp.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+            "filename": names.first().cloned().unwrap_or_default(),
+            "filenames": names,
+            "count": names.len(),
             "size_bytes": size_bytes,
             "temporary": is_temp,
             "uploaded": true

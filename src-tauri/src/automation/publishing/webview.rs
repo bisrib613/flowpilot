@@ -1,7 +1,11 @@
+use std::time::Duration;
+
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
-use super::{PinRequest, PinterestPublisher, PublishedPost, ThreadRequest, ThreadsPublisher};
+use super::{
+    PinPublishMode, PinRequest, PinterestPublisher, PublishedPost, ThreadRequest, ThreadsPublisher,
+};
 use crate::automation::{
     browser::{failed, local_file, Browser},
     AutomationError,
@@ -9,7 +13,9 @@ use crate::automation::{
 
 pub(crate) struct SocialPublisher<'a>(pub(crate) &'a AppHandle);
 
-const PINTEREST: &[&str] = &["www.pinterest.com", "pinterest.com"];
+const PINTEREST: &[&str] = &["id.pinterest.com", "www.pinterest.com", "pinterest.com"];
+const PINTEREST_CREATE_URL: &str = "https://id.pinterest.com/pin-creation-tool/";
+const PINTEREST_WARMUP_URL: &str = "https://id.pinterest.com/business/hub/";
 const THREADS: &[&str] = &["www.threads.com", "threads.com"];
 
 fn script(action: &str, data: Value) -> String {
@@ -65,15 +71,47 @@ impl PinterestPublisher for SocialPublisher<'_> {
                 ));
             }
         }
+        if request.mode == PinPublishMode::Schedule && request.schedule_at_ms.is_none() {
+            return Err(AutomationError::InvalidInput(
+                "schedule_at is required when mode is 'schedule'",
+            ));
+        }
         let media = local_file(request.media)?;
         let browser = Browser::open(
             self.0,
             "pinterest",
             request.profile_id,
-            "https://www.pinterest.com/pin-creation-tool/",
+            PINTEREST_CREATE_URL,
             PINTEREST,
         )?;
-        browser.upload("input[type=file]", &media)?;
+        // Warm-up guard: cold-opening /pin-creation-tool/ can stall blank for >20s.
+        // If selectors are missing after 20s (and not a login wall), visit /business/hub/ for 3.5s and return once.
+        if browser.wait(&script("pinReady", Value::Null), 20).is_err() {
+            if browser.eval(&script("pinLoginWall", Value::Null)).unwrap_or(Value::Bool(false))
+                == Value::Bool(true)
+            {
+                return Err(failed("Pinterest login required for this profile"));
+            }
+            browser.eval(&format!(
+                "location.assign({}); return true;",
+                json!(PINTEREST_WARMUP_URL)
+            ))?;
+            std::thread::sleep(Duration::from_millis(3500));
+            browser.eval(&format!(
+                "location.assign({}); return true;",
+                json!(PINTEREST_CREATE_URL)
+            ))?;
+            browser.wait(&script("pinReady", Value::Null), 30)?;
+        }
+        if browser.eval(&script("pinLoginWall", Value::Null)).unwrap_or(Value::Bool(false))
+            == Value::Bool(true)
+        {
+            return Err(failed("Pinterest login required for this profile"));
+        }
+        browser.upload(
+            "#storyboard-upload-input, input[type=\"file\"][data-test-id=\"storyboard-upload-input\"], input[type=\"file\"]",
+            &media,
+        )?;
         step(
             &browser,
             "pinFields",
@@ -81,9 +119,29 @@ impl PinterestPublisher for SocialPublisher<'_> {
                 "title": request.title, "description": request.description, "url": request.destination_url
             }),
         )?;
+        for topic in request.topics.iter().take(10) {
+            let trimmed = topic.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if step(&browser, "pinTopicInput", json!({ "topic": trimmed })).is_ok() {
+                std::thread::sleep(Duration::from_millis(600));
+                let _ = browser.wait(&script("pinTopicPick", json!({ "topic": trimmed })), 5);
+            }
+        }
         step(&browser, "pinBoard", Value::Null)?;
         step(&browser, "selectBoard", json!({"board": request.board}))?;
-        browser.wait("Array.from(document.querySelectorAll('button')).some(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true' && /^(publish|terbitkan)$/i.test(b.textContent.trim()))", 90)?;
+        browser.wait(&script("pinPublishReady", Value::Null), 90)?;
+        if request.mode == PinPublishMode::Draft {
+            return Ok(PublishedPost {
+                permalink: String::new(),
+            });
+        }
+        if request.mode == PinPublishMode::Schedule {
+            let at_ms = request.schedule_at_ms.unwrap_or(0);
+            step(&browser, "pinScheduleOpen", Value::Null)?;
+            step(&browser, "pinScheduleSet", json!({ "scheduleAtMs": at_ms }))?;
+        }
         publish(
             &browser,
             "pinterest",

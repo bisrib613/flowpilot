@@ -7,6 +7,11 @@ on:
         description: Release tag (for example v1.7.2). Leave empty to use the version in tauri.conf.json.
         required: false
         default: ''
+      prerelease:
+        description: Publish as a GitHub pre-release.
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -15,7 +20,7 @@ permissions:
 
 jobs:
   release:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]') || contains(github.event.head_commit.message, '[prerelease]')
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -95,5 +100,5 @@ jobs:
           releaseName: Flowpilot ${{ steps.version.outputs.tag }}
           releaseBody: Flowpilot ${{ steps.version.outputs.tag }}
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ inputs.prerelease || contains(github.event.head_commit.message, '[prerelease]') }}
           includeUpdaterJson: true
