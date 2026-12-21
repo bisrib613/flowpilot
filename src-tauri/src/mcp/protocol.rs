@@ -454,6 +454,7 @@ mod tests {
                     "facebook_posts",
                     "facebook_post_update",
                     "facebook_post_delete",
+                    "pinterest_pin",
                 ]
             );
             let studio_tool = tools.iter().find(|t| t["name"] == "flowpilot_studio").unwrap();
