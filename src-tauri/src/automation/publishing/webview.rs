@@ -119,6 +119,9 @@ impl PinterestPublisher for SocialPublisher<'_> {
                 "title": request.title, "description": request.description, "url": request.destination_url
             }),
         )?;
+        if let Some(alt) = request.alt_text.map(str::trim).filter(|s| !s.is_empty()) {
+            step(&browser, "pinAltText", json!({ "altText": alt }))?;
+        }
         for topic in request.topics.iter().take(10) {
             let trimmed = topic.trim();
             if trimmed.is_empty() {

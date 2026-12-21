@@ -15,6 +15,7 @@ pub(crate) struct PinRequest<'a> {
     pub(crate) title: &'a str,
     pub(crate) description: &'a str,
     pub(crate) destination_url: Option<&'a str>,
+    pub(crate) alt_text: Option<&'a str>,
     pub(crate) topics: &'a [String],
     pub(crate) mode: PinPublishMode,
     pub(crate) schedule_at_ms: Option<i64>,

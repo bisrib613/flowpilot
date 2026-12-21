@@ -108,7 +108,7 @@ AI hanya diizinkan membaca/menulis file di folder yang aman:
 ### Pinterest Auto Pin (WebView2)
 | Tool | Fungsi |
 | :--- | :--- |
-| `pinterest_pin` | Membuat, menjadwalkan (`mode: "schedule"` + `schedule_at`), atau menyimpan draf (`mode: "draft"`) Pin di `https://id.pinterest.com/pin-creation-tool/` (otomatis mampir ke `/business/hub/` 3,5 dtk jika halaman awal blank >20 dtk). Mendukung `media_path` (dalam `allowed_folders`), `title`, `description`, `link`, `board`, dan multiple `topics` (maks 10) |
+| `pinterest_pin` | Membuat, menjadwalkan (`mode: "schedule"` + `schedule_at`), atau menyimpan draf (`mode: "draft"`) Pin di `https://id.pinterest.com/pin-creation-tool/` (otomatis mampir ke `/business/hub/` 3,5 dtk jika halaman awal blank >20 dtk). Mendukung `media_path` (dalam `allowed_folders`), `title`, `description`, `link`, `alt_text` (maks 500 karakter), `board`, dan multiple `topics` (maks 10) |
 
 Cara menghubungkan: di service **Facebook** klik **Add account**, pilih mode **Token**, lalu tempel access token (Page token atau user token) yang dibuat di Graph API Explorer dengan izin `pages_show_list`, `pages_manage_posts`, `pages_read_engagement`. Perpanjang token di Access Token Debugger supaya tidak kedaluwarsa. Token disimpan di Windows Credential Manager. Membuka profil Token menampilkan daftar Page dengan tab **Recent posts**, **Scheduled**, dan **Add post** (edit, hapus, tayangkan sekarang, ubah jadwal, buka di browser); token bisa diganti lewat **Replace token**. Facebook bisa menolak edit pada post yang tidak dibuat lewat API. API resmi Facebook tidak mendukung posting ke profil pribadi atau Grup; untuk itu gunakan `browser_open` dengan service `facebook`.
 

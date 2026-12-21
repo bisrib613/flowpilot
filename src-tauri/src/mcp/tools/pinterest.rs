@@ -15,6 +15,7 @@ use super::{parse_args, ToolContext, ToolDefinition};
 
 const MAX_TITLE_CHARS: usize = 100;
 const MAX_DESCRIPTION_CHARS: usize = 500;
+const MAX_ALT_TEXT_CHARS: usize = 500;
 const MAX_TOPICS: usize = 10;
 const MIN_SCHEDULE_AHEAD_SECS: i64 = 30 * 60;
 const MAX_SCHEDULE_AHEAD_SECS: i64 = 14 * 86_400;
@@ -45,6 +46,10 @@ pub(super) fn list_pinterest_tools() -> Vec<ToolDefinition> {
                 "link": {
                     "type": "string",
                     "description": "Optional destination/affiliate URL (http or https)."
+                },
+                "alt_text": {
+                    "type": "string",
+                    "description": "Optional Alt Text describing the Pin's visual details (max 500 characters, filled via More options -> #storyboardAltText)."
                 },
                 "board": {
                     "type": "string",
@@ -84,6 +89,8 @@ struct PinterestPinArgs {
     description: String,
     #[serde(default)]
     link: Option<String>,
+    #[serde(default)]
+    alt_text: Option<String>,
     board: String,
     #[serde(default)]
     topics: Vec<String>,
@@ -213,6 +220,19 @@ pub(super) async fn handle_pin(ctx: &ToolContext, args: Value) -> Result<Value, 
         return Err("board cannot be empty.".to_string());
     }
     let link = validate_pin_link(parsed.link.as_deref())?;
+    let alt_text = parsed
+        .alt_text
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if let Some(ref alt) = alt_text {
+        if alt.chars().count() > MAX_ALT_TEXT_CHARS {
+            return Err(format!(
+                "alt_text must be at most {MAX_ALT_TEXT_CHARS} characters."
+            ));
+        }
+    }
     let mode = parse_mode(&parsed.mode)?;
     let mode_label = match mode {
         PinPublishMode::Now => "now",
@@ -252,6 +272,7 @@ pub(super) async fn handle_pin(ctx: &ToolContext, args: Value) -> Result<Value, 
             title,
             description,
             link,
+            alt_text,
             board,
             topics,
             mode_label,
@@ -273,6 +294,7 @@ pub(super) async fn handle_pin(ctx: &ToolContext, args: Value) -> Result<Value, 
         let t = title.clone();
         let d = description.clone();
         let l = link.clone();
+        let alt = alt_text.clone();
         let tp = topics.clone();
         let mp = media_path.clone();
         let published = tokio::task::spawn_blocking(move || {
@@ -283,6 +305,7 @@ pub(super) async fn handle_pin(ctx: &ToolContext, args: Value) -> Result<Value, 
                 title: &t,
                 description: &d,
                 destination_url: l.as_deref(),
+                alt_text: alt.as_deref(),
                 topics: &tp,
                 mode,
                 schedule_at_ms,
@@ -402,6 +425,19 @@ mod tests {
             .unwrap_err();
             assert!(missing_schedule.contains("schedule_at is required"));
 
+            let too_long_alt = handle_pin(
+                &ctx,
+                json!({
+                    "media_path": ok_img.to_string_lossy(),
+                    "title": "Test",
+                    "board": "OOTD",
+                    "alt_text": "a".repeat(501)
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(too_long_alt.contains("500 characters"));
+
             let live_err = handle_pin(
                 &ctx,
                 json!({
@@ -409,6 +445,7 @@ mod tests {
                     "media_path": ok_img.to_string_lossy(),
                     "title": "Test",
                     "board": "OOTD",
+                    "alt_text": "Model memakai gamis katun warna sage",
                     "topics": ["fashion", "ootd"],
                     "mode": "draft"
                 }),

@@ -50,6 +50,16 @@
                 && (!data.description || (!!description && set(description, data.description)))
                 && (!data.url || (!!link && !link.disabled && set(link, data.url)));
         }
+        case 'pinAltText': {
+            let alt = document.querySelector('#storyboardAltText, textarea[placeholder*="visual details" i]');
+            if (!alt || !visible(alt)) {
+                const more = document.querySelector('[data-test-id="storyboard-show-more-options-button"]');
+                if (more && !more.disabled && more.getAttribute('aria-disabled') !== 'true') click(more);
+                alt = document.querySelector('#storyboardAltText, textarea[placeholder*="visual details" i]');
+            }
+            if (!alt || alt.disabled || !visible(alt)) return false;
+            return set(alt, data.altText);
+        }
         case 'pinTopicInput': {
             const el = document.querySelector('#combobox-storyboard-interest-tags, input[placeholder*="search for a tag" i]');
             if (!el || el.disabled) return false;
