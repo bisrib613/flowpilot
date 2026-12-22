@@ -188,7 +188,7 @@ const LOOKS = {
     light: 'even indoor ceiling or room light, no bright glowing window', chip: 'Mirror selfie',
     camera: 'a mirror-selfie view: the frame is the phone screen pointed at a mirror, the reflection shows the whole person holding the phone; the phone stays at the same height, no zoom, no pan',
     style: 'real phone photo of a mirror reflection, not an illustration',
-    settingFor: (c) => (onePlace(c && c.setting) && !/full-length mirror with a thin light-wood frame/i.test(onePlace(c && c.setting)) ? onePlace(c && c.setting) : 'a lived-in Indonesian bedroom or room corner with everyday furniture (wardrobe, bed, desk or wooden door, ordinary tiled or wood floor)') + ', seen in a mirror (arched, wall-mounted or standing mirror matching the room); the person stands about two steps in front of the mirror',
+    settingFor: (c) => (onePlace(c && c.setting) || 'a lived-in indoor room corner at home') + ', seen in the mirror; the person stands about two steps in front of the mirror',
     actionsFor: (c, size, kindOf) => MIRROR_ACTS[kindOf] .concat(MIRROR_ACTS.all),
     personFor: (talent) => (talent === 'dna'
       ? { who: 'The same person as in the attached character sheet, seen in the mirror, the phone held at chest height so the face shows, wearing the product as part of the outfit, ', startWho: ', the same person in the mirror, the same outfit', inCards: 'the same person in the mirror in every card, the phone at chest height, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, the saved character, seen in the mirror with the phone at chest height, the same outfit.' }
@@ -203,7 +203,7 @@ const LOOKS = {
     light: 'even indoor ceiling or room light at home, no harsh window glare', chip: 'Try-on',
     camera: 'a phone on a stand at chest height facing the person, front view, the same spot and framing in every shot, hard cuts between shots, no zoom, no pan',
     style: 'real phone video frame, not an illustration, not a studio shot',
-    settingFor: (c) => (onePlace(c && c.setting) || 'a lived-in room corner at home: ordinary wall, wardrobe or wooden door behind, tiled or wood floor') + '; the person stands about two steps in front of the phone',
+    settingFor: (c) => (onePlace(c && c.setting) || 'a lived-in indoor room corner at home') + '; the person stands about two steps in front of the phone',
     actionsFor: (c, size, kindOf) => TRYON_ACTS[kindOf] || TRYON_ACTS.clothes,
     personFor: (talent) => (talent === 'dna'
       ? { who: 'The same person as in the attached character sheet, facing the camera, face shown, ', startWho: ', the same person in the same spot', inCards: 'the same person in the same spot in every card, facing the camera', sameWho: 'person, spot, ', talentLine: 'One person in every shot, the saved character, facing the phone camera on a stand, the same spot.' }
