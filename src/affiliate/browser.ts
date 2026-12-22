@@ -62,6 +62,11 @@ export class SessionPool {
     return this.sessions.get(service)
   }
 
+  /** Preferred profile setting for a key (e.g. "shop" stored as "service:profileId"). */
+  pref(key: string): string | undefined {
+    return this.prefs()[key]
+  }
+
   /** The current profile hit a limit / needs login: close it and mark it; returns whether another profile is left. */
   async rotate(service: BrowserService): Promise<boolean> {
     const s = this.sessions.get(service)

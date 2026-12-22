@@ -23,12 +23,58 @@ export type PageReading = {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+const FALLBACK_READERS: BrowserService[] = ["shopee", "flow", "gemini", "chatgpt", "claude"]
+
+function hostOf(url: string): string {
+  try { return new URL(url).hostname.toLowerCase() } catch { return "" }
+}
+
+const isShopeeHost = (host: string) => /(^|\.)shopee\.[a-z.]+$/.test(host) || /(^|\.)(shope\.ee|shp\.ee)$/.test(host)
+const isTiktokHost = (host: string) => /(^|\.)tiktok\.com$/.test(host)
+
 /** The Flowpilot service whose profile reads a shop page. */
 export function readerService(url: string): BrowserService {
-  let host = ""
-  try { host = new URL(url).hostname } catch { /* not a URL */ }
-  if (/(^|\.)tiktok\.com$/.test(host)) return "tiktok"
+  const host = hostOf(url)
+  if (isTiktokHost(host)) return "tiktok"
   return "shopee" // Shopee itself and every other shop (Tokopedia, Lazada, Amazon…): the shop profile
+}
+
+/**
+ * Picks the browser service to read `url`:
+ * - Shopee always requires a `shopee` profile.
+ * - TikTok (`*.tiktok.com`) uses `tiktok` when available, otherwise falls back to the configured `shop` reader
+ *   or any available browser profile so public product pages can be read without forcing a TikTok profile.
+ * - Other shops (Tokopedia, Lazada, Amazon, …) honor Pengaturan → Profil Flowpilot → "Toko lain" (`shop`),
+ *   then fall back to `shopee` and other available browser profiles.
+ */
+async function resolveReaderService(pool: SessionPool, url: string): Promise<BrowserService> {
+  const host = hostOf(url)
+  if (isShopeeHost(host)) return "shopee"
+
+  const candidates: BrowserService[] = []
+  const push = (svc: string | undefined) => {
+    if (!svc) return
+    const cast = svc as BrowserService
+    if (!candidates.includes(cast)) candidates.push(cast)
+  }
+
+  const shopPref = pool.pref("shop")
+  const shopSvc = shopPref && shopPref.includes(":") ? shopPref.split(":", 1)[0] : undefined
+
+  if (isTiktokHost(host)) {
+    push("tiktok")
+    push(shopSvc)
+  } else {
+    push(shopSvc)
+    push("shopee")
+  }
+  for (const svc of FALLBACK_READERS) push(svc)
+
+  for (const svc of candidates) {
+    const list = await pool.profilesOf(svc)
+    if (list.length > 0) return svc
+  }
+  return isTiktokHost(host) ? "tiktok" : "shopee"
 }
 
 async function settle(pool: SessionPool, svc: BrowserService, signal?: AbortSignal): Promise<void> {
@@ -43,7 +89,7 @@ async function settle(pool: SessionPool, svc: BrowserService, signal?: AbortSign
 /** Reads the product behind `url` → Affiauto's reading shape ({ name, description, specs, variants, images, … }). */
 export async function readProduct(pool: SessionPool, url: string, log: (s: string) => void = () => undefined, signal?: AbortSignal): Promise<PageReading> {
   if (!/^https?:\/\//i.test(url)) throw new Error("Link produk harus diawali https://")
-  const svc = readerService(url)
+  const svc = await resolveReaderService(pool, url)
   log("membuka halaman produk…")
   await pool.session(svc, url)
   await pool.eval(svc, `location.assign(${JSON.stringify(url)}); return true;`)
@@ -89,7 +135,7 @@ export async function fetchPhotos(urls: string[], n = 3): Promise<string[]> {
 /** Pemburu Produk: one marketplace search → result cards (Affiauto hunter.js readSearchPage). */
 export async function huntProducts(pool: SessionPool, market: string, keyword: string, log: (s: string) => void = () => undefined): Promise<any[]> {
   const url = searchUrl(market, keyword)
-  const svc = readerService(url)
+  const svc = await resolveReaderService(pool, url)
   log("membuka pencarian…")
   await pool.session(svc, url)
   await pool.eval(svc, `location.assign(${JSON.stringify(url)}); return true;`)
