@@ -322,21 +322,17 @@ function count(ctx: EngineCtx): void {
 /** A Flow profile that is busy with another automation task (Flow Generation, Motion Control, an earlier job). */
 const FLOW_BUSY = /already has an automation task/i
 
-/** Mirrors src-tauri/src/automation/bulk_project.rs estimate_bulk_video_credits so Affiliate switches profile
- * before spending credits on a storyboard image if the account cannot afford the upcoming video. */
-function estimateFlowVideoCredits(model: string, quality: string, duration?: number): number {
-  const m = String(model || "").toLowerCase()
-  const is360 = String(quality || "").toLowerCase() === "360p"
-  if (m.includes("omni")) {
-    const secs = Math.max(3, Math.min(10, Math.round(duration || 10)))
-    return is360 ? secs : secs * 3
-  }
-  if (m.includes("veo")) {
-    if (m.includes("quality")) return 100
-    if (m.includes("fast")) return 20
-    return 10
-  }
-  return 15
+/** Reuse Rust's shared flow_estimate_cost (bulk_project::estimate_bulk_video_credits) — no duplicate formula in TS. */
+async function estimateFlowVideoCredits(model: string, quality: string, duration?: number): Promise<number> {
+  const r = await tool<{ estimatedCreditsPerVideo?: number }>("flow_estimate_cost", {
+    model,
+    quality,
+    video_count: 1,
+    ...(duration ? { duration: Math.max(3, Math.min(10, Math.round(duration))) } : {}),
+  }).catch(() => null)
+  return typeof r?.estimatedCreditsPerVideo === "number" && r.estimatedCreditsPerVideo > 0
+    ? r.estimatedCreditsPerVideo
+    : 1
 }
 
 async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string, minCredits?: number): Promise<string> {
@@ -353,7 +349,7 @@ async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", 
     const reqCredits = minCredits != null
       ? minCredits
       : kind === "video"
-        ? estimateFlowVideoCredits(model, quality, clip)
+        ? await estimateFlowVideoCredits(model, quality, clip)
         : 1
     try {
       const r: any = await tool("flow", {
@@ -491,12 +487,12 @@ export async function produce(ctx: EngineCtx, item: any, n: number, character?: 
       const set = first && first.slot !== slot ? m["image:" + first.slot] : null
       const x = p.list.find((y: any) => y.slot === slot)
       const r = set ? { refs: PR.withSet(own, set, person || cast[0]), prompt: PR.withSetLine(prompt) } : { refs: PR.withCast(own, cast), prompt }
-      const minCredits = estimateFlowVideoCredits(model, quality, x ? x.clip : undefined)
+      const minCredits = await estimateFlowVideoCredits(model, quality, x ? x.clip : undefined)
       m["image:" + slot] = await checkedImage(ctx, item, "image:" + slot, `membuat gambar ${String(x ? x.label : "scene " + slot).toLowerCase()}`, r.prompt, r.refs, `scene-${slot}`, outDir, false, minCredits)
       return
     }
     const pt = p.parts.find((y: any) => y.sheet === slot)
-    const minCredits = estimateFlowVideoCredits(model, quality, pt ? pt.clip : undefined)
+    const minCredits = await estimateFlowVideoCredits(model, quality, pt ? pt.clip : undefined)
     m["sheet:" + slot] = await checkedImage(ctx, item, "sheet:" + slot, p.full ? "membuat storyboard full" : `membuat storyboard part ${pt.part}`, prompt, PR.withCast(own, cast), `storyboard-${pt.part}`, outDir, true, minCredits)
   }
 

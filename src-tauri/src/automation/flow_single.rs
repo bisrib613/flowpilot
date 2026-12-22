@@ -20,8 +20,8 @@ use super::{
     },
     flow_session::{
         accept_cookie_banner, attach_ingredient_to_prompt, attach_inline_mention, canonical_asb_id,
-        clear_blocking_modal, download_flow_media, is_credit_error, is_terminal_generation_result,
-        read_credits, rename_canvas_image, script, set_duration, step, type_human_lines, wait_stage,
+        clear_blocking_modal, download_flow_media, ensure_credits, is_credit_error, is_terminal_generation_result,
+        rename_canvas_image, script, set_duration, step, type_human_lines, wait_stage,
     },
     pacing::{jitter_ms, pause, sleep_ms_cancellable, Pace},
     AutomationError,
@@ -471,18 +471,8 @@ pub(crate) fn run(app: AppHandle, req: FlowSingleRequest) -> Result<FlowSingleRe
                     estimate_bulk_video_credits(&req.model, &req.quality, req.duration)
                 }
             });
-            if required_credits > 0 {
-                match read_credits(&browser, no_cancel) {
-                    Ok(remaining) if remaining < required_credits => {
-                        return Err(AutomationError::InsufficientCredits {
-                            remaining,
-                            required: required_credits,
-                        });
-                    }
-                    Err(AutomationError::Cancelled) => return Err(AutomationError::Cancelled),
-                    _ => {}
-                }
-            }
+            let mut credit_cache = None;
+            ensure_credits(&browser, &mut credit_cache, required_credits, no_cancel)?;
             step(&browser, "focus", Value::Null)?;
             step(&browser, "settings", Value::Null)?;
             pause(Pace::ActionSettle, no_cancel)?;
