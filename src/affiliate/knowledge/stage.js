@@ -152,8 +152,8 @@ const SETS = {
 
 // looks without a cast; fields left out keep what the prompts always used
 const LOOKS = {
-  ugc: { light: 'natural window light at home', camera: 'handheld phone-video look, slightly shaky and unpolished, as if a buyer filmed it at home', chip: 'UGC santai' },
-  review: { light: 'natural daylight at home', camera: 'a steady eye-level view, close-ups of the product', chip: 'Review jujur' },
+  ugc: { light: 'even indoor room light at home, no harsh window glare', camera: 'handheld phone-video look, slightly shaky and unpolished, as if a buyer filmed it at home', chip: 'UGC santai' },
+  review: { light: 'natural indoor room light at home', camera: 'a steady eye-level view, close-ups of the product', chip: 'Review jujur' },
   haul: {
     camera: 'handheld phone-video look at eye level', chip: 'Haul',
     settingFor: (c, size) => (size === 'large' ? 'a living room floor at home: the product standing at its real full size next to its opened plain shipping box and a few plain unbranded parcels with no readable labels' : 'on a made bed with a light grey blanket at home: the product beside a few plain unbranded shopping bags and parcels with no readable labels'),
@@ -185,10 +185,10 @@ const LOOKS = {
   },
   // Mirror Selfie (fashion and accessories): the phone in the reflection IS the camera, so it is in frame by design
   mirror: {
-    light: 'soft daylight from a window beside the mirror', chip: 'Mirror selfie',
-    camera: 'a mirror-selfie view: the frame is the phone screen pointed at a tall full-length mirror, the reflection shows the whole person holding the phone; the phone stays at the same height, no zoom, no pan',
+    light: 'even indoor ceiling or room light, no bright glowing window', chip: 'Mirror selfie',
+    camera: 'a mirror-selfie view: the frame is the phone screen pointed at a mirror, the reflection shows the whole person holding the phone; the phone stays at the same height, no zoom, no pan',
     style: 'real phone photo of a mirror reflection, not an illustration',
-    settingFor: () => 'a bright tidy bedroom: a tall full-length mirror with a thin light-wood frame, white wall, light wood floor, a small plant and a slim clothes rail at the side; the person stands about two steps in front of the mirror',
+    settingFor: (c) => (onePlace(c && c.setting) && !/full-length mirror with a thin light-wood frame/i.test(onePlace(c && c.setting)) ? onePlace(c && c.setting) : 'a lived-in Indonesian bedroom or room corner with everyday furniture (wardrobe, bed, desk or wooden door, ordinary tiled or wood floor)') + ', seen in a mirror (arched, wall-mounted or standing mirror matching the room); the person stands about two steps in front of the mirror',
     actionsFor: (c, size, kindOf) => MIRROR_ACTS[kindOf] .concat(MIRROR_ACTS.all),
     personFor: (talent) => (talent === 'dna'
       ? { who: 'The same person as in the attached character sheet, seen in the mirror, the phone held at chest height so the face shows, wearing the product as part of the outfit, ', startWho: ', the same person in the mirror, the same outfit', inCards: 'the same person in the mirror in every card, the phone at chest height, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, the saved character, seen in the mirror with the phone at chest height, the same outfit.' }
@@ -196,14 +196,14 @@ const LOOKS = {
     say: (scene, line) => 'Voice-over (off-screen, not lip-synced), relaxed and light: "' + line + '"',
     music: 'an upbeat trendy music bed kept low under the voice',
     dropNeg: /^a camera, tripod, phone/,
-    neg: ['a tripod, ring light or second camera visible', 'the reflection not matching the person', 'two people', 'changing clothes on camera', 'a distorted face or hands', 'zoom in or zoom out', 'other brand logos'], noBody: true
+    neg: ['a tripod, ring light or second camera visible', 'the reflection not matching the person', 'two people', 'changing clothes on camera', 'a distorted face or hands', 'zoom in or zoom out', 'other brand logos', 'bright glowing window behind or beside the mirror', 'sterile empty white studio'], noBody: true
   },
   // Try-on (fashion): a phone on a stand facing the person, the same spot in every shot, the outfit changes on the cut
   tryon: {
-    light: 'daylight from a window at home', chip: 'Try-on',
+    light: 'even indoor ceiling or room light at home, no harsh window glare', chip: 'Try-on',
     camera: 'a phone on a stand at chest height facing the person, front view, the same spot and framing in every shot, hard cuts between shots, no zoom, no pan',
     style: 'real phone video frame, not an illustration, not a studio shot',
-    settingFor: () => 'a plain corner of a bedroom at home: a light wall, a curtain or a slim clothes rail at the side, a light floor; the person stands about two steps in front of the phone',
+    settingFor: (c) => (onePlace(c && c.setting) || 'a lived-in room corner at home: ordinary wall, wardrobe or wooden door behind, tiled or wood floor') + '; the person stands about two steps in front of the phone',
     actionsFor: (c, size, kindOf) => TRYON_ACTS[kindOf] || TRYON_ACTS.clothes,
     personFor: (talent) => (talent === 'dna'
       ? { who: 'The same person as in the attached character sheet, facing the camera, face shown, ', startWho: ', the same person in the same spot', inCards: 'the same person in the same spot in every card, facing the camera', sameWho: 'person, spot, ', talentLine: 'One person in every shot, the saved character, facing the phone camera on a stand, the same spot.' }
@@ -214,7 +214,7 @@ const LOOKS = {
   },
   // Flat lay (fashion): straight above on a bed or the floor, only hands, part by part
   flatlay: {
-    light: 'soft daylight from a window', chip: 'Flat lay',
+    light: 'soft even indoor room light', chip: 'Flat lay',
     camera: 'top-down view straight above the product, the phone held flat at the same height in every shot, the hands reach in from the bottom edge of the frame',
     style: 'real phone video frame, not an illustration, not a studio shot',
     settingFor: (c, size, kindOf) => (/shoes|bag/.test(String(kindOf || '')) ? 'a light wooden floor at home, the product lying on it, nothing else around but its plain box' : 'a made bed with a plain light sheet at home, the product lying flat on it'),
@@ -226,9 +226,9 @@ const LOOKS = {
     neg: ['a face', 'a person standing', 'the camera tilting away from the top-down view', 'other brand logos'], noBody: true
   },
   showcase: {
-    light: 'natural daylight from a window', camera: 'handheld phone video, close-ups, small natural hand movement', chip: 'Tanpa talent',
+    light: 'even indoor room light', camera: 'handheld phone video, close-ups, small natural hand movement', chip: 'Tanpa talent',
     style: 'real phone photo, not an illustration, not a studio shot',
-    settingFor: (c, size) => (size === 'large' ? 'a real tidy corner of a home (plain wall, light floor), the product standing on the floor at its real full size' : 'a real table at home by a window, a few everyday things around, plain background'),
+    settingFor: (c, size) => (size === 'large' ? 'a lived-in corner of a home (ordinary wall, tiled or wood floor), the product standing on the floor at its real full size' : 'a lived-in table or surface at home, a few everyday things around, natural home background'),
     actionsFor: (c, size) => (size === 'large' ? ['the phone moves in close to one part of the product', 'the phone moves along the product from top to bottom', 'the phone comes close to one detail of the product'] : ['the phone moves in close to the product', 'the phone moves around to the side of the product', 'the phone comes close to the label']),
     who: 'No people and no hands in frame, the product alone, ', startWho: ', no people, no hands', inCards: 'no people and no hands, the product alone',
     sameWho: 'styling, ', talentLine: 'No people and no hands in any shot, the product alone.',
