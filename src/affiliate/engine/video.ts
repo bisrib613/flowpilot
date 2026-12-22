@@ -101,7 +101,10 @@ export function plan(item: any, s0: any): any {
 export function promptFor(item: any, s0: any, slot: number, kind: "image" | "video"): { prompt: string; clip?: number } {
   const s = spokenSettings(s0, item)
   const sc = item.script.scenes
-  const opt: any = { talent: s.talent, voiceGender: s.voiceGender, notes: item.notes, language: langOf(s, item), context: X.contextFor(item), format: s.promptFormat === "text" ? "text" : "json" }
+  const baseContext = X.contextFor(item)
+  const scriptSetting = String((item.script && item.script.setting) || "").trim()
+  const context = scriptSetting && baseContext ? { ...baseContext, setting: scriptSetting } : baseContext
+  const opt: any = { talent: s.talent, voiceGender: s.voiceGender, notes: item.notes, language: langOf(s, item), context, format: s.promptFormat === "text" ? "text" : "json" }
   opt.stage = ST.stageFor(angleOfItem(item), opt.context, { talent: s.talent, voiceGender: s.voiceGender, seed: item.id, speech: s.speech ? speechOf(s) : undefined })
   opt.setLock = ST.placeLock(opt.context, opt.stage)
   opt.angle = angleOfItem(item) || ""
