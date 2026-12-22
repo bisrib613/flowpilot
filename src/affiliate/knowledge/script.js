@@ -36,9 +36,11 @@ const FORMS = {
   spill: 'spill detail: close-ups of the product part by part (the front, the material, the part that matters most, the size against something), the talk runs through the facts in a row with joining words, keen and quick',
   montase: 'montase: quick shots of the product worn, used and in detail; little or no talk, the screen text carries the hook and the facts',
   tryon: 'try-on: the person holds the product up to the camera first, then wears it in the same spot, one thing per shot (a turn, one part pulled toward the camera, the fabric up close, another variant), hard cuts on the beat; the talk (when there is talk) names the product and says each part as it is shown, the music carries the rest',
-  flatlay: 'flat lay: the product seen from straight above on a bed or the floor, only hands; the hands lay it out, then show it part by part (collar, sleeve, fastening, pocket, fabric, sole, strap), ending with it folded or laid out whole; the talk (when there is talk) goes part by part as the hands show each one'
+  flatlay: 'flat lay: the product seen from straight above on a bed or the floor, only hands; the hands lay it out, then show it part by part (collar, sleeve, fastening, pocket, fabric, sole, strap), ending with it folded or laid out whole; the talk (when there is talk) goes part by part as the hands show each one',
+  grwm: 'get ready with me: the person at the vanity doing the steps of getting ready in their real order, one step per shot, THIS product one of the steps and the longest one; the talk is casual chat to the camera about the day while doing each step',
+  balas: 'balas komentar: the question first as a comment on the screen, then the answer shown on camera with the product, one proof per shot; the talk answers like replying to a friend'
 };
-const FORM_OF = { tryon: 'tryon', flatlay: 'flatlay', demo: 'demo', tangan: 'demo', masalah: 'sebelumsesudah', pov: 'demo', unboxing: 'bongkar', haul: 'bongkar', beforeafter: 'sebelumsesudah', review: 'kamera', interview: 'kamera', podcast: 'kamera', seminar: 'kamera', detail: 'spill', listicle: 'spill', versus: 'sebelumsesudah', showcase: 'spill', ads: 'spill', asmr: 'montase', mirror: 'montase' };
+const FORM_OF = { grwm: 'grwm', balaskomen: 'balas', spill: 'montase', tryon: 'tryon', flatlay: 'flatlay', demo: 'demo', tangan: 'demo', masalah: 'sebelumsesudah', pov: 'demo', unboxing: 'bongkar', haul: 'bongkar', beforeafter: 'sebelumsesudah', review: 'kamera', interview: 'kamera', podcast: 'kamera', seminar: 'kamera', detail: 'spill', listicle: 'spill', versus: 'sebelumsesudah', showcase: 'spill', ads: 'spill', asmr: 'montase', mirror: 'montase' };
 /** The form of this video: its angle, or for UGC the lead (talking to the camera or showing the product in use). */
 export function formOf(o) {
   const x = o || {};
@@ -155,7 +157,7 @@ export function userPrompt(facts, opts) {
     hookTypeAvoid: o.avoid && o.avoid.length ? [...new Set(nearOf(o.avoid).map((p) => p.hookType).filter(Boolean))] : o.prevHookType || null,
     openingAvoid: o.avoid && o.avoid.length ? o.avoid.map((p) => opening(p.hook)).filter(Boolean) : o.prevHook ? opening(o.prevHook) : null,
     // the 2nd, 3rd … video of the same product: a new hook, another hook type, the angle above
-    videoOf: o.video ? { video: o.video, of: o.of, task: 'Another video of the same product. Use a hook type not in hookTypeAvoid, an opening not in openingAvoid, and tell it through the angle given above. Do not reuse lines of the earlier videos.', earlierHooks: (o.avoid || []).filter((p) => p.sibling).map((p) => p.hook), earlierSudut: [...new Set((o.avoid || []).filter((p) => p.sibling && p.focus).map((p) => p.focus))] } : null,
+    videoOf: o.video ? { video: o.video, of: o.of, task: 'Another video of the same product. Use a hook type not in hookTypeAvoid, an opening not in openingAvoid, and tell it through the angle given above. Do not reuse lines of the earlier videos.', earlierShots: (o.avoid || []).filter((p) => p.sibling && p.shots && p.shots.length).map((p) => p.shots), shotRule: 'Every scene action differs from the shots in earlierShots: another first shot, other moves and other spots of the room. A video that opens like an earlier one looks copied.', earlierHooks: (o.avoid || []).filter((p) => p.sibling).map((p) => p.hook), earlierSudut: [...new Set((o.avoid || []).filter((p) => p.sibling && p.focus).map((p) => p.focus))] } : null,
     sceneCount: sceneCount(o.duration),
     // the structure for this length (15 s = 5 beats, 20 s = 6): a guide the angle may override
     form: formOf(o),
@@ -165,8 +167,8 @@ export function userPrompt(facts, opts) {
     talent: angleTalent(o.angle, o.talent),
     // Output suara (stage.js speechOf): which scenes the saved person says to the camera, the rest is voice-over
     speech: o.silent ? 'NO WORDS: this video has no voice at all, nobody talks and there is no voice-over. Every vo is "" (the closing too). Tell it only with poses and movement; the screen text (2-4 words per scene) carries the message to a muted viewer.'
-      : o.speech === 'talk' ? 'The saved person says EVERY line on camera, face shown, looking into the phone lens. Write each action as that person holding or using the product while talking to the camera.'
-      : o.speech === 'mix' ? 'The saved person says the hook, kesan, ragu and cta lines on camera, face shown, looking into the phone lens; write those actions as the person talking to the camera with the product. The other scenes are voice-over over product shots: the person shows the product without talking.'
+      : o.speech === 'talk' ? 'The saved person says EVERY line on camera, face shown, looking into the lens. Write each action as that person holding or using the product while talking to the camera.'
+      : o.speech === 'mix' ? 'The saved person says the hook, kesan, ragu and cta lines on camera, face shown, looking into the lens; write those actions as the person talking to the camera with the product. The other scenes are voice-over over product shots: the person shows the product without talking.'
         : o.speech === 'vo' && o.talent === 'dna' ? 'Voice-over only: the saved person may be seen using the product but never talks to the camera; no line is written as said on camera.' : null,
     hooksWanted: Math.max(2, Number(o.hooks) || 0),
     // Mirror Selfie: this video's own moves, expressions and gestures (another set in every video)
@@ -334,7 +336,7 @@ export function applyRewrite(script, raw) {
 const wordCount = (t) => String(t || '').split(/\s+/).filter(Boolean).length;
 // formats that are mostly quiet on purpose (ASMR whispers, Mirror Selfie, Showcase): their lines are never lengthened
 // to fill a speaking clip, their word limits win
-const QUIET = ['asmr', 'mirror', 'showcase', 'tryon', 'flatlay'];
+const QUIET = ['asmr', 'mirror', 'showcase', 'tryon', 'flatlay', 'spill'];
 const fills = (opts) => !!(opts && opts.fillVoice && !QUIET.includes(opts.angle));
 const filler = (n) => Array(n).fill('x').join(' ');
 /** Seconds of the whole script said unhurried (the speech-fitted timeline of the Scene screen). */

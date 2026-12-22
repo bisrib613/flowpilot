@@ -10,6 +10,7 @@ import { askJSON } from "../knowledge/brain.js"
 import { amazonLink, asinOf, ctaPlatform, isAmazon, validTag } from "../knowledge/amazon.js"
 import { expressionTags } from "../knowledge/voices.js"
 import * as NX from "../knowledge/nexabot.js"
+import { roomKeyOf } from "../knowledge/sets.js"
 import { fetchPhotos } from "../reader"
 import { wmFrom } from "../render/draw.js"
 import { renderProduct } from "../render/merge"
@@ -103,9 +104,10 @@ export function promptFor(item: any, s0: any, slot: number, kind: "image" | "vid
   const sc = item.script.scenes
   const baseContext = X.contextFor(item)
   const scriptSetting = String((item.script && item.script.setting) || "").trim()
-  const context = scriptSetting && baseContext ? { ...baseContext, setting: scriptSetting } : baseContext
+  const context = scriptSetting && baseContext ? { ...baseContext, setting: scriptSetting, _fromScript: true } : baseContext
+  const rk = roomKeyOf(item)
   const opt: any = { talent: s.talent, voiceGender: s.voiceGender, notes: item.notes, language: langOf(s, item), context, format: s.promptFormat === "text" ? "text" : "json" }
-  opt.stage = ST.stageFor(angleOfItem(item), opt.context, { talent: s.talent, voiceGender: s.voiceGender, seed: item.id, speech: s.speech ? speechOf(s) : undefined })
+  opt.stage = ST.stageFor(angleOfItem(item), opt.context, { talent: s.talent, voiceGender: s.voiceGender, seed: item.id, roomKey: rk.key, roomN: rk.n, speech: s.speech ? speechOf(s) : undefined })
   opt.setLock = ST.placeLock(opt.context, opt.stage)
   opt.angle = angleOfItem(item) || ""
   if (directOf(s, item)) opt.direct = true
@@ -322,7 +324,7 @@ function count(ctx: EngineCtx): void {
 /** A Flow profile that is busy with another automation task (Flow Generation, Motion Control, an earlier job). */
 const FLOW_BUSY = /already has an automation task/i
 
-/** Reuse Rust's shared flow_estimate_cost (bulk_project::estimate_bulk_video_credits) — no duplicate formula in TS. */
+/** Reuse Rust's shared flow_estimate_cost (bulk_project::estimate_bulk_video_credits) with no duplicate formula in TS. */
 async function estimateFlowVideoCredits(model: string, quality: string, duration?: number): Promise<number> {
   const r = await tool<{ estimatedCreditsPerVideo?: number }>("flow_estimate_cost", {
     model,

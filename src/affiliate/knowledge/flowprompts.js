@@ -6,6 +6,7 @@ import { stageContext } from './stage.js';
 import { ANGLE_INFO } from './angles.js';
 import { speakable, deliveryOf, speechStyle, speechNeg } from './speech.js';
 import { absentLine } from './partlock.js';
+import { STOCK_ROOM_NEG } from './sets.js';
 
 // stage.js pieces (opts.stage): a cast (people talking on camera), a look (set, camera, sound) or none (the usual prompt)
 const hasCast = (st) => !!(st && st.cast && st.cast.length);
@@ -22,7 +23,9 @@ const directWho = (st, scene, o) => {
   return '';
 };
 const pick = (st, k, dflt) => (st && st[k] ? st[k] : dflt);
-const stNeg = (st) => (st && st.neg ? st.neg : []);
+// every picture: the stock AI room is a negative, and a look without its own negatives keeps camera gear out of frame
+const GEAR_NEG = 'a camera, tripod, phone stand, ring light or filming phone visible in frame';
+const stNeg = (st) => (st && st.neg ? st.neg : [GEAR_NEG]).concat(st && st.lock ? [] : [STOCK_ROOM_NEG]);
 const withExtra = (neg, extra) => (extra.length ? neg.replace(/\.\s*$/, '') + ', ' + extra.join(', ') + '.' : neg);
 const voiceNeg = (st, lang) => (st && st.speechNeg ? st.speechNeg : speechNeg(lang));
 const talkStyle = (st, lang) => (st && st.speech ? st.speech(lang) : speechStyle(lang));
@@ -109,7 +112,7 @@ function guardedContext(c, removed) {
 /** The framing of a shot: a podcast keeps one fixed two-shot (stage.fixedShot), the others follow the script. */
 const shotOf = (st, scene) => (st && st.fixedShot) || (scene && scene.shot) || 'medium';
 /** How the camera behaves in a clip: a static stage never moves (no zoom, no pan), the others move slowly. */
-const camMove = (st) => (st && st.staticCam ? 'The camera does not move at all: no zoom in, no zoom out, no pan, no push-in.' : 'Handheld phone camera held by a person: small natural hand movement, never a slow cinematic glide.');
+const camMove = (st) => (st && st.staticCam ? 'The camera does not move at all: no zoom in, no zoom out, no pan, no push-in.' : 'Handheld point of view: small natural hand movement, never a slow cinematic glide; the device filming is never in the picture.');
 /** The opening shot of real affiliate videos moves at once (a hand comes in, the product is used): never a still first second. */
 const hookGo = (s) => (s && s.fn === 'hook' ? ' The action is already under way in the first second; never a still opening.' : '');
 /** Podcast / Seminar: every clip starts from the same opening frame. */
@@ -140,16 +143,16 @@ export function imagePrompt(facts, scene, opts) {
         setting: o.setting || (c && c.setting) || 'a real home',
         same_set: o.setLock || null
       },
-      camera: shotOf(st, scene) + ' shot, ' + pick(st, 'camera', 'real phone-camera look, shallow depth'),
+      camera: shotOf(st, scene) + ' shot, ' + pick(st, 'camera', 'real everyday-video look, shallow depth'),
       lighting: light,
-      style: pick(st, 'style', 'photorealistic phone photo, not an illustration'),
+      style: pick(st, 'style', 'photorealistic everyday photo, not an illustration'),
       constraints: [CLEAN_FRAME].concat(sizeRule(c)),
       negative: negList(NEG_IMG).concat(neverOf(c), faceNeg(c, o.talent), stNeg(st))
     });
   }
   return [
     productLock(facts, o.notes),
-    'Vertical 9:16 ' + pick(st, 'style', 'photo') + ', ' + shotOf(st, scene) + ' shot, ' + light + ', ' + pick(st, 'camera', 'real phone-camera look, shallow depth') + '. ' + who + (scene.showsProduct === false ? 'in the room where the product is used.' : 'with ' + facts.shortName + ' clearly visible and in focus.'),
+    'Vertical 9:16 ' + pick(st, 'style', 'photo') + ', ' + shotOf(st, scene) + ' shot, ' + light + ', ' + pick(st, 'camera', 'real everyday-video look, shallow depth') + '. ' + who + (scene.showsProduct === false ? 'in the room where the product is used.' : 'with ' + facts.shortName + ' clearly visible and in focus.'),
     'Moment: ' + action + '.',
     o.setting ? 'Setting: ' + o.setting + '.' : st && st.setting ? 'Setting: ' + st.setting + '.' : '',
     o.setLock || '',
@@ -167,6 +170,7 @@ export function imagePrompt(facts, scene, opts) {
 const KIND_LOOK = {
   listicle: 'listicle: a quick list of reasons for THIS product only, every reason one clear shot of the product showing that point, brisk hard cuts between the points',
   versus: 'comparison: the usual way (a plain generic alternative or no product at all, never a named brand) shown first, then this product doing the same job, as separate shots with a hard cut and the same framing',
+  spill: 'a short spill clip of an affiliate account: the product held close to the camera in the hands at home, turned, opened or pressed once, one spot, no talking',
   interview: 'street interview: an interviewer holding a handheld microphone stops a passer-by on a real city sidewalk; the passer-by uses this product and shows it while answering; handheld camera, real street background, both faces shown'
 };
 export function kindOf(angle, talent) {
@@ -387,7 +391,7 @@ export function sheetPrompt(facts, scenes, opts) {
           under_photo: 'nothing: no words under or on the photo'
         };
       }),
-      camera: pick(st, 'camera', 'real phone-camera look') + ' in every panel photo',
+      camera: pick(st, 'camera', 'real everyday-video look') + ' in every panel photo',
       lighting: light + ', the same in every card',
       same_set: o.setLock ? o.setLock.replace(/ IN EVERY SHOT/, ' IN EVERY CARD') : null,
       style: 'Panel photos are real photos, not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly.',
@@ -408,7 +412,7 @@ export function sheetPrompt(facts, scenes, opts) {
     'CHIP ROW of rounded outlined boxes, each with a small line icon, a bold label and a value: ' + chips + '.',
     'PANEL GRID: ' + rows + ' row' + (rows > 1 ? 's' : '') + ' × ' + cols + ' column' + (cols > 1 ? 's' : '') + ' of equal cards with thin rounded borders; every card shows a different moment, ' + inCards + ', the same ' + facts.shortName + ' identical to the attached product photo and the same ' + (c ? c.setting : 'home location') + ' and light in every card.',
     panels.join('\n'),
-    'Panel photos: ' + pick(st, 'camera', 'real phone-camera look') + ', ' + light + ', not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly. No logo, watermark or social handle anywhere on the sheet.',
+    'Panel photos: ' + pick(st, 'camera', 'real everyday-video look') + ', ' + light + ', not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly. No logo, watermark or social handle anywhere on the sheet.',
     o.setLock ? o.setLock.replace(/ IN EVERY SHOT/, ' IN EVERY CARD') : '',
     contextLine(c),
     CLEAN_PANELS,
@@ -436,7 +440,7 @@ export function partVideoPrompt(facts, scenes, opts) {
   const task = 'Create ONE realistic vertical 9:16 ' + (kind ? '"' + kind.name + '"' : 'product review') + ' video of ' + clip + ' seconds that ' + (o.direct ? (many ? 'plays the ' + scenes.length + ' shots below in order as separate shots with natural hard cuts.' : 'plays the shot below as one continuous shot.') : many ? 'plays storyboard panels ' + scenes[0].n + '-' + scenes[scenes.length - 1].n + ' in order as separate shots with natural hard cuts.' : 'brings storyboard panel ' + scenes[0].n + ' to life as one continuous shot.');
   const refLine = o.direct ? DIRECT_REF : 'Use the attached storyboard image as the shot list and the exact visual reference: same ' + sameWho + 'product, location and lighting as its panels. The attached product photo is the exact product: same shape, colors, material, label text and size.';
   const outLine = o.direct ? 'Show only real photographic scenes full-frame: no titles, captions, numbers or any text.' : 'Show only the photographic scenes full-frame: never show the storyboard sheet itself, panel borders, numbers, timestamps, titles, chips, captions or any text.';
-  const camStyle = st && st.camera ? st.camera + ', ' + pick(st, 'light', 'natural home light') : 'handheld phone camera, natural home light, small natural hand movement';
+  const camStyle = st && st.camera ? st.camera + ', ' + pick(st, 'light', 'natural home light') : 'handheld point of view, natural home light, small natural hand movement';
   if (o.format === 'json') {
     const removed = [];
     const c = guardedContext(st ? stageContext(o.context, st) : o.context, removed);
@@ -452,7 +456,7 @@ export function partVideoPrompt(facts, scenes, opts) {
         time: fmt(sh.a) + '-' + fmt(last ? clip : Math.min(clip, sh.b)),
         panel: o.direct ? undefined : s.n,
         action: directWho(st, s, o) + (g.fields[i] || 'the product shown close up in frame') + hookGo(s),
-        camera: shotOf(st, s) + ' shot, ' + pick(st, 'camera', 'handheld phone camera, small natural hand movement'),
+        camera: shotOf(st, s) + ' shot, ' + pick(st, 'camera', 'handheld point of view, small natural hand movement'),
         voice: o.speak && line ? said(s, line) : 'none'
       };
     });

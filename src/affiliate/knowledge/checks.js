@@ -372,6 +372,17 @@ export function angleFindings(scenes, angle, facts) {
   const words = (t) => String(t || '').split(/\s+/).filter(Boolean).length;
   (scenes || []).forEach((s, i) => {
     const n = i + 1;
+    // reply to a comment: the question is shown without a made-up account
+    if (angle === 'balaskomen' && n === 1) {
+      const t = String(s.screen || '') + ' ' + String(s.vo || '');
+      const at = t.match(/@[\w.]+/);
+      if (at) out.push({ n, rule: 'balas komentar: tanpa nama akun atau @ buatan', phrase: at[0] });
+      if (!/\?/.test(t)) out.push({ n, rule: 'balas komentar: scene 1 berisi pertanyaan pembeli', phrase: s.screen || s.vo || '' });
+    }
+    // spill singkat: music only, one short reaction line on the hook
+    if (angle === 'spill' && words(s.vo) > 0) out.push({ n, rule: 'spill singkat: tanpa VO, musik saja', phrase: s.vo });
+    if (angle === 'spill' && n === 1 && words(s.screen) > 9) out.push({ n, rule: 'spill singkat: teks reaksi maksimal 9 kata', phrase: s.screen });
+    if (angle === 'spill' && n > 1 && words(s.screen) > 0) out.push({ n, rule: 'spill singkat: teks layar hanya di pembuka', phrase: s.screen });
     if (angle === 'showcase') {
       const m = String(s.action || '').match(/\b(hands?|fingers?|tangan|jari|person|people|woman|man|girl|boy|orang|wanita|pria|holds?|holding|memegang|pegang)\b/i);
       if (m) out.push({ n, rule: 'showcase: tanpa tangan atau orang, yang bergerak hanya kamera, cahaya atau produknya', phrase: m[0], field: 'aksi' });

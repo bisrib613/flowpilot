@@ -14,13 +14,13 @@ const RISKY = [
 export const PHYSICS = 'Physics and continuity: one continuous real-time shot; every hand keeps five fingers and the same grip; objects keep their count, shape, size and printed label, nothing appears, disappears or passes through anything; faces and outfits stay identical; the camera never jumps or drifts on its own.';
 // a storyboard part plays several panels as hard cuts: each shot is one take, the cuts themselves are wanted
 export const PHYSICS_SHOTS = 'Physics and continuity: every shot is one continuous real-time take with hard cuts between shots; every hand keeps five fingers and the same grip inside a shot; the product keeps its count, shape, size and printed label in every shot, nothing appears, disappears or passes through anything; the camera never jumps or drifts on its own.';
-export const NEG = ['morphing', 'extra fingers', 'warped hands', 'melting objects', 'objects popping in', 'warped or changing label text', 'face drift', 'sudden zoom', 'time jump', 'jitter', 'flicker'];
+export const NEG = ['tripod, phone stand or ring light visible in frame', 'morphing', 'extra fingers', 'warped hands', 'melting objects', 'objects popping in', 'warped or changing label text', 'face drift', 'sudden zoom', 'time jump', 'jitter', 'flicker'];
 
 // formats filmed on a locked-off tripod (podcast): any camera move is an anomaly there
 const MOVES = /\b(zoom(?:s|ing)?(?: in| out)?|push[- ]?in|pull[- ]?(?:back|out)|dolly|handheld|hand-held|micro-shake|camera shake|pans?\b|panning|tilts?\b|orbit|tracking|crane)\b/i;
 // "presses the lid open, then closes it": the clip keeps the first action (a second one = a second scene)
 const CHAIN = /^(.{12,}?)(?:,\s*|\s+)(?:and then|then|after that|followed by|lalu|kemudian|setelah itu)\s+\S/i;
-const STATIC = 'Camera: static locked-off tripod, no zoom, no push-in, no pan, no handheld movement.';
+const STATIC = 'Camera: a fixed view that never moves, no zoom, no push-in, no pan, no handheld movement.';
 
 /** Split into sentences without breaking "0:00-0:04" or "f/2". */
 function sentences(line) {
@@ -32,7 +32,7 @@ function guardLine(line, o, removed) {
   if (/^\s*(timeline|negative|clean frame|voice over|dialogue|audio)\b/i.test(line) || /"[^"]{4,}"/.test(line) && /voice|says|speaks|dialogue|lip/i.test(line)) return line;
   const kept = sentences(line).map((s) => {
     // a static format: sentences that move the camera go, the "no movement" ones stay
-    if (o.staticCamera && MOVES.test(s) && !/\bno (?:zoom|movement|camera movement|push|pan|handheld)|static locked-off tripod, no zoom/i.test(s)) { removed.push('camera move in a static format'); return ''; }
+    if (o.staticCamera && MOVES.test(s) && !/\bno (?:zoom|movement|camera movement|push|pan|handheld)|a fixed view that never moves, no zoom/i.test(s)) { removed.push('camera move in a static format'); return ''; }
     const hit = RISKY.find(([re]) => re.test(s));
     if (!hit) {
       const chain = !/^\s*(camera|cut|transition|handoff|last|cut-ready)\b/i.test(s) && s.match(CHAIN);
