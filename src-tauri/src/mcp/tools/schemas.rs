@@ -465,6 +465,11 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                         "minimum": 3,
                         "maximum": 10,
                         "description": "Optional clip duration in seconds for Omni video models (ignored for Veo 3.1 and generate_image)."
+                    },
+                    "min_credits": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Optional minimum Flow credits required on the active profile before submitting (checked before generation; fails with InsufficientCredits if below this threshold)."
                     }
                 },
                 "required": ["action"],
