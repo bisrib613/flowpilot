@@ -7,7 +7,7 @@ import { tool, type SessionPool } from "../browser"
 import { angles as A, caption as C, checks as K, compliance as CO, context as X, facts as F, flowPrompts as P, sales as S, script as W, stage as ST, visual as V } from "../knowledge"
 import * as PR from "../knowledge/produce.js"
 import { askJSON } from "../knowledge/brain.js"
-import { amazonLink, asinOf, ctaPlatform, isAmazon, validTag } from "../knowledge/amazon.js"
+import { ctaPlatform, isAmazon } from "../knowledge/amazon.js"
 import { expressionTags } from "../knowledge/voices.js"
 import * as NX from "../knowledge/nexabot.js"
 import { roomKeyOf } from "../knowledge/sets.js"
@@ -53,7 +53,7 @@ const speechOf = (s: any) => ST.speechOf(s)
 export const videosFor = (s: any, item: any) => Math.max(1, Math.min(MAX_VIDEOS, Number(item.videos) || Number(s.videosPerProduct) || 1))
 export const platformsOf = (s: any): string[] => (s.platform === "both" ? ["tiktok", "shopee"] : [s.platform || "tiktok"])
 export const langOf = (s: any, item: any) => item.language || (isAmazon(item.url) && s.amazonLanguage) || s.language || "Indonesia"
-export const durOf = (s: any, item: any) => (videosFor(s, item) > 1 ? FLOW_MAX : item.duration || s.duration || 20)
+export const durOf = (s: any, item: any) => item.duration || s.duration || 20
 export const flowLimit = (s: any) => Math.max(3, Math.min(FLOW_MAX, s && s.genEngine === "nexabot" ? FLOW_MAX : Number(s && s.flowAccountMax) || FLOW_MAX))
 export const partOpts = (s: any, item?: any) => Object.assign({ max: Math.min(Number(s.flowMaxClip) || 10, flowLimit(s)), count: s.partCount === "auto" ? 0 : Number(s.partCount) || 0 }, item ? { duration: durOf(s, item) } : {})
 export const formatForDuration = (fmt: string, dur: number, lim: number) => (dur <= (lim || FLOW_MAX) ? "full" : fmt === "full" || !fmt || fmt === "auto" ? "sequence" : fmt)
@@ -113,9 +113,12 @@ export function promptFor(item: any, s0: any, slot: number, kind: "image" | "vid
   if (directOf(s, item)) opt.direct = true
   const own = item.prompts && item.prompts[kind + ":" + slot]
   const p = plan(item, s)
+  // Mirror Selfie: the actions this prompt allows are the poses of its own scenes, not a fixed list
+  const poses = (scenes: any[]) => { if (opt.angle === "mirror" && opt.context) opt.context = { ...opt.context, _poses: scenes.map((x: any) => P.safeAction(x.action).action).filter(Boolean) } }
   if (p.kind === "scene") {
     const x = p.list.find((y: any) => y.slot === slot)
     if (!x) throw new Error("Scene " + slot + " tidak ada di naskah")
+    poses([x.scene])
     if (kind === "image") return { prompt: own || P.imagePrompt(item.facts, (x.frame ? p.list.find((y: any) => y.slot === x.frame) : x).scene, opt) }
     const vp = P.videoPrompt(item.facts, x.scene, { speak: p.speak, sharedFrame: !!p.shared, clip: x.clip, ...opt })
     if (s.genEngine === "nexabot") vp.prompt = PR.withRule(vp.prompt, PR.speechRule(s, item, [x.scene], p.speak, x.clip))
@@ -125,10 +128,12 @@ export function promptFor(item: any, s0: any, slot: number, kind: "image" | "vid
     const pt = p.parts.find((y: any) => y.sheet === slot)
     if (!pt) throw new Error("Lembar storyboard " + slot + " tidak ada")
     const scenes = p.oneSheet ? sc : pt.scenes.map((n: number) => sc[n - 1])
+    poses(scenes)
     return { prompt: own || P.sheetPrompt(item.facts, scenes, { all: sc, angle: item.angle, hookType: item.script.hookType, ...(p.oneSheet ? {} : { part: pt.part, of: pt.of }), ...opt }) }
   }
   const pt = p.parts.find((y: any) => y.video === slot)
   if (!pt) throw new Error("Part " + slot + " tidak ada")
+  poses(pt.scenes.map((n: number) => sc[n - 1]))
   const vp = P.partVideoPrompt(item.facts, pt.scenes.map((n: number) => sc[n - 1]), { max: p.full ? flowLimit(s) : partOpts(s).max, clip: pt.clip, speak: p.speak, ...opt })
   if (s.genEngine === "nexabot") vp.prompt = PR.withRule(vp.prompt, PR.speechRule(s, item, pt.scenes.map((n: number) => sc[n - 1]), p.speak, pt.clip))
   return { prompt: own || vp.prompt, clip: pt.clip }
@@ -144,12 +149,14 @@ export type EngineCtx = {
   root: string
   log: (line: string) => void
   step: (item: ProductItem, line: string) => void
+  /** a running line (a counter) for the run bar: not logged, not saved */
+  tick: (line: string) => void
   stopped: () => boolean
   save: () => Promise<void>
 }
 
 const slug = (t: string) => String(t || "produk").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "produk"
-export const productFolder = (n: number, item: any) => String(n).padStart(2, "0") + "-" + slug(item.facts?.shortName || item.facts?.name || "produk")
+export const productFolder = (n: number, item: any) => String(n).padStart(2, "0") + "-" + slug(item.facts?.shortName || item.facts?.name || "produk") + (item.variant > 1 ? `-v${item.variant}` : "")
 const stopCheck = (ctx: EngineCtx) => { if (ctx.stopped()) throw new Error("Dihentikan") }
 
 async function saveData(ctx: EngineCtx, relative: string, dataUrl: string): Promise<string> {
@@ -159,10 +166,17 @@ async function saveText(ctx: EngineCtx, relative: string, text: string): Promise
   return invoke<string>("affiliate_save_file", { root: ctx.root, relative, base64: null, text })
 }
 
+/** The product photos as data URLs again, from the files saved when the product was understood. */
+export async function loadPhotos(item: any): Promise<void> {
+  if ((item.photoData && item.photoData.length) || !item.photoFiles || !item.photoFiles.length) return
+  item.photoData = await Promise.all(item.photoFiles.map((path: string) => invoke<string>("affiliate_read_image", { path })))
+}
+
 /** Photos + context + angle + format (batch.js understandItem). */
 export async function understand(ctx: EngineCtx, item: any, n: number, prev: any): Promise<void> {
   const s = ctx.settings
   const folder = productFolder(n, item)
+  await loadPhotos(item)
   if (!item.photoFiles || !item.photoFiles.length) {
     ctx.step(item, "mengunduh foto produk")
     const photos = await fetchPhotos(((item.reading && item.reading.images) || []) as string[], 3)
@@ -197,8 +211,7 @@ export async function understand(ctx: EngineCtx, item: any, n: number, prev: any
   item.understood = true
 }
 
-/** Script + captions (batch.js scriptItem, without the sibling videos and line memory of Affiauto's batch). */
-// ---- store.js usedLines / usedMoves: lines and Mirror moves of recent videos, never said or posed again ------------------
+// ---- store.js usedLines: lines of recent videos, never said again ---------------------------------------------------------
 // (kept in localStorage like Affiauto's chrome.storage: a few hundred short strings)
 const memRead = (key: string): string[] => { try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : [] } catch { return [] } }
 const usedLines = () => memRead("flowpilot.affiliate.usedLines")
@@ -208,14 +221,6 @@ function rememberLines(lines: string[]): void {
   const have = usedLines().filter((x) => !add.includes(x))
   localStorage.setItem("flowpilot.affiliate.usedLines", JSON.stringify(have.concat(add).slice(-400)))
 }
-const usedMoves = () => memRead("flowpilot.affiliate.usedMoves")
-function rememberMoves(moves: string[]): void {
-  const add = Array.from(new Set((moves || []).filter(Boolean)))
-  if (!add.length) return
-  const have = usedMoves().filter((x) => !add.includes(x))
-  localStorage.setItem("flowpilot.affiliate.usedMoves", JSON.stringify(have.concat(add).slice(-60)))
-}
-
 /** batch.js scriptStale: the script no longer fits (talking mode, duration or format changed) → '' when it still fits. */
 export function scriptStale(s: any, item: any): string {
   if (!item || !item.script || item.video || !item.scriptFor) return ""
@@ -228,58 +233,94 @@ export function scriptStale(s: any, item: any): string {
   return Number(d) !== Number(dur) || (f === "full") !== full ? d + " dtk" : ""
 }
 
-export async function writeScript(ctx: EngineCtx, item: any, prev: any): Promise<void> {
-  const s = ctx.settings
+const shuffle = <T,>(list: readonly T[]): T[] => {
+  const a = list.slice()
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+  return a
+}
+const clock = (ms: number) => { const t = Math.floor(ms / 1000); return (t >= 60 ? `${Math.floor(t / 60)} mnt ` : "") + `${t % 60} dtk` }
+
+/** What the script stage needs to know for one video (batch.js scriptItem). */
+function scriptOptions(s: any, item: any, prevStyle: string | undefined): any {
   fitFormat(item, s)
-  const language = langOf(s, item)
-  const plats = platformsOf(s)
-  ctx.step(item, "menulis naskah")
-  const ask = async (system: string, user: string, images?: string[]) => (await askJSON(s, { system, user, maxTokens: 2400, log: ctx.log, ...(images ? { images } : {}) })).data
-  const scriptPhotos = s.readPhotos ? (item.photoData || []).filter((_: string, i: number) => item.photos[i]?.clean).slice(0, 2) : []
-  item.ctaStyle = C.pickCtaStyle(s.ctaStyle, item.n || 1, prev && prev.ctaStyle)
+  item.ctaStyle = C.pickCtaStyle(s.ctaStyle, (item.n || 1) + (item.variant || 1) - 1, prevStyle)
   if (item.ctaStyle === "cek" && (!s.ctaStyle || s.ctaStyle === "rotate")) { const c0 = X.contextFor(item); if (!/fashion|rumah|olahraga|otomotif/.test((c0 && c0.category) || "")) item.ctaStyle = "link" }
   if (item.ctaStyle === "cek" && !item.facts.facts.some((f: any) => /ukuran|dimensi|size|kapasitas/i.test(f.k + " " + f.v))) item.ctaStyle = "lembut"
   const full = item.chosenFormat === "full"
   const lim = flowLimit(s)
-  const fitSeconds = full ? P.clipLen(Math.min(durOf(s, item), lim), lim) : 0
-  // Amazon product with the user's Associates tracking ID: the clean product link with the tag goes into the caption
-  if (isAmazon(item.url) && !item.affiliate && s.amazonTag) {
-    const link = amazonLink(item.pageUrl && asinOf(item.pageUrl) ? item.pageUrl : item.url, s.amazonTag)
-    if (link) { item.affiliate = link; item.affAuto = true; ctx.log(String(item.n).padStart(2, "0") + " · link Amazon Associates: " + link) }
-    else ctx.log(String(item.n).padStart(2, "0") + " · link Amazon tidak dibuat: " + (validTag(s.amazonTag) ? "link produk tanpa kode ASIN (/dp/…)" : `Tracking ID "${s.amazonTag}" bukan format Associates (contoh: namakamu-20)`))
-  }
+  const duration = full ? Math.min(durOf(s, item), lim) : durOf(s, item)
   item.facts.sales = S.salesOf(s, item)
   // Mirror Selfie with Talking / VO off (Try-on, Flat lay unless on; ASMR always): poses only, no words
   const silent = silentOf(s, item)
-  const used = silent || s.lineMemory === false ? [] : usedLines().slice(-30)
-  // Mirror Selfie: this video's own choreography, away from the moves of recent videos
-  let choreo: any = null
-  if (item.angle === "mirror") choreo = ST.mirrorPlan(X.contextFor(item), item.facts.name, { seed: item.id + ":" + (item.variant || 1), avoid: usedMoves(), n: W.sceneCount(full ? Math.min(durOf(s, item), lim) : durOf(s, item)), face: s.talent === "dna" }).beats
-  const hadScript = !!item.script
-  const prevList = prev && prev.script ? [{ hook: prev.script.hook, angle: prev.script.angle, hookType: prev.script.hookType, sibling: false }] : []
-  const r: any = await W.writeScript(ask, item.facts, {
-    images: scriptPhotos, silent, choreo, usedLines: used, sales: item.facts.sales,
+  const context = X.contextFor(item)
+  return {
+    images: s.readPhotos ? (item.photoData || []).filter((_: string, i: number) => item.photos[i]?.clean).slice(0, 2) : [],
+    silent, usedLines: silent || s.lineMemory === false ? [] : usedLines().slice(-30), sales: item.facts.sales,
+    // Mirror Selfie: moves for a scene the brain left without an action
+    moves: item.angle === "mirror" ? ST.mirrorMoves(context, item.facts.name, { seed: Math.random(), n: W.sceneCount(duration) }) : null,
     affiliate: !!(s.captionAffiliate !== false && item.affiliate), ctaStyle: item.ctaStyle,
-    duration: full ? Math.min(durOf(s, item), lim) : durOf(s, item), fitSeconds,
-    fillVoice: full && audioModeOf(spokenSettings(s, item)) === "veo", language, platform: ctaPlatform(plats[0], item.url),
+    duration, fitSeconds: full ? P.clipLen(duration, lim) : 0,
+    fillVoice: full && audioModeOf(spokenSettings(s, item)) === "veo", language: langOf(s, item), platform: ctaPlatform(platformsOf(s)[0], item.url),
     angle: item.angle, talent: s.talent, voiceGender: s.voiceGender, speech: speechOf(s), expressions: voSourceOf(spokenSettings(s, item)) === "aistudio" ? expressionTags(s) : [],
-    hooks: Math.min(MAX_HOOKS, Number(s.hookVariants) || 0), context: X.contextFor(item),
-    prev: prevList.length ? prevList : null, avoid: null, video: 0, of: 0, lockAngle: false, focus: null,
-    prevHook: prev && prev.script && prev.script.hook, prevHookType: prev && prev.script && prev.script.hookType,
-  })
-  item.script = r.script
-  item.report = r.report
-  item.scriptState = r.state
-  if (r.script.moves) rememberMoves(r.script.moves)
-  if (!silent && s.lineMemory !== false) rememberLines(r.script.scenes.map((x: any) => x.vo))
-  item.scriptFor = durOf(s, item) + ":" + item.chosenFormat
-  // a script written again: the pictures, clips and voices of the old one are not used
-  if (hadScript && !item.video) { item.media = {}; item.flowProject = null; item.prompts = {} }
+    hooks: Math.min(MAX_HOOKS, Number(s.hookVariants) || 0), context,
+  }
+}
+
+/** The captions of a video from its script (again when its affiliate link came later). */
+export function writeCaptions(s: any, item: any): void {
   item.captions = {}
-  for (const p of plats) item.captions[p] = captionFor(s, item, p)
-  item.approved = s.runMode === "full" && r.state === "ok"
-  item.stage = r.state === "ok" ? "naskah" : "review"
-  item.reason = r.state === "ok" ? "" : "Naskah masih ada temuan setelah 2 kali tulis ulang"
+  for (const p of platformsOf(s)) item.captions[p] = captionFor(s, item, p)
+}
+
+/**
+ * Scripts + captions of the videos of one product, all written in ONE request to the brain. `made`: the product's
+ * videos that have a script already; `prev`: the last video of the product before. done(i, error) after each video.
+ */
+export async function writeScripts(ctx: EngineCtx, items: any[], made: any[], prev: any, done: (i: number, error: string) => void): Promise<void> {
+  const s = ctx.settings
+  await loadPhotos(items[0])
+  const siblings = made.filter((x) => x.script).map((x) => W.videoBrief(x.script))
+  const taken = new Set(siblings.map((x: any) => x.focus))
+  // a handful of sudut in a new order every time: written again, the same product starts from other ideas
+  const sudut = shuffle(A.FOCUS.filter((f: any) => !taken.has(f[1]))).slice(0, Math.max(8, items.length * 2))
+  const before = prev && prev.script ? [{ hook: prev.script.hook, angle: prev.script.angle, hookType: prev.script.hookType, sibling: false }] : []
+  let style: string | undefined = prev && prev.ctaStyle
+  const list = items.map((item) => {
+    item.photoData = items[0].photoData
+    const o = scriptOptions(s, item, style)
+    style = item.ctaStyle
+    return { ...o, sudut, prev: before.length ? before : null, avoid: siblings.length ? before.concat(siblings) : null, prevHook: before[0] && before[0].hook, prevHookType: before[0] && before[0].hookType }
+  })
+  const what = items.length > 1 ? `menulis ${items.length} konsep` : "menulis naskah"
+  ctx.step(items[0], what)
+  const t0 = Date.now()
+  const timer = window.setInterval(() => ctx.tick(`${what} · ${clock(Date.now() - t0)}`), 1000)
+  // several scripts in one answer: more room and more time for it
+  const ask = async (system: string, user: any, images?: string[], count = 1) => {
+    stopCheck(ctx)
+    return (await askJSON(s, { system, user, maxTokens: 2400 * count, timeoutMs: 240000 + (count - 1) * 90000, log: ctx.log, ...(images ? { images } : {}) })).data
+  }
+  try {
+    await W.writeScripts(ask, items[0].facts, list, (i: number, r: any) => {
+      const item = items[i]
+      if (r.error) { done(i, String((r.error as Error).message || r.error)); return }
+      const hadScript = !!item.script
+      item.script = r.script
+      item.report = r.report
+      item.scriptState = r.state
+      if (!r.script.silent && s.lineMemory !== false) rememberLines(r.script.scenes.map((x: any) => x.vo))
+      item.scriptFor = durOf(s, item) + ":" + item.chosenFormat
+      // a script written again: the pictures, clips and voices of the old one are not used
+      if (hadScript && !item.video) { item.media = {}; item.flowProject = null; item.prompts = {} }
+      writeCaptions(s, item)
+      item.approved = s.runMode === "full" && r.state === "ok"
+      item.stage = r.state === "ok" ? "naskah" : "review"
+      item.reason = r.state === "ok" ? "" : "Naskah masih ada temuan setelah 2 kali tulis ulang"
+      done(i, "")
+    })
+  } finally {
+    window.clearInterval(timer)
+  }
 }
 
 const FLOW_OUT = /credit|kredit|quota|kuota|limit|habis|exhausted|insufficient/i
@@ -687,7 +728,7 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string): P
   if (item.chosenFormat === "scene") hooksToMake(item, s).forEach(({ k }: any) => versions.push({ name: "video-hook" + hookLetter(k), hook: 200 + k }))
   if (versions.length > 1) versions[0].name = "video-hookA"
   const cta = sc[sc.length - 1].screen || "Detail di link"
-  item.videos = []
+  item.outputs = []
   for (const ver of versions) {
     stopCheck(ctx)
     ctx.step(item, "render " + ver.name)
@@ -697,11 +738,11 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string): P
       onProgress: (t: string) => t && ctx.step(item, t),
     })
     const out = await invoke<string>("affiliate_concat", { clips: [r.final], output: `${outDir}\\${ver.name}.mp4` })
-    item.videos.push(out)
+    item.outputs.push(out)
     if (r.square) { const sq = await invoke<string>("affiliate_concat", { clips: [r.square], output: `${outDir}\\${ver.name}-1x1.mp4` }); if (!item.square) item.square = sq }
   }
   // the main version is what step Posting sends
-  item.video = item.videos[0]
+  item.video = item.outputs[0]
 }
 
 /** Findings of the current script again (after the user edits a line in the review panel). */

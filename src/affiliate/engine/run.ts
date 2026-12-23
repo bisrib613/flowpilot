@@ -2,21 +2,33 @@
 // (Affiauto's batch order). State is kept on each product's `result`, saved after every step, so a stopped project goes
 // on where it stopped.
 import { tool } from "../browser"
-import type { Project, ProductItem } from "../projects"
+import { numbered, splitVideos, type Project, type ProductItem } from "../projects"
 import { getRuntime } from "../runtime"
-import { affiautoSettings, directOf, resetBudget, scriptStale, plan, produce, understand, writeScript, type EngineCtx } from "./video"
+import { affiautoSettings, directOf, loadPhotos, resetBudget, scriptStale, plan, produce, understand, videosFor, writeScripts, type EngineCtx } from "./video"
 
 export type RunHooks = {
   get: () => Project
   set: (patch: Partial<Project>) => void
   save: () => Promise<void>
   log: (line: string) => void
+  /** a line for the run bar only: not logged, not saved */
+  step: (line: string) => void
   stopped: () => boolean
 }
 
 /** The item the engine works on: the product's stored result plus what step ① read. */
 export function itemOf(p: ProductItem, n: number): any {
-  return { ...(p.result || {}), id: p.key, n, url: p.url, affiliate: p.affiliate, angle: (p.result as any)?.angle || p.angle, format: p.format, duration: p.duration, language: p.language, videos: p.videos, facts: (p.result as any)?.facts || p.facts, reading: p.reading, etalase: p.etalase }
+  const seed = p.seed || p.key
+  return { ...(p.result || {}), id: p.root ? `${seed}#v${p.variant}` : seed, variantOf: seed, variant: p.variant, n, url: p.url, affiliate: p.affiliate || p.affLink || "", angle: (p.result as any)?.angle || p.angle, format: p.format, duration: p.duration, language: p.language, videos: p.videos, facts: (p.result as any)?.facts || p.facts, reading: p.reading, etalase: p.etalase }
+}
+
+/** Every video of the list as the engine sees it, with its product number and label. */
+export const videoRows = (products: ProductItem[]) => numbered(products).map((x) => ({ ...x, it: itemOf(x.p, x.n) }))
+
+/** How many videos the project makes in all: products not split yet count with the videos they will get. */
+export function videoTotal(project: Project): number {
+  const s = { videosPerProduct: project.input.videosPerProduct }
+  return project.products.reduce((a, p) => a + (p.root || p.made ? 1 : videosFor(s, p)), 0)
 }
 
 /** The project's output folder: Download Folder\Affiliate\<project name>. */
@@ -35,8 +47,7 @@ export function creditEstimate(project: Project): { images: number; videos: numb
   const rt = getRuntime()
   const s = affiautoSettings(rt.settings(), project.input)
   let images = 0, videos = 0
-  project.products.forEach((p, i) => {
-    const it = itemOf(p, i + 1)
+  videoRows(project.products).forEach(({ it }) => {
     if (!it.script || it.video) return
     try {
       // batch.js costOf: real-photo scenes make nothing, a shared frame one image, Nexabot direct no image at all
@@ -56,72 +67,107 @@ export async function runProject(h: RunHooks): Promise<void> {
   const project0 = h.get()
   const s = affiautoSettings(rt.settings(), project0.input)
   const root = await projectRoot(project0)
-  const update = (key: string, item: any) => {
-    const project = h.get()
-    h.set({ products: project.products.map((p) => (p.key === key ? { ...p, result: { ...item, reading: undefined } } : p)) })
+  const rows = () => videoRows(h.get().products)
+  const rowOf = (key: string) => rows().find((x) => x.p.key === key)
+  // photoData is read from the saved photos when it is needed: five videos of a product do not store it five times
+  const kept = (item: any) => ({ ...item, reading: undefined, photoData: (item.photoFiles || []).length ? undefined : item.photoData })
+  const update = (key: string, item: any) => h.set({ products: h.get().products.map((p) => (p.key === key ? { ...p, result: kept(item) } : p)) })
+  const ctxFor = (key: string, holder: { item: any }): EngineCtx => {
+    const label = rowOf(key)?.label || ""
+    return {
+      pool: rt.pool,
+      settings: s,
+      root,
+      log: h.log,
+      step: (_p, line) => { holder.item.status = line; update(key, holder.item); h.log(`${label} · ${line}`) },
+      tick: (line) => h.step(`${label.slice(0, 2)} · ${line}`),
+      stopped: h.stopped,
+      save: async () => { update(key, holder.item); await h.save() },
+    }
   }
-  const ctxFor = (key: string, holder: { item: any }): EngineCtx => ({
-    pool: rt.pool,
-    settings: s,
-    root,
-    log: h.log,
-    step: (_p, line) => { holder.item.status = line; update(key, holder.item); h.log(`${String(holder.item.n).padStart(2, "0")} · ${line}`) },
-    stopped: h.stopped,
-    save: async () => { update(key, holder.item); await h.save() },
-  })
+  const paused = (msg: string) => /dihentikan/i.test(msg)
   try {
-    // 1. understand + script every product that was read
+    // 1. understand every product that was read, split it into its videos and write their scripts in one request
     let prev: any = null
-    const first = h.get().products
-    for (let i = 0; i < first.length; i++) {
-      const p = first[i]
+    for (const key of h.get().products.filter((p) => !p.root && p.status === "read").map((p) => p.key)) {
       if (h.stopped()) return
-      if (p.status !== "read") continue
-      const holder = { item: itemOf(p, i + 1) }
+      const first = rowOf(key)
+      if (!first) continue
+      const holder = { item: first.it }
       if (holder.item.status === "dijeda") holder.item.status = ""
-      const ctx = ctxFor(p.key, holder)
+      const fail = async (item: any, itemKey: string, label: string, msg: string) => {
+        item.error = msg
+        item.stage = "gagal"
+        item.status = ""
+        update(itemKey, item)
+        h.log(`${label} · gagal: ${msg}`)
+      }
       try {
-        if (!holder.item.understood) { await understand(ctx, holder.item, i + 1, prev); await ctx.save() }
-        // a script that no longer fits (talking mode, duration or format changed after it) is written again
-        const old = scriptStale(s, holder.item)
-        if (old) h.log(`${String(i + 1).padStart(2, "0")} · naskah ditulis untuk ${old} → ditulis ulang`)
-        if (!holder.item.script || old) { await writeScript(ctx, holder.item, prev); await ctx.save() }
-        holder.item.error = ""
+        if (!holder.item.understood) await understand(ctxFor(key, holder), holder.item, first.n, prev)
+        holder.item.status = ""
+        update(key, holder.item)
+        h.set({ products: splitVideos(h.get().products, key, videosFor(s, first.p)) })
+        await h.save()
       } catch (e) {
         const msg = String((e as Error).message || e)
         // Stop is a pause, not a failure: the next Generate goes on from here
-        if (/dihentikan/i.test(msg)) { holder.item.status = "dijeda"; update(p.key, holder.item); await h.save(); return }
-        holder.item.error = msg
-        holder.item.stage = "gagal"
-        h.log(`${String(i + 1).padStart(2, "0")} · gagal: ${holder.item.error}`)
+        if (paused(msg)) { holder.item.status = "dijeda"; update(key, holder.item); await h.save(); return }
+        await fail(holder.item, key, first.label, msg)
+        await h.save()
+        prev = holder.item
+        continue
       }
-      holder.item.status = ""
-      update(p.key, holder.item)
-      await h.save()
-      prev = holder.item
+      const family = rows().filter((x) => x.p.key === key || x.p.root === key)
+      // a script that no longer fits (talking mode, duration or format changed after it) is written again
+      const old = family.map((x) => scriptStale(s, x.it))
+      family.forEach((x, i) => { if (old[i]) h.log(`${x.label} · naskah ditulis untuk ${old[i]} → ditulis ulang`) })
+      const todo = family.filter((x, i) => !x.it.script || old[i])
+      if (todo.length) {
+        const lead = { item: todo[0].it }
+        const ctx = ctxFor(todo[0].p.key, lead)
+        const ready = new Set<string>()
+        try {
+          await writeScripts(ctx, todo.map((x) => x.it), family.filter((x) => !todo.includes(x)).map((x) => x.it), prev, (i, error) => {
+            const x = todo[i]
+            ready.add(x.p.key)
+            if (error) { void fail(x.it, x.p.key, x.label, error); return }
+            x.it.error = ""
+            x.it.status = ""
+            update(x.p.key, x.it)
+          })
+        } catch (e) {
+          const msg = String((e as Error).message || e)
+          const left = todo.filter((x) => !ready.has(x.p.key))
+          if (paused(msg)) { for (const x of left) { x.it.status = "dijeda"; update(x.p.key, x.it) } await h.save(); return }
+          for (const x of left) await fail(x.it, x.p.key, x.label, msg)
+        }
+        await h.save()
+      }
+      prev = family[family.length - 1].it
     }
     // 2. make the approved ones (Cek tiap langkah: only after "Setujui naskah")
-    const second = h.get().products
-    for (let i = 0; i < second.length; i++) {
-      const p = second[i]
+    for (const key of h.get().products.map((p) => p.key)) {
       if (h.stopped()) return
-      const holder = { item: itemOf(p, i + 1) }
+      const row = rowOf(key)
+      if (!row) continue
+      const holder = { item: row.it }
       if (!holder.item.script || holder.item.video || holder.item.stage === "gagal") continue
       if (!holder.item.approved) continue
-      if (/dihentikan/i.test(holder.item.error || "")) holder.item.error = ""
-      const ctx = ctxFor(p.key, holder)
+      if (paused(holder.item.error || "")) holder.item.error = ""
+      const ctx = ctxFor(key, holder)
       try {
-        await produce(ctx, holder.item, i + 1, h.get().character)
+        await loadPhotos(holder.item)
+        await produce(ctx, holder.item, row.n, h.get().character)
         holder.item.error = ""
-        h.log(`${String(i + 1).padStart(2, "0")} · video jadi`)
+        h.log(`${row.label} · video jadi`)
       } catch (e) {
         const msg = String((e as Error).message || e)
-        if (/dihentikan/i.test(msg)) { holder.item.status = "dijeda"; holder.item.error = ""; update(p.key, holder.item); await h.save(); return }
+        if (paused(msg)) { holder.item.status = "dijeda"; holder.item.error = ""; update(key, holder.item); await h.save(); return }
         holder.item.error = msg
-        h.log(`${String(i + 1).padStart(2, "0")} · berhenti: ${holder.item.error}`)
+        h.log(`${row.label} · berhenti: ${holder.item.error}`)
       }
       holder.item.status = ""
-      update(p.key, holder.item)
+      update(key, holder.item)
       await h.save()
     }
   } finally {

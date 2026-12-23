@@ -1,6 +1,7 @@
 //! Product photos and generated media for the Affiliate menu.
 //! - `affiliate_fetch_image`: downloads a product photo the shop page listed (images only, size-capped), because the
 //!   app page cannot read shop CDNs across origins. Returned as a data URL for the brain and Google Flow.
+//! - `affiliate_resolve_link`: reads where a Shopee short link leads from its redirect header, without opening the page.
 //! - `affiliate_save_file`: writes a finished file (video, picture, caption, fact sheet) into the project's output
 //!   folder, creating the folders; paths stay inside that folder.
 use std::path::{Component, Path, PathBuf};
@@ -110,6 +111,46 @@ pub async fn affiliate_fetch_image(url: String) -> Result<String, String> {
     tokio::task::spawn_blocking(move || fetch_image_blocking(&url)).await.map_err(|e| e.to_string())?
 }
 
+/// Shopee's short-link hosts, the only ones `affiliate_resolve_link` asks.
+pub(crate) fn is_short_link_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    matches!(host.as_str(), "s.shopee.co.id" | "s.shopee.com.my" | "shope.ee" | "shp.ee") || host.ends_with(".shp.ee")
+}
+
+fn resolve_link_blocking(url: &str) -> Result<String, String> {
+    let mut at: reqwest::Url = url.parse().map_err(|_| "Link tidak valid".to_string())?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+    // a short link may lead to another short link; the first other address is the answer and is never requested
+    for _ in 0..4 {
+        if at.scheme() != "https" || !at.host_str().is_some_and(is_short_link_host) {
+            return Err("Bukan link pendek Shopee".into());
+        }
+        let res = client.get(at.clone()).send().map_err(|e| format!("jaringan: {e}"))?;
+        let next = res
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| at.join(v).ok())
+            .ok_or("Link pendek tidak memberi alamat tujuan")?;
+        if !next.host_str().is_some_and(is_short_link_host) {
+            return Ok(next.to_string());
+        }
+        at = next;
+    }
+    Err("Link pendek berputar-putar".into())
+}
+
+/// Where a Shopee short link leads (its `Location` header).
+#[tauri::command]
+pub async fn affiliate_resolve_link(url: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || resolve_link_blocking(&url)).await.map_err(|e| e.to_string())?
+}
+
 /// `relative` (e.g. "01-rak-sepatu/caption.txt") joined under `root`, refusing anything that climbs out.
 pub(crate) fn safe_join(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let rel = Path::new(relative);
@@ -200,6 +241,18 @@ mod tests {
         assert_eq!(image_mime(b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
         assert_eq!(image_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
         assert_eq!(image_mime(b"<html>"), None);
+    }
+
+    #[test]
+    fn only_shopee_short_links_are_resolved() {
+        for ok in ["s.shopee.co.id", "S.Shopee.com.my", "shope.ee", "id.shp.ee"] {
+            assert!(is_short_link_host(ok), "{ok}");
+        }
+        for bad in ["shopee.co.id", "affiliate.shopee.co.id", "s.shopee.co.id.evil.com", "evilshp.ee", "localhost"] {
+            assert!(!is_short_link_host(bad), "{bad}");
+        }
+        assert!(resolve_link_blocking("https://example.com/x").is_err());
+        assert!(resolve_link_blocking("http://s.shopee.co.id/x").is_err());
     }
 
     #[test]

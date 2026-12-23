@@ -6,7 +6,7 @@ import { salesPrompt } from './sales.js';
 import { spokenCta, ctaScreen, CTA_ORDER } from './caption.js';
 import { contextText } from './context.js';
 import { timeline, speechSeconds, WORDS_PER_SECOND } from './flowprompts.js';
-import { isSpoken, speakerFor, mirrorAction } from './stage.js';
+import { isSpoken, speakerFor } from './stage.js';
 import { angleScript, angleTalent, isRotating } from './angles.js';
 import { stripTags } from './voices.js';
 import { captionVoice } from './postaff.js';
@@ -144,6 +144,34 @@ export function leadOf(o) {
 
 const opening = (hook) => (hook ? String(hook).split(/\s+/).slice(0, 3).join(' ') : '');
 
+/** Mirror Selfie: what the brain has to know to write the pose of every scene (the hook included) itself. */
+export function posesBrief(o) {
+  return {
+    rule: 'You write the action of every scene: ONE physical action that shows THIS item, planned from what it really is (its cut, fabric, parts, how it is worn). An expression or a free-hand gesture appears only when it belongs to that same action; never an extra one added to it, and never a generic pose with no link to the item (a finger snap, a peace sign, heart hands).',
+    hook: 'Scene 1 is the hook: the item is worn and seen from the first frame, already moving, and that action itself shows the hookType you picked (the problem, the result, or something that makes the viewer want the next shot). ' + (o && o.silent ? 'Nobody talks, so the action and the screen text carry the hook together.' : 'The first vo line is about what this action shows.'),
+    limits: 'One hand always holds the phone at the same height, so only the other hand is free. ' + (o && o.talent === 'dna' ? 'The face shows.' : 'The face stays hidden behind the phone, so no action depends on the face.') + ' The person stays in front of the mirror and keeps the same outfit.'
+  };
+}
+
+/** The sudut (what a video is about) the brain picks from. */
+const sudutList = (list) => (list || []).map((f) => ({ name: f[1], about: f[2] }));
+
+/** Several videos of one product written in one answer: what each one gets and how they differ. */
+export function videosBrief(list) {
+  const first = list[0];
+  const made = (first.avoid || []).filter((p) => p.sibling);
+  return {
+    count: list.length,
+    task: 'Write ' + list.length + ' different videos of this product in this ONE answer. Everything else in this message holds for each of them.',
+    differ: 'Plan all of them before writing. Each video is its own idea: another sudut, another hookType, another product detail or fact in the lead, another first shot and another set of screen texts. Two videos never share an opening line, an opening action or the same order of shots.',
+    sudut: sudutList(first.sudut),
+    sudutRule: 'Give every video its own sudut from the list, only one the FACTS support and that fits the angle; its hook and shots come from it.',
+    ...(made.length ? { alreadyMade: made.map((p) => ({ hook: p.hook, hookType: p.hookType, sudut: p.focus || '', shots: p.shots || [] })), alreadyMadeRule: 'These videos of the product exist already: the new ones differ from them the same way.' } : {}),
+    each: list.map((o, i) => ({ video: i + 1, closing: o.silent ? null : closingBrief(o) })),
+    return: 'Instead of one object return {"videos":[…]} with exactly ' + list.length + ' entries in the order of "each". Every entry is the WHOLE object of the Return shape, complete, plus "sudut" (the name you picked) as its first field.'
+  };
+}
+
 export function userPrompt(facts, opts) {
   const o = opts || {};
   return {
@@ -171,10 +199,11 @@ export function userPrompt(facts, opts) {
       : o.speech === 'mix' ? 'The saved person says the hook, kesan, ragu and cta lines on camera, face shown, looking into the lens; write those actions as the person talking to the camera with the product. The other scenes are voice-over over product shots: the person shows the product without talking.'
         : o.speech === 'vo' && o.talent === 'dna' ? 'Voice-over only: the saved person may be seen using the product but never talks to the camera; no line is written as said on camera.' : null,
     hooksWanted: Math.max(2, Number(o.hooks) || 0),
-    // Mirror Selfie: this video's own moves, expressions and gestures (another set in every video)
-    choreo: o.choreo ? { beats: o.choreo.map((b, i) => ({ scene: i + 1, move: b.move, expression: b.expression, gesture: b.gesture })), rule: 'Each scene action is its beat: the move, the expression and the gesture, in that order. The vo (if any) fits what the person does in that beat.' } : null,
+    ...(o.angle === 'mirror' ? { poses: posesBrief(o) } : {}),
+    // one video: a few sudut to choose from, so the same product written again starts from another idea
+    ...(o.sudut && o.sudut.length && !o.many ? { sudut: { choices: sudutList(o.sudut), rule: 'Pick the ONE sudut the FACTS support best and that fits the angle; the hook and the shots come from it. When none fits, use your own.' } } : {}),
     // the closing is written by the brain in the speaker's words: what to point to and where the link is
-    closing: o.silent ? null : closingBrief(o),
+    closing: o.silent || o.many ? null : closingBrief(o),
     // lines of earlier videos (any product): never said again, nor with a word swapped
     linesUsedBefore: !o.silent && o.usedLines && o.usedLines.length ? o.usedLines.slice(-60) : null,
     // AI Studio expression tags (Pengaturan → Suara): voiced before a line, never shown in subtitles
@@ -182,7 +211,8 @@ export function userPrompt(facts, opts) {
     hookTypes: HOOK_TYPES,
     // who leads this video: the picture (shots first, the voice names what is on screen) or the words (an opinion said to the camera)
     LEAD: leadOf(o),
-    PHOTOS: o.images && o.images.length ? 'The attached photos are the real product: plan the shots from what it really looks like (its parts, buttons, lid, label, colours, what is in the pack); never show or name a part it does not have.' : null
+    PHOTOS: o.images && o.images.length ? 'The attached photos are the real product: plan the shots from what it really looks like (its parts, buttons, lid, label, colours, what is in the pack); never show or name a part it does not have.' : null,
+    ...(o.many ? { videos: videosBrief(o.many) } : {})
   };
 }
 
@@ -223,7 +253,7 @@ export function normaliseScript(raw, facts, opts) {
   // ASMR: no voice at all, only the sounds of the product
   if (o.angle === 'asmr') scenes.forEach((s) => { s.vo = ''; delete s.expr; });
   const last = scenes[scenes.length - 1];
-  if (last.fn !== 'cta') scenes.push(Object.assign({ n: scenes.length + 1, fn: 'cta', vo: '', screen: '', action: 'the product rests in frame, hands still', shot: 'medium', showsProduct: true, hands: false }, isSpoken(o.angle) ? { speaker: speakerFor(o.angle, { fn: 'cta' }) } : {}));
+  if (last.fn !== 'cta') scenes.push(Object.assign({ n: scenes.length + 1, fn: 'cta', vo: '', screen: '', action: o.moves && o.moves.length ? '' : 'the product rests in frame, hands still', shot: 'medium', showsProduct: true, hands: false }, isSpoken(o.angle) ? { speaker: speakerFor(o.angle, { fn: 'cta' }) } : {}));
   const cta = scenes[scenes.length - 1];
   const question = String((raw && raw.question) || '').trim();
   // the ending follows the batch rotation (doc: not every video ends on "cek keranjang")
@@ -233,14 +263,14 @@ export function normaliseScript(raw, facts, opts) {
   const table = closingLines(style, question, o);
   Object.assign(cta, { vo: own || table.vo, screen: table.screen, ownClosing: !!own });
   if (o.silent) scenes.forEach((x) => { x.vo = ''; delete x.expr; });
-  // Mirror Selfie: the action of every scene is its beat of this video's choreography (no two videos move the same way)
-  if (o.choreo && o.choreo.length) scenes.forEach((x, i) => { const b = o.choreo[Math.min(i, o.choreo.length - 1)]; x.action = mirrorAction(b); });
+  // Mirror Selfie: the brain's own poses; a scene it left empty gets a move that fits the item
+  if (o.moves && o.moves.length) scenes.forEach((x, i) => { if (!x.action) x.action = o.moves[i % o.moves.length]; });
   if (!cta.action) cta.action = 'the product rests in frame, hands still';
   scenes.forEach((s, i) => { s.n = i + 1; });
   const t = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
   const setting = String((raw && raw.setting) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
   return {
-    ...(o.choreo && o.choreo.length ? { moves: o.choreo.map((b) => b.move) } : {}),
+    ...(raw && raw.sudut ? { sudut: String(raw.sudut).trim().slice(0, 80) } : {}),
     ...(setting ? { setting } : {}),
     ...(o.silent ? { silent: true } : { lead: /kata/i.test(String((raw && raw.lead) || '')) ? 'kata' : 'gambar', plan: t(raw && raw.plan) }),
     language: o.language || 'Indonesia', ctaStyle: o.ctaStyle || 'link', angle: o.lockAngle || (o.angle && !isRotating(o.angle)) ? String(o.angle || '') : String((raw && raw.angle) || o.angle || ''), hookType: String((raw && raw.hookType) || ''), hook: scenes[0].vo,
@@ -469,8 +499,43 @@ export async function writeScript(ask, facts, opts) {
   // the first write sees the product photos (when there are any): the shots are planned from what it really looks like
   let raw = await ask(systemPrompt(opts.language || 'Indonesia'), userPrompt(facts, opts), opts.images && opts.images.length ? opts.images : undefined);
   // an answer without scenes (cut off, or only a part of the JSON came back): asked once more before giving up
-  const noScenes = (r) => !r || !Array.isArray(r.scenes) || !r.scenes.some((x) => x && typeof x === 'object');
   if (noScenes(raw)) raw = await ask(systemPrompt(opts.language || 'Indonesia'), Object.assign(userPrompt(facts, opts), { IMPORTANT: 'The last answer had no "scenes" array. Return the WHOLE JSON object of the Return shape, with every scene in "scenes", nothing cut off.' }));
+  return finishScript(ask, raw, facts, opts);
+}
+const noScenes = (r) => !r || !Array.isArray(r.scenes) || !r.scenes.some((x) => x && typeof x === 'object');
+
+/**
+ * The scripts of several videos of one product from ONE request (list: the options of each video, same product and
+ * angle). Each answer is checked on its own and only a failing one is rewritten; a video missing from the answer is
+ * asked alone. done(i, { script, report, state } | { error }) is called as soon as a video is ready.
+ */
+export async function writeScripts(ask, facts, list, done) {
+  const first = list[0];
+  let got = [];
+  if (list.length > 1) {
+    let raw = null;
+    try { raw = await ask(systemPrompt(first.language || 'Indonesia'), userPrompt(facts, Object.assign({}, first, { many: list })), first.images && first.images.length ? first.images : undefined, list.length); }
+    // too long for this brain (cut off or not finished in time): the videos are written one by one instead
+    catch (e) { if (!/json|terlalu lama|timeout|timed out/i.test(String(e && e.message))) throw e; }
+    got = raw && Array.isArray(raw.videos) ? raw.videos : [];
+  }
+  const ready = [];
+  for (let i = 0; i < list.length; i++) {
+    // checked against the product's other videos: the ones made before and the ones of this answer
+    const avoid = (list[i].avoid || []).concat(ready);
+    const opts = Object.assign({}, list[i], { avoid: avoid.length ? avoid : null, prev: (list[i].prev || []).concat(avoid.filter((p) => p.sibling)) });
+    let r;
+    try { r = noScenes(got[i]) ? await writeScript(ask, facts, opts) : await finishScript(ask, got[i], facts, opts); }
+    catch (e) { if (/dihentikan|dibatalkan/i.test(String(e && e.message))) throw e; r = { error: e }; }
+    if (r.script) ready.push(videoBrief(r.script));
+    done(i, r);
+  }
+}
+/** What the next videos of the product need to know about one that is written. */
+export const videoBrief = (script) => ({ hook: script.hook, angle: script.angle, hookType: script.hookType, focus: script.sudut || '', sibling: true, shots: (script.scenes || []).map((s) => s.action).filter(Boolean).slice(0, 8) });
+
+/** The checks, rewrites and clip fit of one answer. */
+async function finishScript(ask, raw, facts, opts) {
   let script = normaliseScript(raw, facts, opts);
   // the script keeps the context it was written for: later checks (Naskah screen) read it from there
   if (opts.context) script.context = opts.context;

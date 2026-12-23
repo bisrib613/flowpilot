@@ -54,7 +54,7 @@ async function askOnce(deps: BrainDeps, kind: TextProvider, req: BrainRequest & 
     // same service, next profile on a limit or login wall
     for (;;) {
       try {
-        const r = await askWeb(deps.pool, kind, { system: req.system, user, images, temp: kind === "chatgptweb" ? s.gptTemp : kind === "geminiweb" ? s.gemTemp : true, signal: req.signal, log: req.log })
+        const r = await askWeb(deps.pool, kind, { system: req.system, user, images, temp: kind === "chatgptweb" ? s.gptTemp : kind === "geminiweb" ? s.gemTemp : true, signal: req.signal, log: req.log, timeoutMs: req.timeoutMs })
         return r.text
       } catch (e) {
         const msg = String((e as Error).message || e)

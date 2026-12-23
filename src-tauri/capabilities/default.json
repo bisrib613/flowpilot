@@ -78,6 +78,7 @@
     "allow-affiliate-nexabot-status",
     "allow-affiliate-allow-media",
     "allow-affiliate-fetch-image",
+    "allow-affiliate-resolve-link",
     "allow-affiliate-save-file",
     "allow-affiliate-concat",
     "allow-affiliate-media-duration",

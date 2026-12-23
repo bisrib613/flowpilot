@@ -62,6 +62,7 @@ fn main() {
                 "affiliate_api_ask",
                 "affiliate_browser",
                 "affiliate_fetch_image",
+                "affiliate_resolve_link",
                 "affiliate_save_file",
                 "affiliate_concat",
                 "affiliate_media_duration",

@@ -23,11 +23,23 @@ export type ProjectInput = {
   talk?: boolean
 }
 
-/** One product of the project: a link line (Affiauto TXT columns) and what was read from its page. */
+/** One video of the project: a link line (Affiauto TXT columns) and what was read from its page. A product with several
+ * videos has one item per video: the first carries the link line, the others point to it with `root`. */
 export type ProductItem = {
   key: string
   url: string
+  /** the affiliate link of the TXT column */
   affiliate: string
+  /** the affiliate link Flowpilot made (Shopee Custom Link, Amazon tag) or the pasted short link itself */
+  affLink?: string
+  /** 2nd, 3rd … video of a product: the key of the product's first item */
+  root?: string
+  /** which video of its product this is (1, 2, 3 …) */
+  variant?: number
+  /** a new one every time the product is added: rooms and other picks start fresh, not from the link */
+  seed?: string
+  /** on the first item: how many videos the product was split into */
+  made?: number
   angle: string
   duration: number
   language: string
@@ -169,7 +181,7 @@ export async function saveProject(project: Project): Promise<void> {
     : products.flatMap((p) => Object.values(((p.result as any)?.posts) || {}).map((x: any) => String(x && x.state)))
   const summary: ProjectSummaryCounts = {
     ...project.summary,
-    products: project.kind === "image" ? (project.postAff?.products || []).length : products.length,
+    products: project.kind === "image" ? (project.postAff?.products || []).length : products.filter((p) => !p.root).length,
     done: project.kind === "image" ? (project.postAff?.posts || []).length : products.filter((p) => p.result && (p.result as { video?: string }).video).length,
     posted: states.filter((x) => x === "terkirim").length,
     scheduled: states.filter((x) => x === "terjadwal" || x === "antre").length,
@@ -183,10 +195,67 @@ export function mergeProducts(current: ProductItem[], rows: { url: string; key: 
   const fromLinks = rows.map((r) => {
     const old = byKey.get(r.key)
     const line = { url: r.url, affiliate: r.affiliate, angle: r.angle, duration: r.duration, language: r.language, format: r.format, videos: r.videos }
-    return old ? { ...old, ...line } : { key: r.key, ...line, status: "new" as const }
-  })
+    // the product's other videos stay right behind it
+    return old
+      ? [{ ...old, ...line }, ...current.filter((p) => p.root === r.key).map((p) => ({ ...p, ...line }))]
+      : [{ key: r.key, ...line, variant: 1, seed: newSeed(), status: "new" as const }]
+  }).flat()
   // showcase products have no link line: they stay until removed with their own button
   return [...fromLinks, ...current.filter((p) => p.etalase)]
+}
+
+const newSeed = () => Math.random().toString(36).slice(2, 10)
+
+/** One video taken out of the list. When it was the product's first item, the next video carries the link line on. */
+export function removeProduct(products: ProductItem[], key: string): ProductItem[] {
+  const gone = products.find((p) => p.key === key)
+  const rest = products.filter((p) => p.key !== key)
+  const heir = gone && !gone.root ? rest.find((p) => p.root === key) : undefined
+  return heir ? rest.map((p) => (p === heir ? { ...p, key, root: undefined, made: gone!.made } : p)) : rest
+}
+
+/** The link lines of the products (TXT columns), as the user can edit them again. */
+export function linesOf(products: ProductItem[]): string {
+  return products.filter((p) => !p.etalase && !p.root)
+    .map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format, p.videos ? `video=${p.videos}` : ""].filter((x, i) => i === 0 || x).join(" | "))
+    .join("\n")
+}
+
+/** What a video inherits from the product's first one: everything read and understood, nothing made. */
+const SHARED = ["understood", "photoFiles", "photos", "notes", "context", "facts", "angle", "chosenFormat", "formatWhy"]
+
+/**
+ * The product's items for `want` videos. Only a changed number adds or removes videos (one deleted by the user stays
+ * deleted); a video that is already made is never removed.
+ */
+export function splitVideos(products: ProductItem[], rootKey: string, want: number): ProductItem[] {
+  const root = products.find((p) => p.key === rootKey)
+  if (!root || root.made === want) return products
+  const family = products.filter((p) => p.key === rootKey || p.root === rootKey)
+  const extra = family.filter((p) => p.root && !(p.result as any)?.video).slice(-Math.max(0, family.length - want))
+  const drop = new Set(family.length > want ? extra.map((p) => p.key) : [])
+  const result = Object.fromEntries(SHARED.filter((k) => (root.result as any)?.[k] !== undefined).map((k) => [k, (root.result as any)[k]]))
+  const top = Math.max(...family.map((p) => p.variant || 1))
+  const add = Array.from({ length: Math.max(0, want - (root.made ?? family.length)) }, (_, i): ProductItem => {
+    const variant = top + i + 1
+    return { ...root, key: `${rootKey}#v${variant}`, root: rootKey, variant, made: undefined, error: undefined, result: { ...result } }
+  })
+  const last = family[family.length - 1]
+  return products.flatMap((p) => {
+    const own = p.key === rootKey ? { ...p, made: want } : p
+    return [...(drop.has(p.key) ? [] : [own]), ...(p === last ? add : [])]
+  })
+}
+
+/** The list with the number of each product and the label of each video ("02", "02 · video 3"). */
+export function numbered(products: ProductItem[]): { p: ProductItem; n: number; label: string }[] {
+  const count = new Map<string, number>()
+  for (const p of products) count.set(p.root || p.key, (count.get(p.root || p.key) || 0) + 1)
+  const order = Array.from(count.keys())
+  return products.map((p) => {
+    const n = order.indexOf(p.root || p.key) + 1
+    return { p, n, label: String(n).padStart(2, "0") + (p.root || count.get(p.key)! > 1 ? ` · video ${p.variant || 1}` : "") }
+  })
 }
 
 export async function deleteProject(id: string): Promise<void> {
@@ -201,6 +270,8 @@ export function etalaseProduct(p: { id: string; name: string; price: string; img
     url: "",
     affiliate: "",
     ...defaults,
+    variant: 1,
+    seed: newSeed(),
     status: "read",
     etalase: { id: String(p.id || ""), name, price: String(p.price || "") },
     reading: { site: "Etalase TikTok", host: "tiktok.com", name, price: p.price || "", images: [p.img || p.thumb].filter(Boolean), specs: p.id ? [["Product ID", String(p.id)]] : [], description: "" },

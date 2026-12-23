@@ -9,7 +9,7 @@ import { askJSON } from "../knowledge/brain.js"
 import { searchPageCode } from "../knowledge/hunter.js"
 import { describeProduct } from "../knowledge/linkscan.js"
 import { buildFacts } from "../knowledge/facts.js"
-import { affUrl, cleanProduct, countryOf, COUNTRIES, fillAndReadCode, isLogin } from "../knowledge/shopeeaff.js"
+import { affUrl, cleanProduct, countryOf, COUNTRIES, fillAndReadCode, isLogin, onAff } from "../knowledge/shopeeaff.js"
 import { fetchPhotos, huntProducts, readProduct } from "../reader"
 import { slideVideoNative } from "../render/merge"
 
@@ -30,7 +30,7 @@ export type PaCtx = {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const stopCheck = (ctx: PaCtx) => { if (ctx.stopped()) throw new Error("Dihentikan") }
+const stopCheck = (ctx: Pick<PaCtx, "stopped">) => { if (ctx.stopped()) throw new Error("Dihentikan") }
 const saveData = (root: string, relative: string, dataUrl: string) => invoke<string>("affiliate_save_file", { root, relative, base64: dataUrl, text: null })
 const blobToDataUrl = (blob: Blob) => new Promise<string>((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob) })
 const keyDir = (p: any) => "postaff\\" + String(p.key || p.id).replace(/[^\w.-]+/g, "_").slice(0, 60)
@@ -82,29 +82,53 @@ async function readProductAff(ctx: PaCtx, card: any): Promise<any> {
   return product
 }
 
-/** Shopee Affiliate "Custom Link" in the Shopee profile, 5 links at a time (Affiauto shopeeaff.makeLinks). */
-export async function makeLinks(ctx: PaCtx, urls: string[]): Promise<Record<string, string>> {
+/** Opens Custom Link in the Shopee profile. The profile is logged in; Shopee may pass through its login page for a
+ * moment, so only the page it ends on counts. */
+async function openCustomLink(ctx: LinkCtx, c: string): Promise<void> {
+  const site = (COUNTRIES as any)[c].aff as string
+  await ctx.pool.session("shopee", affUrl(c))
+  let here = ""
+  for (let i = 0; i < 2; i++) {
+    stopCheck(ctx)
+    const ok = await ctx.pool.navigate("shopee", affUrl(c), `location.host === ${JSON.stringify(site)} && /custom_link/.test(location.pathname) && document.querySelector("textarea")`, 25000).then(() => true, () => false)
+    if (ok) return
+    here = await ctx.pool.eval<string>("shopee", "return location.href;").catch(() => "")
+    // logged in, but Shopee landed on another page of the affiliate site: once more
+    if (!onAff(here, c) || isLogin(here, c)) break
+  }
+  throw new Error(isLogin(here, c) ? `profil Shopee minta login ulang di ${site}` : `halaman Link Khusus ${site} tidak terbuka`)
+}
+
+type LinkCtx = Pick<PaCtx, "pool" | "log" | "stopped">
+
+/** Shopee Affiliate "Custom Link" in the Shopee profile, 5 links at a time (Affiauto shopeeaff.makeLinks). A round that
+ * fails is logged and the others go on; it throws only when no link was made at all. */
+export async function makeLinks(ctx: LinkCtx, urls: string[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {}
+  let failed = ""
   for (const c of Object.keys(COUNTRIES)) {
     const want = Array.from(new Set(urls.filter((u) => countryOf(u) === c).map(cleanProduct)))
     if (!want.length) continue
-    await ctx.pool.session("shopee", affUrl(c))
-    await ctx.pool.navigate("shopee", affUrl(c), "document.body && document.body.innerText.length > 50", 60000)
-    await sleep(1500)
-    const here = await ctx.pool.eval<string>("shopee", "return location.href;")
-    if (isLogin(here, c)) throw new Error(`Login dulu ke Shopee Affiliate (${(COUNTRIES as any)[c].aff}) di profil Shopee Flowpilot, lalu ulangi.`)
+    try { await openCustomLink(ctx, c) }
+    catch (e) { stopCheck(ctx); failed = (e as Error).message; ctx.log("link affiliate Shopee: " + failed); continue }
     for (let i = 0; i < want.length; i += 5) {
       stopCheck(ctx)
       const part = want.slice(i, i + 5)
-      ctx.log(`link affiliate Shopee: ${i + 1}–${i + part.length} dari ${want.length}`)
-      const r = await ctx.pool.eval<any>("shopee", fillAndReadCode(part), 60)
-      if (r && r.login) throw new Error("Login dulu ke Shopee Affiliate di profil Shopee Flowpilot, lalu ulangi.")
-      if (r && r.error) throw new Error("Shopee Affiliate: " + r.error)
-      if (!r || !r.links || r.links.length !== part.length) throw new Error(`Shopee Affiliate mengembalikan ${(r && r.links || []).length} link untuk ${part.length} produk`)
-      part.forEach((u, k) => { out[u] = r.links[k] })
+      const which = `${i + 1}–${i + part.length} dari ${want.length}`
+      ctx.log("link affiliate Shopee: " + which)
+      const r = await ctx.pool.eval<any>("shopee", fillAndReadCode(part), 60).catch((e) => ({ error: String((e as Error).message || e) }))
+      const links: string[] = (r && r.links) || []
+      // the page gives one link per line in the order of the input: another number cannot be matched to the products
+      if (links.length === part.length) part.forEach((u, k) => { out[u] = links[k] })
+      else {
+        failed = r && r.login ? "profil Shopee minta login ulang" : r && r.error ? String(r.error) : `${links.length} link untuk ${part.length} produk`
+        ctx.log(`link affiliate Shopee ${which} gagal: ${failed}`)
+        if (r && r.login) break
+      }
       await sleep(800)
     }
   }
+  if (failed && !Object.keys(out).length) throw new Error(failed)
   for (const u of urls) { const l = out[cleanProduct(u)]; if (l) { out[u] = out[u] || l; out[u.split("?")[0]] = out[u.split("?")[0]] || l } }
   return out
 }

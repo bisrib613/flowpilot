@@ -3,6 +3,8 @@
 // Prints one JSON object: every case's output (or its error). tests/affiliate-parity.cjs runs it on
 // src/affiliate/knowledge and compares with tests/fixtures/affiliate/parity.json, which was made once by running this
 // same file on Affiauto v07.1's own modules (src/panel/lib).
+// Wanted differences from Affiauto are in the fixture too: the brain writes the Mirror Selfie poses, and the "already
+// under way" line of the JSON video prompts is its own sentence.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';

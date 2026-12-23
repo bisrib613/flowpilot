@@ -115,6 +115,8 @@ const shotOf = (st, scene) => (st && st.fixedShot) || (scene && scene.shot) || '
 const camMove = (st) => (st && st.staticCam ? 'The camera does not move at all: no zoom in, no zoom out, no pan, no push-in.' : 'Handheld point of view: small natural hand movement, never a slow cinematic glide; the device filming is never in the picture.');
 /** The opening shot of real affiliate videos moves at once (a hand comes in, the product is used): never a still first second. */
 const hookGo = (s) => (s && s.fn === 'hook' ? ' The action is already under way in the first second; never a still opening.' : '');
+/** An action as one sentence with hookGo after it (JSON prompts have no full stop of their own). */
+const withHookGo = (action, s) => (hookGo(s) ? String(action).replace(/[\s.]+$/, '') + '.' + hookGo(s) : action);
 /** Podcast / Seminar: every clip starts from the same opening frame. */
 /** Nexabot · Ingredients to Video without a storyboard: the product photos (and the character sheet, last) are the only references. */
 export const DIRECT_REF = 'The attached images are photos of the exact product (the character sheet, when there is one, is the last image): same shape, colors, material, label text and size in every shot. Use them only as the reference for how the product looks; build the place, light and moments from the shot list below, never show the reference photos themselves, their plain background or a collage of them.';
@@ -216,7 +218,7 @@ export function videoPrompt(facts, scene, opts) {
         talent: st && st.talentLine ? st.talentLine : undefined,
         // one place for the whole video: a clip made from the product photos alone drew another room each time
         same_set: o.setLock || undefined,
-        shots: [{ time: '0:00-' + fmt(secs), action: 'One continuous action only: ' + directWho(st, scene, o) + (g.fields[0] || 'the product shown close up in frame') + hookGo(scene), camera: camMove(st), voice: line ? said(line) : 'none' }],
+        shots: [{ time: '0:00-' + fmt(secs), action: 'One continuous action only: ' + directWho(st, scene, o) + withHookGo(g.fields[0] || 'the product shown close up in frame', scene), camera: camMove(st), voice: line ? said(line) : 'none' }],
         audio: line ? talkStyle(st, o.language) + '; ' + voices(c) + '; ' + ambienceOf(st) + ', ' + musicOf(st) : silentAudio(st),
         physics: PHYSICS,
         constraints: [CLEAN_FRAME].concat(sizeRule(c)),
@@ -455,7 +457,7 @@ export function partVideoPrompt(facts, scenes, opts) {
       return {
         time: fmt(sh.a) + '-' + fmt(last ? clip : Math.min(clip, sh.b)),
         panel: o.direct ? undefined : s.n,
-        action: directWho(st, s, o) + (g.fields[i] || 'the product shown close up in frame') + hookGo(s),
+        action: directWho(st, s, o) + withHookGo(g.fields[i] || 'the product shown close up in frame', s),
         camera: shotOf(st, s) + ' shot, ' + pick(st, 'camera', 'handheld point of view, small natural hand movement'),
         voice: o.speak && line ? said(s, line) : 'none'
       };

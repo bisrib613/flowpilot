@@ -1,12 +1,12 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useMemo, useRef, useState } from "react"
 import { generateVideos, postingOf, publishVideos, unsentKeys } from "../../affiliate/engine/pipeline"
-import { creditEstimate, itemOf, projectRoot } from "../../affiliate/engine/run"
+import { creditEstimate, projectRoot, videoRows, videoTotal } from "../../affiliate/engine/run"
 import { affiautoSettings, directOf, plan, promptFor, scriptStale, silentOf } from "../../affiliate/engine/video"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
 import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
 import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
-import { etalaseProduct, mergeProducts, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
+import { etalaseProduct, linesOf, mergeProducts, removeProduct, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
 import { stateText } from "../../affiliate/publish"
 import { huntProducts } from "../../affiliate/reader"
 import { getRuntime } from "../../affiliate/runtime"
@@ -27,7 +27,6 @@ const RUN_MODES = [["full", "Full auto"], ["review", "Cek naskah dulu"]] as cons
 /** Content types where the people may talk or stay silent (Affiauto's "Talking / VO" switch). */
 const TALK_ANGLES = ["mirror", "tryon", "flatlay"]
 
-const pad = (n: number) => String(n).padStart(2, "0")
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
 
 async function downscale(file: File, max = 1280): Promise<string> {
@@ -142,7 +141,7 @@ export default function VideoProject({ project, change, head }: Props) {
   const run = useRun(project.id)
   const busy = run.busy
   const dests = useDests(false)
-  const [text, setText] = useState(() => project.products.filter((p) => !p.etalase).map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format].filter((x, i) => i === 0 || x).join(" | ")).join("\n"))
+  const [text, setText] = useState(() => linesOf(project.products))
   const [report, setReport] = useState("")
   const [open, setOpen] = useState<string | null>(null)
   const [panel, setPanel] = useState<"" | "hunt" | "showcase">("")
@@ -161,7 +160,7 @@ export default function VideoProject({ project, change, head }: Props) {
     setReport([`${parsed.rows.length} link terbaca`, parsed.dupes.length ? `${parsed.dupes.length} dobel dibuang` : "", parsed.invalid.length ? `${parsed.invalid.length} baris bukan link` : ""].filter(Boolean).join(" · "))
   }
 
-  const rows = useMemo(() => project.products.map((p, i) => ({ p, it: itemOf(p, i + 1), n: i + 1 })), [project.products])
+  const rows = useMemo(() => videoRows(project.products), [project.products])
   const credits = creditEstimate(project)
   const unread = project.products.filter((p) => p.status !== "read" && !p.etalase).length
   const waiting = rows.filter((x) => x.it.script && !x.it.approved && !x.it.video).length
@@ -301,7 +300,7 @@ export default function VideoProject({ project, change, head }: Props) {
 
           {rows.length > 0 && (
             <ul className="affiliate-project-list">
-              {rows.map(({ p, it, n }) => {
+              {rows.map(({ p, it, label }) => {
                 const name = it.facts?.shortName || it.reading?.name || it.etalase?.name || hostOf(p.url)
                 const badge = badgeOf(p, it, busy)
                 const pr = progressOf(it, s)
@@ -309,7 +308,7 @@ export default function VideoProject({ project, change, head }: Props) {
                 return (
                   <li key={p.key} className="affiliate-product">
                     <div className="affiliate-row-head">
-                      <strong className="affiliate-name">{pad(n)} {name}</strong>
+                      <strong className="affiliate-name">{label} {name}</strong>
                       <span className={`affiliate-state is-${badge.tone}`}>{badge.text}</span>
                     </div>
                     <div className="affiliate-chips">
@@ -336,9 +335,9 @@ export default function VideoProject({ project, change, head }: Props) {
                         </label>
                       )}
                       {!busy && <button type="button" className="secondary" onClick={() => {
-                        const products = project.products.filter((x) => x.key !== p.key)
+                        const products = removeProduct(project.products, p.key)
                         change({ products })
-                        setText(products.filter((x) => !x.etalase).map((x) => x.url).join("\n"))
+                        setText(linesOf(products))
                       }}>Hapus</button>}
                     </div>
                     {open === p.key && it.script && <ScriptPanel it={it} />}
@@ -350,7 +349,7 @@ export default function VideoProject({ project, change, head }: Props) {
                         const media = { ...(r.media || {}) }
                         drop.forEach((k) => delete media[k])
                         // a new picture or clip means a new render
-                        const again = drop.length ? { video: undefined, videos: undefined, square: undefined, stage: undefined } : {}
+                        const again = drop.length ? { video: undefined, outputs: undefined, square: undefined, stage: undefined } : {}
                         setProduct(p.key, { result: { ...r, prompts, media, ...again } })
                       }} />
                     )}
@@ -408,7 +407,7 @@ export default function VideoProject({ project, change, head }: Props) {
         run={run}
         label="Generate"
         disabled={project.products.length === 0 || (input.talent === "dna" && !project.character)}
-        hint={[`${done}/${project.products.length} jadi`, unread ? `${unread} link belum dibaca` : "", credits.images + credits.videos > 0 ? `±${credits.images} gambar + ${credits.videos} klip` : ""].filter(Boolean).join(" · ")}
+        hint={[`${done}/${videoTotal(project)} video jadi`, unread ? `${unread} link belum dibaca` : "", credits.images + credits.videos > 0 ? `±${credits.images} gambar + ${credits.videos} klip` : ""].filter(Boolean).join(" · ")}
         onGenerate={generate}
         onStop={() => stopRun(project.id)}
         left={

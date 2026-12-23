@@ -190,7 +190,8 @@ const LOOKS = {
     camera: 'a mirror-selfie view: the frame is the phone screen pointed at a tall full-length mirror, the reflection shows the whole person holding the phone; the phone stays at the same height, no zoom, no pan',
     style: 'real phone photo of a mirror reflection, not an illustration',
     settingFor: (c, size, k, room) => (c && c._fromScript && onePlace(c.setting) ? onePlace(c.setting) : room('bedroom')) + ', seen in a mirror; the person stands about two steps in front of it',
-    actionsFor: (c, size, kindOf) => MIRROR_ACTS[kindOf] .concat(MIRROR_ACTS.all),
+    // the poses of the script itself (promptFor puts them on the context), the table only for a video without them
+    actionsFor: (c, size, kindOf) => (c && c._poses && c._poses.length ? c._poses : MIRROR_ACTS[kindOf].concat(MIRROR_ACTS.all)),
     personFor: (talent) => (talent === 'dna'
       ? { who: 'The same person as in the attached character sheet, seen in the mirror, the phone held at chest height so the face shows, wearing the product as part of the outfit, ', startWho: ', the same person in the mirror, the same outfit', inCards: 'the same person in the mirror in every card, the phone at chest height, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, the saved character, seen in the mirror with the phone at chest height, the same outfit.' }
       : { who: 'One person seen in the mirror, the phone held in front of the face so the face is hidden, the whole outfit visible, wearing the product, ', startWho: ', the same person in the mirror, face hidden behind the phone, the same outfit', inCards: 'the same person in the mirror in every card, face hidden behind the phone, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, seen in the mirror, the phone always in front of the face (the face never shows), the same outfit.' }),
@@ -291,10 +292,8 @@ const mirrorKind = (c) => {
       : /hijab|kerudung|jilbab|pashmina|khimar|scarf|syal/.test(t) ? 'hijab' : 'clothes';
 };
 
-// ---------- Mirror Selfie choreography: a different set of moves, expressions and gestures in every video ----------
-// Moves per kind of item (each shows the product its own way), expressions for a face that shows (saved character) or
-// is hidden behind the phone (body language only), and free-hand gestures. Each video gets its own pick, seeded by the
-// video and kept away from the moves of earlier videos, so two videos of one product never move the same way.
+// ---------- Mirror Selfie: moves for a scene the brain left without an action ----------
+// The poses are written by the brain (script.js posesBrief). These moves per kind of item only fill an empty one.
 const MOVES = {
   dress: ['a slow twirl so the skirt of the dress flares out, then stops facing the mirror', 'takes two small steps toward the mirror, the hem swaying', 'pinches the side of the skirt and lifts it a little to show how it falls', 'sways the hips side to side once so the fabric moves', 'a half turn to show the back of the dress over the shoulder', 'stands on tiptoe for a moment, the dress hanging straight'],
   bottom: ['one leg forward, the knee bent, to show the cut of the pants from hip to ankle', 'a side step to show the leg width, then back', 'turns to the side and slides the free hand down the thigh to show the fit', 'squats down halfway and stands up again, the fabric stretching with the move', 'lifts one heel and turns the ankle to show the hem length', 'walks two slow steps in place so the legs of the pants move'],
@@ -309,9 +308,6 @@ const MOVES = {
   clothes: ['sits on the edge of the bed, then stands up', 'looks down at the outfit for a moment, then back to the phone', 'weight on one leg, the free hand on the hip', 'a half turn to the side to show the silhouette, then back to the front', 'steps closer to the mirror to show one detail of the product at waist height', 'walks two steps toward the mirror and stops']
 };
 const COMMON_MOVES = ['weight on one leg, the free hand on the hip', 'the free hand runs through the hair', 'a small bounce on the toes to the beat', 'leans one shoulder against the mirror frame', 'steps out of the frame and back in'];
-const EXPR_FACE = ['a soft closed-mouth smile', 'a wide happy grin', 'a playful raised eyebrow', 'a calm confident look into the lens', 'a little laugh at the reflection', 'a pleased nod with the lips pressed together', 'a surprised "oh" face that turns into a smile', 'a shy smile with the eyes down', 'a cheeky wink', 'a relaxed sleepy smile', 'a proud chin-up look', 'a dreamy look to the side'];
-const EXPR_BODY = ['the shoulders bounce as if laughing', 'a playful tilt of the head', 'a confident chin-up stance', 'a shy shrug of one shoulder', 'a happy little sway', 'the head nods to the beat', 'a relaxed exhale, the shoulders dropping', 'a proud straight-back stance', 'a cheeky hip pop', 'a calm still stance'];
-const GESTURES = ['a peace sign beside the phone', 'tucks the hair behind one ear', 'a thumbs-up toward the mirror', 'a hand on the chest', 'smooths the fabric with the palm', 'a small wave with the fingers', 'snaps the fingers once', 'points down at the outfit', 'brushes a speck off the shoulder', 'hands the shape of a heart near the phone', 'fixes the cuff of the sleeve', 'taps the hip twice to the beat'];
 
 /** Which way a fashion item is shown in a mirror selfie (its kind of moves). */
 export const mirrorMoveKind = (c, name) => {
@@ -324,25 +320,14 @@ export const mirrorMoveKind = (c, name) => {
 };
 const seeded = (seed) => { let h = 2166136261; for (const ch of String(seed || 'x')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; };
 const shuffled = (list, rnd) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-/**
- * The choreography of one Mirror Selfie video: n beats of { move, expression, gesture }, the moves fitting the item,
- * none twice in the video, moves of earlier videos (avoid) left out while others remain. face = the face shows.
- */
-export function mirrorPlan(c, name, opts) {
+/** n different moves that fit the item, for scenes without an action of their own (one continuous move each). */
+export function mirrorMoves(c, name, opts) {
   const o = opts || {};
   const rnd = seeded(o.seed);
-  const kind = mirrorMoveKind(c, name);
-  const avoid = new Set(o.avoid || []);
-  const own = shuffled(MOVES[kind] || MOVES.clothes, rnd), common = shuffled(COMMON_MOVES, rnd);
-  const fresh = own.filter((m) => !avoid.has(m)).concat(common.filter((m) => !avoid.has(m)));
-  const moves = fresh.concat(own.filter((m) => avoid.has(m)), common.filter((m) => avoid.has(m)));
-  const ex = shuffled(o.face ? EXPR_FACE : EXPR_BODY, rnd), ge = shuffled(GESTURES, rnd);
-  const n = Math.max(1, Number(o.n) || 5);
-  return { kind, beats: Array.from({ length: n }, (_, i) => ({ move: moves[i % moves.length], expression: ex[i % ex.length], gesture: ge[i % ge.length] })) };
+  const moves = shuffled(MOVES[mirrorMoveKind(c, name)] || MOVES.clothes, rnd).concat(shuffled(COMMON_MOVES, rnd));
+  // "then" would cut the shot in the Flow prompt
+  return Array.from({ length: Math.max(1, Number(o.n) || 5) }, (_, i) => moves[i % moves.length].replace(/,?\s*then\b/g, ' and'));
 }
-/** One beat as the action of a scene. */
-// one continuous beat ("then" would cut the shot in the Flow prompt): the move, the expression, the free-hand gesture
-export const mirrorAction = (b) => (b.move + ', ' + b.expression + ', ' + b.gesture).replace(/,?\s*then\b/g, ' and');
 
 const g = (gender) => (gender === 'male' ? 'man' : 'woman');
 const pron = (gender) => (gender === 'male' ? 'his' : 'her');

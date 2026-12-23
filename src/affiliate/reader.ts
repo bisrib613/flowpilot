@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core"
 import type { BrowserService, SessionPool } from "./browser"
 import { READ_PRODUCT_PAGE, readingSig } from "./knowledge/linkscan.js"
 import { searchPageCode, searchUrl } from "./knowledge/hunter.js"
+import { isShort, productOf } from "./knowledge/shopeeaff.js"
 
 export type PageReading = {
   url?: string
@@ -86,13 +87,28 @@ async function settle(pool: SessionPool, svc: BrowserService, signal?: AbortSign
   }
 }
 
+/** The product page behind a Shopee short link, read from its redirect header (the link itself is not opened, so no
+ * page loads with an affiliate code); a link whose redirect does not name a product is opened as it is. */
+async function productUrl(url: string): Promise<string> {
+  if (!isShort(url)) return url
+  const to = await invoke<string>("affiliate_resolve_link", { url }).catch(() => "")
+  if (productOf(to)) return productOf(to)
+  // a redirect that carries the product address in its query
+  let inner = ""
+  try { inner = (decodeURIComponent(to.split("?").slice(1).join("?")).match(/https?:\/\/[^\s"'&]+/) || [""])[0] } catch { /* not encoded text */ }
+  return productOf(inner) || url
+}
+
 /** Reads the product behind `url` → Affiauto's reading shape ({ name, description, specs, variants, images, … }). */
 export async function readProduct(pool: SessionPool, url: string, log: (s: string) => void = () => undefined, signal?: AbortSignal): Promise<PageReading> {
   if (!/^https?:\/\//i.test(url)) throw new Error("Link produk harus diawali https://")
   const svc = await resolveReaderService(pool, url)
   log("membuka halaman produk…")
-  await pool.session(svc, url)
-  await pool.eval(svc, `location.assign(${JSON.stringify(url)}); return true;`)
+  const page = await productUrl(url)
+  // a new session opens on the page itself; opening it again would load (and count) the link twice
+  const had = !!pool.current(svc)
+  await pool.session(svc, page)
+  if (had) await pool.eval(svc, `location.assign(${JSON.stringify(page)}); return true;`)
   await sleep(1200)
   await settle(pool, svc, signal)
   log("membaca data produk…")

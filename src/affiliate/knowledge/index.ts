@@ -29,6 +29,8 @@ export type BrainRequest = {
   user: string | object
   images?: string[]
   maxTokens?: number
+  /** how long a web brain may take to answer (default 4 minutes) */
+  timeoutMs?: number
   signal?: AbortSignal
   log?: (line: string) => void
   onProgress?: (event: unknown) => void
