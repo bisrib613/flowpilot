@@ -63,15 +63,20 @@ fn next_key_helps(message: &str) -> bool {
     ["429", "401", "403", "rate", "quota", "limit", "invalid api key", "insufficient", "credit", "billing"].iter().any(|w| m.contains(w))
 }
 
-fn http() -> Result<reqwest::blocking::Client, String> {
+/// Seconds to wait: a long answer (several scripts in one request) takes longer than the usual 4 minutes.
+pub(crate) fn wait_secs(max_tokens: Option<u32>) -> u64 {
+    u64::from(max_tokens.unwrap_or(0) / 25).clamp(240, 1500)
+}
+
+fn http(max_tokens: Option<u32>) -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .timeout(std::time::Duration::from_secs(240))
+        .timeout(std::time::Duration::from_secs(wait_secs(max_tokens)))
         .build()
         .map_err(|e| e.to_string())
 }
 
-fn post_json(url: &str, headers: &[(&str, String)], body: &Value) -> Result<Value, String> {
-    let mut req = http()?.post(url).header("content-type", "application/json");
+fn post_json(url: &str, headers: &[(&str, String)], body: &Value, max_tokens: Option<u32>) -> Result<Value, String> {
+    let mut req = http(max_tokens)?.post(url).header("content-type", "application/json");
     for (k, v) in headers {
         req = req.header(*k, v);
     }
@@ -100,13 +105,23 @@ fn ask_compat(kind: &str, key: &str, ask: &ApiAsk) -> Result<String, String> {
         messages.push(json!({ "role": "system", "content": ask.system }));
     }
     messages.push(json!({ "role": "user", "content": user }));
-    let body = json!({
+    let mut body = json!({
         "model": ask.model,
         "messages": messages,
         "response_format": { "type": "json_object" },
-        "max_tokens": ask.max_tokens.unwrap_or(4000).min(8000),
+        "max_tokens": ask.max_tokens.unwrap_or(4000),
     });
-    let v = post_json(url, &[("authorization", format!("Bearer {key}"))], &body)?;
+    let headers = [("authorization", format!("Bearer {key}"))];
+    let v = match post_json(url, &headers, &body, ask.max_tokens) {
+        // a model with a smaller output limit than asked: its own maximum
+        Err(e) if e.starts_with("400") && e.to_ascii_lowercase().replace('_', " ").contains("max tokens") => {
+            if let Some(b) = body.as_object_mut() {
+                b.remove("max_tokens");
+            }
+            post_json(url, &headers, &body, ask.max_tokens)?
+        }
+        other => other?,
+    };
     v.pointer("/choices/0/message/content").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "jawaban kosong".to_string())
 }
 
@@ -127,7 +142,7 @@ fn ask_gemini(key: &str, ask: &ApiAsk) -> Result<String, String> {
         body["systemInstruction"] = json!({ "parts": [{ "text": ask.system }] });
     }
     let url = format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent");
-    let v = post_json(&url, &[("x-goog-api-key", key.to_string())], &body)?;
+    let v = post_json(&url, &[("x-goog-api-key", key.to_string())], &body, ask.max_tokens)?;
     let text: String = v
         .pointer("/candidates/0/content/parts")
         .and_then(Value::as_array)
@@ -149,7 +164,7 @@ async fn ask_claude(key: &str, ask: &ApiAsk) -> Result<String, String> {
     }
     content.push(ask.user.as_str().into());
     let model = if ask.model.is_empty() { DEFAULT_CLAUDE_MODEL.to_string() } else { ask.model.clone() };
-    let mut params = MessageCreateParams::new(model.as_str(), [MessageParam::user(content)], i64::from(ask.max_tokens.unwrap_or(16000)));
+    let mut params = MessageCreateParams::new(model.as_str(), [MessageParam::user(content)], i64::from(ask.max_tokens.unwrap_or(16000).min(20000)));
     if !ask.system.is_empty() {
         params = params.system(ask.system.as_str());
     }

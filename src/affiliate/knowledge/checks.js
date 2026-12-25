@@ -19,6 +19,8 @@ const SLOP = [
   ['pembuka acara', /(selamat (pagi|siang|sore|malam),? (semuanya|semua|teman-teman|bapak|ibu)|(hari ini|pada kesempatan (ini|kali ini)),? (kita|saya|aku) (akan|mau) (membahas|bahas|ngebahas|ngobrolin)|bapak ibu sekalian|terima kasih atas waktunya|boleh minta waktunya|apa pendapat (kamu|anda|kakak) (tentang|soal|mengenai)|bisa (ceritakan|diceritakan|cerita) sedikit|welcome back to|today we('| a)re (going to )?talk)/i],
   // the stock lines of affiliate copy an AI reaches for when it has nothing concrete to say (any product, any video)
   ['klise jualan', /(^|[^\p{L}])(siap menemani|menemani (hari|hari-hari|aktivitas|harimu|tidurmu)|teman setia|sahabat (terbaik|setia)|pilihan (yang )?(tepat|terbaik|cerdas)|solusi (yang )?(tepat|terbaik|cerdas)|tampil (lebih )?(percaya diri|pede|stylish|kece|maksimal|menawan)|makin (kece|stylish|pede|percaya diri|menawan)|kece badai|auto (cakep|cantik|ganteng|rapi|kece|glowing|wangi|pede)|level up|upgrade (penampilan|gaya|outfit|look)|outfit andalan|item andalan|nyaman banget dipakai|nyaman dipakai seharian|bikin betah|the best banget|juara banget|kualitas (juara|sultan|bintang lima)|sekelas (mall|butik|branded)|gak bakal nyesel|dijamin puas|tidak akan menyesal|serasa (sultan|di hotel)|bikin (hari|harimu) (makin|lebih))(?=$|[^\p{L}])/iu],
+  // the stock line of a format step (GRWM scripts all said these): rewritten from the product and the story
+  ['kalimat template', /(^|[^\p{L}])(rapi(kan|in) rambut( dulu)?|rambut (aku |ku)?(kurapikan|dirapikan|dirapiin|rapiin|aku ikat|kuikat|diikat) dulu|kurapikan dulu|look-?nya jadi( nih)?|look jadi|kelihatan rapi|keliatan rapi|temenin aku (siap|siap-siap|prepare)|simpan buat ide( outfit)?|pas dipakai ngikutin badan|bikin tampilan (kelihatan |keliatan |jadi )?(rapi|fresh|kece))(?=$|[^\p{L}])/iu],
   ['elaborasi titik dua', /(^|[.!?]\s+|^\s*)(intinya|hasilnya|kesimpulannya|singkatnya|pokoknya|faktanya|rahasianya|kuncinya|the point|bottom line|the result)\s*:/i],
   ['frasa template AI',/(^|[^\p{L}])(bayangkan( kalau| jika)?|nah,? ini dia|inilah (dia|jawabannya|solusinya)|ini dia solusinya|bikin hidup( jadi)? lebih (mudah|praktis|gampang)|hidup jadi lebih (mudah|praktis)|ternyata eh ternyata|worth it banget|beneran (ngebantu|membantu) banget|si produk ini|produk satu ini|imagine (if|a))(?=$|[^\p{L}])/iu]
 ];
@@ -214,6 +216,32 @@ export function usedLineFindings(scenes, used) {
   return out;
 }
 
+// ---------- videos with no voice (ASMR, spill, Try-on / Flat lay / Mirror Selfie with Talking / VO off) ----------
+const TALKING = /(^|[^\p{L}])(talk(s|ing)?|speak(s|ing)?|says?|saying|lip ?sync\w*|mouth(s|ing)?|narrat\w*|bicara|berbicara|ngomong|mengucap\w*|menjelaskan|sambil bilang)(?=$|[^\p{L}])/iu;
+const STILL = /(^|[^\p{L}])(holding|holds|hold|standing|stands|sitting|sits|posing still|diam|memegang|pegang|berdiri|duduk|menghadap)(?=$|[^\p{L}])/iu;
+const MOVE = /(^|[^\p{L}])(turn\w*|spin\w*|twirl\w*|step\w*|walk\w*|lift\w*|rais\w*|pull\w*|slid\w*|glid\w*|open\w*|unfold\w*|fold\w*|press\w*|tap\w*|smooth\w*|brush\w*|run\w*|swing\w*|bounc\w*|lean\w*|reach\w*|zip\w*|button\w*|ti(e|es|ed|ing)|roll\w*|pour\w*|shak\w*|drop\w*|plac\w*|put\w*|sets?|tuck\w*|adjust\w*|flip\w*|rotat\w*|tilt\w*|push\w*|zoom\w*|pan(s|ning)?|dolly|mov\w*|cut\w*|peel\w*|tear\w*|unbox\w*|sway\w*|wip\w*|spray\w*|dab\w*|pat(s|ted|ting)?|swip\w*|bring\w*|clos\w*|show\w*|reveal\w*|lower\w*|draw\w*|squeez\w*|stretch\w*|wav\w*|nod\w*|point\w*|touch\w*|stroke\w*|sweep\w*|half turn|putar\w*|berputar|memutar|melangkah|langkah|mengangkat|angkat|diangkat|menarik|tarik|ditarik|membuka|buka|dibuka|melipat|lipat|dilipat|menekan|tekan|merapikan|rapikan|mengusap|usap|mengayun\w*|membungkuk|meraih|memasang|pasang|menyemprot\w*|menepuk|menunjuk\w*|tunjuk|mendekat\w*|menjauh|menggeser|geser|menuang|mengocok|menaruh|taruh|meletakkan|membalik|balik|dibalik|mengibas\w*|bergoyang|berjalan|menyentuh|sentuh|mengancing\w*|menutup|tutup|memotong|merobek|menyusuri|mengeluarkan|keluarkan|memasukkan|mengikat|menyibak|melepas|menggulung|menurunkan|mengelus|menyisipkan|menjentik\w*)(?=$|[^\p{L}])/iu;
+const wordSet = (t) => new Set(String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter((w) => w.length > 2));
+/**
+ * A video with no voice sells by movement: no scene where somebody talks, no still shot ("holding the product") with
+ * no move in it, no move used twice. The closing shot is
+ * left to its own rules. → findings on the scene action (field aksi).
+ */
+export function motionFindings(scenes) {
+  const out = [];
+  const list = (scenes || []).map((s, i) => ({ s, n: i + 1, w: wordSet(s.action) }));
+  list.forEach(({ s, n, w }) => {
+    const a = String(s.action || '');
+    if (!a.trim()) { if (s.fn !== 'cta') out.push({ n, field: 'aksi', rule: 'video tanpa suara: aksi kosong, tulis satu gerakan', phrase: '' }); return; }
+    const talk = a.match(TALKING);
+    if (talk) out.push({ n, field: 'aksi', rule: 'video tanpa suara: orangnya tidak bicara, ganti dengan gerakan', phrase: talk[2] });
+    if (s.fn !== 'cta' && STILL.test(a) && !MOVE.test(a)) out.push({ n, field: 'aksi', rule: 'video tanpa suara: aksi diam, tulis gerakan (dari mana ke mana, cepat atau pelan, bagian produk yang terlihat)', phrase: a.slice(0, 80) });
+    if (s.fn === 'cta' || w.size < 3) return;
+    const twin = list.find((x) => x.n < n && x.s.fn !== 'cta' && x.w.size >= 3 && (() => { let both = 0; for (const t of w) if (x.w.has(t)) both++; return both / (w.size + x.w.size - both) >= 0.75; })());
+    if (twin) out.push({ n, field: 'aksi', rule: 'video tanpa suara: gerakan sama dengan scene ' + twin.n + ', pakai gerakan lain', phrase: a.slice(0, 80) });
+  });
+  return out;
+}
+
 export function repeatFindings(script, prev) {
   if (!prev) return [];
   const all = Array.isArray(prev) ? prev.filter(Boolean) : [prev];
@@ -372,9 +400,20 @@ export function angleFindings(scenes, angle, facts) {
   const words = (t) => String(t || '').split(/\s+/).filter(Boolean).length;
   (scenes || []).forEach((s, i) => {
     const n = i + 1;
+    // reply to a comment: the question is shown without a made-up account
+    if (angle === 'balaskomen' && n === 1) {
+      const t = String(s.screen || '') + ' ' + String(s.vo || '');
+      const at = t.match(/@[\w.]+/);
+      if (at) out.push({ n, rule: 'balas komentar: tanpa nama akun atau @ buatan', phrase: at[0] });
+      if (!/\?/.test(t)) out.push({ n, rule: 'balas komentar: scene 1 berisi pertanyaan pembeli', phrase: s.screen || s.vo || '' });
+    }
+    // spill singkat: music only, one short reaction line on the hook
+    if (angle === 'spill' && words(s.vo) > 0) out.push({ n, rule: 'spill singkat: tanpa VO, musik saja', phrase: s.vo });
+    if (angle === 'spill' && n === 1 && words(s.screen) > 9) out.push({ n, rule: 'spill singkat: teks reaksi maksimal 9 kata', phrase: s.screen });
+    if (angle === 'spill' && n > 1 && words(s.screen) > 0) out.push({ n, rule: 'spill singkat: teks layar hanya di pembuka', phrase: s.screen });
     if (angle === 'showcase') {
-      const m = String(s.action || '').match(/\b(hands?|fingers?|tangan|jari|person|people|woman|man|girl|boy|orang|wanita|pria|holds?|holding|memegang|pegang)\b/i);
-      if (m) out.push({ n, rule: 'showcase: tanpa tangan atau orang, yang bergerak hanya kamera, cahaya atau produknya', phrase: m[0], field: 'aksi' });
+      const m = String(s.action || '').match(/\b(face|wajah|muka|person|people|woman|man|girl|boy|orang|wanita|pria|smiles?|tersenyum|model)\b/i);
+      if (m) out.push({ n, rule: 'showcase: hanya tangan, tanpa wajah atau orang', phrase: m[0], field: 'aksi' });
     }
     if (angle === 'asmr' && words(s.vo) > 0) out.push({ n, rule: 'ASMR: tanpa voice, tanpa bicara atau bisikan', phrase: s.vo });
     if (angle === 'mirror') {
@@ -504,7 +543,9 @@ export function checkScript(script, facts, prev, context) {
   const vos = (script.scenes || []).map((s) => s.vo || '');
   const c = context || script.context || null;
   // before the product is shown (hook / talk about the old way) a "gak direkomendasikan" is about that way, not the product
-  const firstReveal = (script.scenes || []).findIndex((s) => s.fn === 'reveal');
+  // formats without a reveal scene (versus, masalah...) show the product from the first scene after the hook
+  const revealAt = (script.scenes || []).findIndex((s) => s.fn === 'reveal');
+  const firstReveal = revealAt >= 0 ? revealAt : Math.max(0, (script.scenes || []).findIndex((s) => s.fn !== 'hook'));
   const names = nameWords(facts);
   const aboutOther = (s, i) => firstReveal > i && !names.some((w) => new RegExp('(^|[^\\p{L}])' + w + '($|[^\\p{L}])', 'iu').test(String(s.vo || '')));
   const byScene = (script.scenes || []).map((s, i) => ({ n: i + 1, findings: [...(s.fn === 'ragu' || s.fn === 'kesan' || s.fn === 'poin' ? contradictFindings(s.vo, facts || {}) : []), ...(downTalk(s.vo) && !aboutOther(s, i) ? [{ rule: 'menjelekkan produk', phrase: downTalk(s.vo) }] : []), ...(downTalk(s.screen) ? [{ rule: 'menjelekkan produk', phrase: downTalk(s.screen), field: 'teks layar' }] : []), ...slopFindings(s.vo), ...claimFindings(s.vo, facts), ...screenTextFindings(s.screen, s.vo), ...slopFindings(s.screen), ...claimFindings(s.screen, facts), ...(s.fn === 'cta' ? [] : contextFindings(s, c, facts))] }));

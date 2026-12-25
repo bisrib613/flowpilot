@@ -1,7 +1,7 @@
 // Open projects and their runs, outside React: a run (reading links, scripts, Flow, render, posting) keeps going when
 // the user switches menu or project, and the page shows it again when it comes back. Only Stop ends a run.
 import { useEffect, useState } from "react"
-import { loadProject, saveProject, type Project } from "./projects"
+import { loadProject, modernProject, saveProject, type Project } from "./projects"
 
 type Listener = () => void
 const projects = new Map<string, Project>()
@@ -14,7 +14,9 @@ const notifyAll = () => anyListeners.forEach((fn) => fn())
 export async function openProject(id: string): Promise<Project> {
   const have = projects.get(id)
   if (have) return have
-  const p = await loadProject(id)
+  // an old project moves its log into the project folder now; when that fails it still opens
+  const read = await loadProject(id)
+  const p = await modernProject(read).catch(() => read)
   if (!projects.has(id)) projects.set(id, p)
   return projects.get(id)!
 }

@@ -1066,6 +1066,8 @@ struct FlowToolArgs {
     quality: Option<String>,
     #[serde(default)]
     duration: Option<u32>,
+    #[serde(default)]
+    min_credits: Option<u64>,
 }
 
 pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value, String> {
@@ -1183,6 +1185,7 @@ pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value,
             model,
             quality,
             duration: parsed.duration,
+            min_credits: parsed.min_credits,
             output_path,
         };
         let worker_app = app.clone();

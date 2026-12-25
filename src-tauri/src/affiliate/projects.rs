@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager, Runtime};
@@ -12,7 +13,12 @@ static STORE_LOCK: Mutex<()> = Mutex::new(());
 
 const ROOT: &str = "affiliate";
 const SETTINGS_FILE: &str = "settings.json";
+/// Projects made before the log moved into the project folder; each one moves there on its next save.
 const PROJECTS_DIR: &str = "projects";
+/// The only thing kept here about a project: its id and its folder.
+const FOLDERS_FILE: &str = "project-folders.json";
+/// The project's own log, in the project folder: settings, status and paths.
+const LOG_FILE: &str = "proyek.json";
 /// Upper bound for one saved file, so a runaway state never fills the disk.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -44,6 +50,126 @@ fn write_if_changed(file: &Path, value: &Value) -> Result<bool, String> {
     }
     crate::atomic_store::write(file, &bytes)?;
     Ok(true)
+}
+
+type Folders = BTreeMap<String, PathBuf>;
+
+fn read_folders(root: &Path) -> Result<Folders, String> {
+    match read_json(&root.join(FOLDERS_FILE))? {
+        Some(v) => serde_json::from_value(v).map_err(|_| "Daftar folder proyek rusak".to_string()),
+        None => Ok(Folders::new()),
+    }
+}
+
+fn write_folders(root: &Path, folders: &Folders) -> Result<(), String> {
+    let value = serde_json::to_value(folders).map_err(|e| e.to_string())?;
+    write_if_changed(&root.join(FOLDERS_FILE), &value).map(|_| ())
+}
+
+/// A project name as a folder name.
+pub(crate) fn folder_name(name: &str) -> String {
+    let clean: String = name.chars().map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { ' ' } else { c }).collect();
+    let short: String = clean.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
+    // Windows drops a dot or space at the end of a folder name
+    let short = short.trim_end_matches(['.', ' ']);
+    if short.is_empty() { "Proyek".into() } else { short.into() }
+}
+
+/// The folder of a new project under `base`: its name, or "name (2)" when another project lives there. A folder with
+/// files but no log (made by an older Flowpilot, or by the user) is used as it is.
+fn free_folder(base: &Path, name: &str, id: &str, folders: &Folders) -> PathBuf {
+    let name = folder_name(name);
+    let taken = |dir: &Path| {
+        folders.iter().any(|(other, d)| other != id && d.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()))
+            || dir.join(LOG_FILE).exists()
+    };
+    let mut dir = base.join(&name);
+    let mut n = 2;
+    while taken(&dir) {
+        dir = base.join(format!("{name} ({n})"));
+        n += 1;
+    }
+    dir
+}
+
+/// Pengaturan → folder hasil, else Download Folder\Affiliate.
+fn base_folder<R: Runtime>(app: &AppHandle<R>, root: &Path) -> Result<PathBuf, String> {
+    let settings = read_json(&root.join(SETTINGS_FILE))?.unwrap_or(Value::Null);
+    let custom = settings.get("folder").and_then(Value::as_str).map(str::trim).filter(|f| !f.is_empty()).map(PathBuf::from);
+    match custom {
+        Some(dir) if dir.is_absolute() => Ok(dir),
+        _ => Ok(crate::download_settings::folder(app)?.join("Affiliate")),
+    }
+}
+
+/// The project's folder, chosen once: renaming the project later does not move it.
+fn project_dir(root: &Path, id: &str, name: &str, base: impl FnOnce() -> Result<PathBuf, String>) -> Result<PathBuf, String> {
+    let mut folders = read_folders(root)?;
+    if let Some(dir) = folders.get(id) {
+        return Ok(dir.clone());
+    }
+    let dir = free_folder(&base()?, name, id, &folders);
+    fs::create_dir_all(&dir).map_err(|e| format!("Folder proyek tidak bisa dibuat: {e}"))?;
+    folders.insert(id.to_string(), dir.clone());
+    write_folders(root, &folders)?;
+    Ok(dir)
+}
+
+/// `{"$file": "01-rak/recipe/fakta.json"}` in the log stands for that file's content (null when it is gone).
+fn fill_files(value: &mut Value, dir: &Path) {
+    match value {
+        Value::Object(map) => {
+            if map.len() == 1 {
+                if let Some(rel) = map.get("$file").and_then(Value::as_str) {
+                    let content = super::media::safe_join(dir, rel).ok().and_then(|f| read_json(&f).ok().flatten());
+                    *value = content.unwrap_or(Value::Null);
+                    return;
+                }
+            }
+            map.values_mut().for_each(|v| fill_files(v, dir));
+        }
+        Value::Array(list) => list.iter_mut().for_each(|v| fill_files(v, dir)),
+        _ => {}
+    }
+}
+
+fn legacy_file(root: &Path, id: &str) -> PathBuf {
+    root.join(PROJECTS_DIR).join(format!("{id}.json"))
+}
+
+/// The project's log as saved, and its folder (None: still in the old place).
+fn read_log(root: &Path, id: &str) -> Result<(Value, Option<PathBuf>), String> {
+    if let Some(dir) = read_folders(root)?.remove(id) {
+        if let Some(log) = read_json(&dir.join(LOG_FILE))? {
+            return Ok((log, Some(dir)));
+        }
+    }
+    read_json(&legacy_file(root, id))?.map(|log| (log, None)).ok_or_else(|| "Proyek tidak ditemukan. Foldernya sudah dihapus atau dipindah.".to_string())
+}
+
+/// A file of the project written next to the log (recipe/fakta.json, recipe/naskah.json).
+#[derive(Debug, Deserialize)]
+pub struct ProjectFile {
+    relative: String,
+    value: Value,
+}
+
+fn write_project(root: &Path, id: &str, dir: &Path, project: &Value, files: &[ProjectFile]) -> Result<bool, String> {
+    let mut wrote = false;
+    for file in files {
+        if !file.relative.ends_with(".json") {
+            return Err("Nama file tidak valid".into());
+        }
+        wrote |= write_if_changed(&super::media::safe_join(dir, &file.relative)?, &file.value)?;
+    }
+    wrote |= write_if_changed(&dir.join(LOG_FILE), project)?;
+    // the old copy goes only after the new one is on disk
+    match fs::remove_file(legacy_file(root, id)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    Ok(wrote)
 }
 
 /// What the project list shows; read from the project's own fields so the UI decides their meaning.
@@ -110,7 +236,31 @@ pub fn affiliate_settings_save<R: Runtime>(app: AppHandle<R>, settings: Value) -
 #[tauri::command]
 pub fn affiliate_projects_list<R: Runtime>(app: AppHandle<R>) -> Result<Vec<ProjectSummary>, String> {
     let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
-    list_in(&root(&app)?.join(PROJECTS_DIR))
+    list_all(&root(&app)?)
+}
+
+/// Projects in their own folders, then the ones not moved yet. A project whose folder was deleted is not listed.
+fn list_all(root: &Path) -> Result<Vec<ProjectSummary>, String> {
+    let folders = read_folders(root)?;
+    let mut out: Vec<ProjectSummary> = folders
+        .iter()
+        .filter_map(|(id, dir)| read_json(&dir.join(LOG_FILE)).ok().flatten().map(|p| summarize(id, &p)))
+        .collect();
+    let old = list_in(&root.join(PROJECTS_DIR))?;
+    out.extend(old.into_iter().filter(|p| !folders.contains_key(&p.id) || !folders[&p.id].join(LOG_FILE).exists()));
+    out.sort_by(|a, b| b.updated_at.partial_cmp(&a.updated_at).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(out)
+}
+
+/// The project's output folder (made and remembered on the first call).
+#[tauri::command]
+pub fn affiliate_project_dir<R: Runtime>(app: AppHandle<R>, id: String, name: String) -> Result<String, String> {
+    if !valid_project_id(&id) {
+        return Err("ID proyek tidak valid.".into());
+    }
+    let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
+    let root = root(&app)?;
+    project_dir(&root, &id, &name, || base_folder(&app, &root)).map(|d| d.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -119,8 +269,14 @@ pub fn affiliate_project_load<R: Runtime>(app: AppHandle<R>, id: String) -> Resu
         return Err("ID proyek tidak valid.".into());
     }
     let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
-    read_json(&root(&app)?.join(PROJECTS_DIR).join(format!("{id}.json")))?
-        .ok_or_else(|| "Proyek tidak ditemukan.".to_string())
+    let (mut project, dir) = read_log(&root(&app)?, &id)?;
+    if let Some(dir) = dir {
+        fill_files(&mut project, &dir);
+        if let Some(map) = project.as_object_mut() {
+            map.insert("dir".into(), Value::String(dir.to_string_lossy().into_owned()));
+        }
+    }
+    Ok(project)
 }
 
 /// Media files a saved project lists (finished videos, Flow pictures, slide videos) may be posted to a Facebook Page or
@@ -133,7 +289,7 @@ pub fn affiliate_allow_media<R: Runtime>(app: AppHandle<R>, id: String, paths: V
     }
     let project = {
         let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
-        read_json(&root(&app)?.join(PROJECTS_DIR).join(format!("{id}.json")))?.ok_or("Proyek tidak ditemukan.")?
+        read_log(&root(&app)?, &id)?.0
     };
     let text = serde_json::to_string(&project).map_err(|e| e.to_string())?;
     for raw in paths {
@@ -150,7 +306,7 @@ pub fn affiliate_allow_media<R: Runtime>(app: AppHandle<R>, id: String, paths: V
 }
 
 #[tauri::command]
-pub fn affiliate_project_save<R: Runtime>(app: AppHandle<R>, id: String, project: Value) -> Result<bool, String> {
+pub fn affiliate_project_save<R: Runtime>(app: AppHandle<R>, id: String, project: Value, files: Option<Vec<ProjectFile>>) -> Result<bool, String> {
     if !valid_project_id(&id) {
         return Err("ID proyek tidak valid.".into());
     }
@@ -158,20 +314,41 @@ pub fn affiliate_project_save<R: Runtime>(app: AppHandle<R>, id: String, project
         return Err("Proyek harus berupa objek.".into());
     }
     let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
-    write_if_changed(&root(&app)?.join(PROJECTS_DIR).join(format!("{id}.json")), &project)
+    let root = root(&app)?;
+    let name = project.get("name").and_then(Value::as_str).unwrap_or("Proyek").to_string();
+    let dir = project_dir(&root, &id, &name, || base_folder(&app, &root))?;
+    write_project(&root, &id, &dir, &project, &files.unwrap_or_default())
 }
 
 #[tauri::command]
-pub fn affiliate_project_delete<R: Runtime>(app: AppHandle<R>, id: String) -> Result<(), String> {
+pub fn affiliate_project_delete<R: Runtime>(app: AppHandle<R>, id: String, files: Option<bool>) -> Result<(), String> {
     if !valid_project_id(&id) {
         return Err("ID proyek tidak valid.".into());
     }
     let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
-    match fs::remove_file(root(&app)?.join(PROJECTS_DIR).join(format!("{id}.json"))) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
+    delete_project(&root(&app)?, &id, files.unwrap_or(false))
+}
+
+/// Forgets a project. Its folder stays unless `files`; then the whole folder goes, and only a folder that holds this
+/// very project's log.
+fn delete_project(root: &Path, id: &str, files: bool) -> Result<(), String> {
+    let gone = |r: std::io::Result<()>| match r {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    };
+    let mut folders = read_folders(root)?;
+    if let Some(dir) = folders.get(id).cloned() {
+        let log = dir.join(LOG_FILE);
+        let own = read_json(&log).ok().flatten().is_some_and(|p| p.get("id").and_then(Value::as_str) == Some(id));
+        if own && files && dir.parent().is_some_and(|p| p.parent().is_some()) {
+            gone(fs::remove_dir_all(&dir)).map_err(|e| format!("Folder proyek tidak bisa dihapus: {e}"))?;
+        } else if own {
+            gone(fs::remove_file(&log))?;
+        }
+        folders.remove(id);
+        write_folders(root, &folders)?;
     }
+    gone(fs::remove_file(legacy_file(root, id)))
 }
 
 #[cfg(test)]
@@ -186,6 +363,39 @@ mod tests {
         for bad in ["", "../x", "a/b", "a\\b", "a.json", too_long.as_str()] {
             assert!(!valid_project_id(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_project_lives_in_its_own_folder() {
+        let tmp = std::env::temp_dir().join(format!("fp-affiliate-{}", uuid::Uuid::new_v4().simple()));
+        let (root, base) = (tmp.join("app"), tmp.join("out"));
+        fs::create_dir_all(root.join(PROJECTS_DIR)).unwrap();
+        fs::write(legacy_file(&root, "a"), br#"{"id":"a","name":"Proyek 1/2"}"#).unwrap();
+        assert!(read_log(&root, "a").unwrap().1.is_none());
+        let dir = project_dir(&root, "a", "Proyek 1/2", || Ok(base.clone())).unwrap();
+        assert_eq!(dir, base.join("Proyek 1 2"));
+        let files = [ProjectFile { relative: "01-rak/recipe/naskah.json".into(), value: json!({"script": {"hook": "x"}}) }];
+        let log = json!({"id": "a", "name": "Baru", "products": [{"result": {"naskah": {"$file": "01-rak/recipe/naskah.json"}, "fakta": {"$file": "hilang.json"}}}]});
+        assert!(write_project(&root, "a", &dir, &log, &files).unwrap());
+        assert!(!write_project(&root, "a", &dir, &log, &files).unwrap());
+        assert!(!legacy_file(&root, "a").exists());
+        // the folder stays when the name changes, another project gets its own
+        assert_eq!(project_dir(&root, "a", "Baru", || Err("tidak dipakai".into())).unwrap(), dir);
+        assert_eq!(project_dir(&root, "b", "Proyek 1/2", || Ok(base.clone())).unwrap(), base.join("Proyek 1 2 (2)"));
+        let (mut got, at) = read_log(&root, "a").unwrap();
+        fill_files(&mut got, &at.unwrap());
+        assert_eq!(got["products"][0]["result"], json!({"naskah": {"script": {"hook": "x"}}, "fakta": null}));
+        assert_eq!(list_all(&root).unwrap().iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a"]);
+        assert!(write_project(&root, "a", &dir, &log, &[ProjectFile { relative: "../x.json".into(), value: json!(1) }]).is_err());
+        delete_project(&root, "a", false).unwrap();
+        assert!(dir.join("01-rak").is_dir() && !dir.join(LOG_FILE).exists());
+        assert!(read_log(&root, "a").is_err());
+        let dir = project_dir(&root, "c", "Lain", || Ok(base.clone())).unwrap();
+        write_project(&root, "c", &dir, &json!({"id": "c"}), &[]).unwrap();
+        delete_project(&root, "c", true).unwrap();
+        assert!(!dir.exists() && base.is_dir());
+        assert_eq!(folder_name("  Proyek: 25 Des 15.30. "), "Proyek 25 Des 15.30");
+        fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

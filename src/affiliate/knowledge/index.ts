@@ -1,4 +1,4 @@
-// Affiliate knowledge: prompts, rules, checks and captions adopted from Affiauto v07.1 (docs/rencana-affiliate.md, 3.1).
+// Affiliate knowledge: prompts, rules, checks and captions adopted from Affiauto v10 (docs/rencana-affiliate.md, 3.1).
 // The modules keep Affiauto's logic and text (tests/affiliate-parity.cjs compares them case by case); Flowpilot code
 // reaches them through this file. Their only links to the outside are brain.js (the text brain) and store.js (Post Aff
 // state), which the engine wires up.
@@ -29,6 +29,8 @@ export type BrainRequest = {
   user: string | object
   images?: string[]
   maxTokens?: number
+  /** how long a web brain may take to answer (default 4 minutes) */
+  timeoutMs?: number
   signal?: AbortSignal
   log?: (line: string) => void
   onProgress?: (event: unknown) => void

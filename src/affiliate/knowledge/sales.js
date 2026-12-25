@@ -34,6 +34,22 @@ const money = (t) => {
 const value = (t) => Number(String(money(t) || '').replace(/[^\d]/g, '')) || 0;
 
 /**
+ * How a person says a price out loud (TikTok research 2026-12-24: creators round it, "30 ribuan", "di bawah 50",
+ * never "tiga puluh sembilan ribu tiga ratus tiga puluh delapan rupiah"): Rp39.338 → "39 ribuan", Rp73.000 →
+ * "73 ribu", Rp1.250.000 → "1,2 jutaan". Other currencies stay as written.
+ */
+export function spokenPrice(price) {
+  const p = String(price || '');
+  if (!/^Rp/.test(p)) return p;
+  const n = value(p);
+  if (!n) return '';
+  if (n < 1000) return n + ' rupiah';
+  if (n < 1000000) return Math.floor(n / 1000) + (n % 1000 ? ' ribuan' : ' ribu');
+  const j = Math.floor(n / 100000) / 10;
+  return String(j).replace('.', ',') + (n % 1000000 ? ' jutaan' : ' juta');
+}
+
+/**
  * The sales talk for one product: { style: 'hemat'|'halus', price, original, promo, sold, numbers }.
  * settings.salesTalk: 'auto' (default: value products get 'hemat'), 'hemat' or 'halus'.
  */
@@ -52,7 +68,9 @@ export function salesOf(s, item) {
   const amz = !!(item && /(^|\.)amazon\.|amzn\.|\/\/a\.co\//i.test(String(item.url || '')));
   const says = style === 'hemat' || style === 'harga';
   const out = { style, price: says && !amz ? price : '', original: says && !amz ? original : '', promo: says && !amz && !!original, sold: says ? sold : '' };
-  out.numbers = says ? [...numbersIn(out.price), ...numbersIn(out.original), ...numbersIn(out.sold)] : [];
+  out.spoken = spokenPrice(out.price);
+  out.spokenBefore = spokenPrice(out.original);
+  out.numbers = says ? [...numbersIn(out.price), ...numbersIn(out.original), ...numbersIn(out.sold), ...numbersIn(out.spoken), ...numbersIn(out.spokenBefore)] : [];
   return out;
 }
 
@@ -63,11 +81,12 @@ export function salesPrompt(sales, lang) {
     return {
       style: 'the price said early, the way affiliates do with affordable things',
       price: sales.price || null,
+      priceSpoken: sales.spoken || null,
       priceBefore: sales.original || null,
       promoOnPage: sales.promo,
       soldOnPage: sales.sold || null,
       rules: [
-        'PRICE: say it once, in scene 1 or 2, right after naming the product, exactly as written in "price" (if price is null, say no price). Never a price per piece, never a comparison with a shop or a minimarket.',
+        'PRICE: say it once, in scene 1 or 2, right after naming the product, the way a person says it: "' + (sales.spoken || 'priceSpoken') + '" (priceSpoken), never the exact digits with hundreds (if price is null, say no price). Never a price per piece, never a comparison with a shop or a minimarket.',
         sales.promo ? 'The page shows a struck-out price (priceBefore): you may say it is on promo now, without saying until when.' : 'The page shows no discount: never say promo, diskon, sale or flash sale.',
         sales.sold ? 'You may say the sold count from soldOnPage once. Never "pasti cepat habis", "stok tinggal", "hari ini aja".' : 'No sold count: never say laris, cepat habis or best seller.'
       ].filter(Boolean)
@@ -77,15 +96,16 @@ export function salesPrompt(sales, lang) {
   return {
     style: 'value talk of a real affiliate who buys this every month',
     price: sales.price || null,
+    priceSpoken: sales.spoken || null,
     priceBefore: sales.original || null,
     promoOnPage: sales.promo,
     soldOnPage: sales.sold || null,
     rules: [
       'Sell it the way people buy everyday goods: compare with buying it one by one at a minimarket or warung, then the value: the price (PRICE) and how much you get (count, size, sheets, packs from FACTS).',
-      'PRICE: say it only as written in "price", as the price you saw ("pas aku cek ' + (sales.price || 'Rp…') + '"); if price is null, do not say any price. Never compute a price per piece unless both numbers are in FACTS/price.',
+      'PRICE: say it the way a person says it, rounded as in priceSpoken ("pas aku cek ' + (sales.spoken || 'priceSpoken') + '"), never the exact digits with hundreds; if price is null, do not say any price. Never compute a price per piece unless both numbers are in FACTS/price.',
       sales.promo ? 'The page shows a struck-out price (priceBefore): you may say it is on promo/diskon now ("lagi promo"), without saying until when.' : 'The page shows no discount: never say promo, diskon, sale or flash sale.',
       sales.sold ? 'Social proof: you may say the sold count from soldOnPage ("udah kejual ' + sales.sold + '"). Never "pasti cepat habis", "stok tinggal", "hari ini aja".' : 'No sold count: never say laris, cepat habis or best seller.',
-      'Keep it a person talking, not an ad: short sentences, one thought each.' + (id ? ' Words like "mending", "lumayan", "sekalian stok", "nggak bolak-balik" fit; "harga terjangkau", "kualitas terbaik", "wajib punya" do not.' : ''),
+      'Keep it a person talking, not an ad: sentences that run on the way people speak, one thought at a time.' + (id ? ' Words like "mending", "lumayan", "sekalian stok", "nggak bolak-balik" fit; "harga terjangkau", "kualitas terbaik", "wajib punya" do not.' : ''),
       null
     ].filter(Boolean)
   };

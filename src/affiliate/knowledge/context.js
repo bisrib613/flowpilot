@@ -98,7 +98,7 @@ const KINDS = [
       kind: car ? 'car care cleaner' : 'glass or surface cleaner (household cleaning liquid)',
       purpose: car ? 'cleans or shines a part of a car or motorbike' : 'cleans glass or surfaces at home',
       actions: car ? ['a hand sprays it once on the car window', 'a microfiber cloth wipes one stroke across the surface', 'a hand holds the bottle next to the parked car, label to camera'] : ['a hand sprays it once on the window', 'a cloth wipes one stroke across the glass', 'a hand holds the bottle, label to camera'],
-      setting: car ? 'a parked car in a home carport, daylight' : 'a window or glass table at home, daylight',
+      setting: car ? 'a parked car in a home carport' : 'a glass table at home',
       user: car ? 'an adult who washes their own car' : 'an adult cleaning at home',
       scale: 'bottle held in one hand',
       never: ['sprayed at people or pets', 'drunk, tasted or used on food', 'used while driving', 'dirt vanishing in one stroke'],
@@ -112,7 +112,7 @@ const KINDS = [
       kind: dish ? 'dish soap (household cleaning liquid)' : laundry ? 'laundry detergent or softener (household cleaning liquid)' : 'floor or bathroom cleaner (household cleaning liquid)',
       purpose: dish ? 'washes dishes and cookware' : laundry ? 'washes or freshens clothes' : 'cleans floors or the bathroom',
       actions: dish ? ['a hand squeezes one drop onto a sponge', 'a sponge wipes one plate once at the sink', 'a hand holds the bottle by the sink, label to camera'] : laundry ? ['a hand pours one capful into the washing machine drawer', 'a hand holds the pack next to folded clothes', 'a hand closes the cap'] : ['a hand pours one capful into a bucket', 'a mop wipes one stroke across the floor', 'a hand holds the bottle, label to camera'],
-      setting: dish ? 'home kitchen sink, daylight' : laundry ? 'laundry corner at home, daylight' : 'home floor or bathroom, daylight',
+      setting: dish ? 'home kitchen sink' : laundry ? 'laundry corner at home' : 'home floor or bathroom',
       user: 'an adult doing housework',
       scale: 'bottle or pouch held in one hand',
       never: ['drunk, tasted or swallowed', 'used on skin or hair as a body soap', 'mixed with food', 'a child playing with it', 'grease or stains vanishing in one stroke']
@@ -127,7 +127,7 @@ const KINDS = [
       kind: (at === 'car' ? 'car' : at === 'both' ? 'car and room' : 'room') + ' air freshener or odor eliminator' + (spray ? ' spray' : ''),
       purpose: 'removes bad smells and freshens the air of a ' + where,
       actions: hang ? ['a hand hangs it on the rear-view mirror', 'a hand holds it up, label to camera', 'a hand straightens it once'] : spray ? ['a hand sprays it once into the air, away from the face', 'a hand holds the bottle, label to camera', 'a hand sets the bottle on the ' + (at === 'home' ? 'shelf' : 'dashboard')] : ['a hand sets it on the ' + (at === 'home' ? 'shelf' : 'dashboard'), 'a hand opens the cap', 'a hand holds it, label to camera'],
-      setting: at === 'car' ? 'inside a parked car, dashboard and seats, daylight' : at === 'both' ? 'inside a parked car, or a clean toilet or room at home, daylight' : 'a clean room or toilet at home, daylight',
+      setting: at === 'car' ? 'inside a parked car, dashboard and seats' : at === 'both' ? 'inside a parked car, or a clean toilet or room at home' : 'a clean room or toilet at home',
       user: at === 'home' ? 'an adult at home' : 'an adult who drives a car',
       scale: 'small bottle or pack held in one hand',
       never: ['sprayed at a face, people or pets', 'drunk, eaten or sprayed on food', 'sprayed on skin as a perfume', 'visible smoke or stink clouds', 'the smell vanishing instantly', 'kitchen cooking scenes'],
@@ -138,7 +138,7 @@ const KINDS = [
     kind: 'empty spray bottle (container)',
     purpose: 'refilled with the buyer\'s own liquid',
     actions: ['a hand presses the trigger once, a fine mist into the air', 'a hand twists the cap', 'a hand holds the empty bottle up to the light'],
-    setting: 'bathroom shelf or dressing table at home, daylight',
+    setting: 'bathroom shelf or dressing table at home',
     user: 'an adult at home',
     scale: 'small bottle held in one hand',
     never: ['shown as already filled with a branded product', 'sprayed at faces, people or pets', 'drinking from it', 'medical or disinfecting claims']
@@ -150,7 +150,7 @@ const KINDS = [
       kind: nose ? 'personal nose care tool' : buds ? 'cotton buds (personal ear care)' : 'personal ear care tool (ear pick)',
       purpose: nose ? 'trims or tidies the nose hair at home' : 'gently cleans the outer ear at home',
       actions: ['a hand holds one tool up to the light', 'a hand lays the set out on a clean tissue', 'a hand opens the case, tools in a row'],
-      setting: 'bathroom sink or bedroom dressing table, soft daylight',
+      setting: 'bathroom sink or bedroom dressing table',
       user: kid ? 'a parent caring for a child (hands only)' : 'an adult caring for themselves',
       scale: 'small tool about finger length, held between the fingers',
       body: nose ? 'nose, side view, eyes out of frame' : 'outer ear, side view, face out of frame',
@@ -162,7 +162,7 @@ const KINDS = [
     kind: 'baby feeding bowl or food container (tableware)',
     purpose: 'holds a baby\'s or child\'s meal',
     actions: ['a parent\'s hand opens the lid', 'a parent\'s hand spoons a little soft food into it', 'a parent\'s hand sets it on the high-chair tray'],
-    setting: 'home dining table or high-chair tray, soft daylight',
+    setting: 'home dining table or high-chair tray',
     user: 'a parent feeding a baby or child',
     scale: 'small bowl or box held in one adult hand',
     never: ['a baby left alone with it', 'hot food or a microwave unless the facts say so', 'a baby\'s face shown', 'safety or health claims not in the facts', 'eaten as food itself']
@@ -180,7 +180,7 @@ const KINDS = [
     kind: 'pet food',
     purpose: 'fed to a pet at home',
     actions: ['a hand scoops one portion into a pet bowl', 'a hand sets the bowl on the floor', 'the cat or dog eats from the bowl', 'a hand holds the pack, label to camera'],
-    setting: 'home floor at the pet\'s feeding corner, daylight',
+    setting: 'home floor at the pet\'s feeding corner',
     user: 'an adult pet owner feeding their pet',
     scale: 'pack held in one hand',
     never: ['a person eating or tasting it', 'a pet hurt, sick or scared', 'health or cure claims', 'food spilled all over the floor']
@@ -188,7 +188,7 @@ const KINDS = [
     kind: 'pet supply',
     purpose: 'pet care at home',
     actions: ['a hand sets it on the floor', 'the cat or dog sniffs it and starts to use it', 'a hand adjusts it once'],
-    setting: 'living room or porch at home, daylight',
+    setting: 'living room or porch at home',
     user: 'an adult pet owner',
     scale: 'held in one or two hands',
     never: ['a pet hurt, trapped or scared', 'health claims not in the facts']
@@ -199,7 +199,7 @@ const KINDS = [
       kind: lips ? 'lip makeup' : eyes ? 'eye makeup' : 'face makeup',
       purpose: lips ? 'colour on the lips' : eyes ? 'eye makeup' : 'even makeup base on the face',
       actions: lips ? ['a hand twists or opens the lipstick', 'one slow stroke of colour on the lower lip', 'a fingertip swatches it on the back of the hand'] : eyes ? ['a fingertip swatches it on the back of the hand', 'a hand opens the cap', 'a hand holds it, label to camera'] : ['a sponge presses once on the cheek', 'a fingertip swatches it on the back of the hand', 'a hand opens the case, mirror to camera'],
-      setting: 'dressing table with a mirror, soft daylight',
+      setting: 'dressing table with a mirror',
       user: 'a young woman doing her own makeup',
       scale: 'small tube or compact that fits in one palm',
       body: lips ? 'lips (close crop of the lips and chin, eyes out of frame)' : eyes ? 'back of the hand (swatch)' : 'one cheek (close crop of the cheek and jaw, eyes out of frame)',
@@ -210,7 +210,7 @@ const KINDS = [
     kind: 'skincare (face care)',
     purpose: 'daily skin care, used on clean skin',
     actions: ['a hand presses the pump or dropper once onto fingertips', 'a fingertip dabs a small amount on the back of the hand', 'a hand holds the bottle beside the face, label to camera', 'one slow stroke on the cheek'],
-    setting: 'bathroom sink or dressing table, soft daylight',
+    setting: 'bathroom sink or dressing table',
     user: 'an adult using it on their own skin',
     scale: 'small bottle or jar that fits in one palm',
     body: 'back of the hand or one cheek (close crop, eyes out of frame)',
@@ -222,7 +222,7 @@ const KINDS = [
       kind: hair ? 'hair care' : 'body care',
       purpose: hair ? 'washing or caring for hair' : 'daily body care',
       actions: hair ? ['a hand presses the pump once into the palm', 'a hand holds the bottle, label to camera', 'fingers run once through wet hair'] : ['a hand presses the pump once into the palm', 'a hand spreads a little on the forearm', 'a hand holds the bottle, label to camera'],
-      setting: 'bathroom shelf or dressing table at home, soft daylight',
+      setting: 'bathroom shelf or dressing table at home',
       user: 'an adult using it on themselves',
       scale: 'bottle held in one hand',
       body: hair ? 'hair, seen from behind' : 'forearm or the back of the hand',
@@ -233,7 +233,7 @@ const KINDS = [
     kind: 'toy',
     purpose: 'play',
     actions: ['a hand takes the toy out of its box', 'a child, seen from behind, plays with it on the floor mat', 'a small hand presses one button on it'],
-    setting: 'play mat in a living room, daylight',
+    setting: 'play mat in a living room',
     user: 'a child playing with an adult nearby (hands only)',
     scale: 'child size, held in small hands',
     never: ['small parts in a child\'s mouth', 'a child alone with it near stairs or water', 'violent play']
@@ -244,7 +244,7 @@ const KINDS = [
       kind: bottle ? 'baby or kid feeding bottle' : 'baby product',
       purpose: bottle ? 'feeding a baby or child with milk or water' : 'baby care used by a parent',
       actions: bottle ? ['a parent\'s hand holds the bottle up, teat or spout to camera', 'a parent\'s hand twists the bottle ring', 'a parent\'s hand places it in a baby bag'] : ['a parent\'s hand holds it up', 'a parent\'s hand places it in a baby bag', 'a parent\'s hand sets it on the changing table'],
-      setting: 'nursery or bedroom at home, soft daylight',
+      setting: 'nursery or bedroom at home',
       user: 'a parent caring for a baby',
       scale: 'small, held in one adult hand',
       never: ['a baby left alone with it', 'unsafe sleep scenes', 'small parts near a baby\'s mouth', 'medical or safety claims not in the facts', 'a baby\'s face shown']
@@ -263,7 +263,7 @@ const KINDS = [
     kind: 'kitchen tool',
     purpose: 'cooking or keeping food at home',
     actions: ['a hand lifts it from the counter', 'a hand stirs once with a spatula', 'a hand opens or closes the lid', 'a hand sets it on the counter'],
-    setting: 'home kitchen counter, daylight from a window',
+    setting: 'home kitchen counter',
     user: 'an adult cooking at home',
     scale: 'kitchen size, held with one or two hands',
     never: ['used in a bathroom or bedroom', 'an empty pan on a high flame', 'a blade near fingers or people', 'burning, smoke or fire']
@@ -284,7 +284,7 @@ const KINDS = [
       kind: powder ? 'milk powder drink for adults' : 'ready to drink milk',
       purpose: bone ? 'a daily glass of milk for adults who look after their calcium intake' : 'a daily milk drink',
       actions: powder ? ['a hand scoops the powder into a glass', 'a hand pours warm water and stirs with a spoon', 'a person takes one sip from the glass', 'a hand holds the can, label to camera'] : ['a hand pours the milk into a glass', 'a person takes one sip', 'a hand holds the pack, label to camera'],
-      setting: 'kitchen table or dining table at home, morning daylight',
+      setting: 'kitchen table or dining table at home',
       user: bone ? 'an adult around 40–55 making it for themselves or their parents' : 'an adult at home',
       scale: powder ? 'can or pouch held in one hand' : 'carton or bottle held in one hand',
       // adult milk powder and bone milk are bought by grown-ups 35–50, not the 18–30 snack buyer
@@ -307,7 +307,7 @@ const KINDS = [
       kind: glove ? 'motorcycle riding gloves' : helmet ? 'motorcycle helmet' : wear ? 'motorcycle riding wear' : 'motorbike or car accessory',
       purpose: glove ? 'protects and grips the hands while riding a motorbike' : helmet ? 'protects the head while riding' : wear ? 'worn while riding a motorbike' : 'fitted to or used with a motorbike or car',
       actions: glove ? ['a hand slides into the glove', 'a gloved hand grips the motorbike handlebar', 'a gloved hand tightens the wrist strap'] : helmet ? ['hands hold the helmet up, visor to camera', 'a hand clicks the chin strap buckle', 'a hand lowers the visor'] : wear ? ['hands hold it up against the body', 'a hand closes the zip once', 'it is worn while the rider sits on the parked motorbike'] : ['a hand holds it next to the parked motorbike', 'a hand fits it in place', 'a hand wipes it once with a cloth'],
-      setting: 'a parked motorbike in a home carport, daylight',
+      setting: 'a parked motorbike in a home carport',
       user: 'an adult motorbike rider',
       scale: glove ? 'sized for an adult hand' : helmet ? 'sized for an adult head' : wear ? 'sized for an adult body' : 'held in one or two hands',
       body: glove ? 'hands, gripping a motorbike handlebar' : helmet ? 'head, seen from behind or the side, visor down' : wear ? 'upper body of the rider, framed from the neck down' : '',
@@ -318,7 +318,7 @@ const KINDS = [
     kind: 'sports or fitness gear',
     purpose: 'exercise at home or at the gym',
     actions: ['a hand lifts it', 'a hand sets it on the mat', 'one slow repetition with it'],
-    setting: 'home workout corner or gym, daylight',
+    setting: 'home workout corner or gym',
     user: 'an active adult',
     scale: 'held in one or two hands, sized for an adult',
     never: ['injury or unsafe exercise', 'weight loss or body change claims', 'before and after body comparison']
@@ -327,7 +327,7 @@ const KINDS = [
     kind: 'clothing',
     purpose: 'worn every day',
     actions: /celana|rok|kaus kaki/i.test(t) ? ['hands hold it up by the waistband', 'a hand runs over the fabric', 'it is worn while the person takes one step'] : ['hands hold it up against the body', 'a hand runs over the fabric', 'it is worn, framed from the neck down, the person turns once'],
-    setting: 'bedroom with a full-length mirror, daylight',
+    setting: 'bedroom with a full-length mirror',
     user: 'an adult who wears it',
     scale: 'garment fitted to an adult body',
     body: /hijab|kerudung|jilbab/i.test(t) ? 'head and shoulders, seen from behind or the side, face turned away' : /kaus kaki/i.test(t) ? 'feet and ankles' : /celana|rok/i.test(t) ? 'hips and legs, framed from the waist down' : /gamis|dress|daster|piyama|tunik/i.test(t) ? 'whole body framed from the neck down' : 'upper body, framed from the neck down',
@@ -337,7 +337,7 @@ const KINDS = [
     kind: /kalung|gelang|cincin|anting|bros|perhiasan|jewel/i.test(t) ? 'jewelry' : 'fashion accessory',
     purpose: 'worn or carried every day',
     actions: /kalung|gelang|cincin|anting|bros|perhiasan|jewel|jam tangan|watch/i.test(t) ? ['fingers hold it up to the light', 'a hand fastens the clasp once', 'it is worn while the hand turns slowly'] : ['a hand lifts it by the handle or strap', 'a hand opens one zip or clasp', 'it is worn while the person takes one step'],
-    setting: 'bedroom mirror or by the front door, daylight',
+    setting: 'bedroom mirror or by the front door',
     user: 'an adult who wears it',
     scale: 'sized for an adult body',
     body: /sepatu|sneaker|sandal/i.test(t) ? 'feet, framed from the knees down' : /jam tangan|watch|gelang/i.test(t) ? 'wrist' : /cincin/i.test(t) ? 'fingers' : /kalung/i.test(t) ? 'neck and collarbone, framed below the chin' : /anting/i.test(t) ? 'ear, side view, face out of frame' : /topi|cap/i.test(t) ? 'head, seen from behind' : /ikat pinggang|belt/i.test(t) ? 'waist' : /tas|bag|ransel|backpack/i.test(t) ? 'shoulder or back, carried' : '',
@@ -347,7 +347,7 @@ const KINDS = [
     kind: 'cleaning tool',
     purpose: 'cleans the house',
     actions: ['a hand fits the head, pad or refill onto the handle', 'it cleans one stroke across the dirty spot', 'the cleaned spot shows clearly beside the part not cleaned yet', 'a hand stands or hangs it back in its place'],
-    setting: 'home floor, bathroom or kitchen, daylight',
+    setting: 'home floor, bathroom or kitchen',
     user: 'an adult cleaning at home',
     scale: 'held in one or two hands',
     never: ['spraying at people or pets', 'used on food', 'dirt vanishing in one stroke']
@@ -365,7 +365,7 @@ const KINDS = [
     kind: /power ?bank/i.test(t) ? 'power bank (portable phone battery)' : /earphone|earbuds|tws|headset|headphone/i.test(t) ? 'earphones' : 'phone or computer accessory',
     purpose: /power ?bank/i.test(t) ? 'charges a phone on the go' : 'used with a phone or laptop every day',
     actions: /power ?bank/i.test(t) ? ['a hand plugs the cable into the power bank', 'a finger presses the power button once, the indicator lights up', 'a hand slides it into a bag pocket'] : ['a hand plugs in the cable', 'a finger presses the button once', 'a hand holds it next to a phone'],
-    setting: 'desk at home or a bag on the go, daylight',
+    setting: 'desk at home or a bag on the go',
     user: 'an adult who uses a phone all day',
     scale: 'held in one hand, about phone size',
     body: /earphone|earbuds|tws|headset|headphone/i.test(t) ? 'ear, side view, face out of frame' : /smartwatch/i.test(t) ? 'wrist' : '',
@@ -379,7 +379,7 @@ const KINDS = [
       kind: k ? k[1] : 'small electronic device',
       purpose: k && k[5] ? 'cooking or making drinks at home' : 'used at home or on the go as its facts say',
       actions: k ? k[2] : ['a hand plugs in the cable', 'a finger presses the power button once, its light comes on', 'it works on the table, screen or light to camera'],
-      setting: k ? k[3] : 'desk at home, daylight',
+      setting: k ? k[3] : 'desk at home',
       user: 'an adult',
       scale: k ? k[4] : 'held in one hand',
       // a kitchen appliance is filled with water or food in its inner pot or jar: only the body and the plug stay dry
@@ -390,7 +390,7 @@ const KINDS = [
     kind: 'stationery',
     purpose: 'writing, drawing or studying',
     actions: ['a hand writes one short line', 'a hand opens the cap', 'a hand sets it on the desk'],
-    setting: 'study desk at home, daylight',
+    setting: 'study desk at home',
     user: 'a student or an adult at a desk',
     scale: 'held between the fingers',
     never: ['eaten or put in the mouth', 'drawing on walls or skin']
@@ -438,7 +438,7 @@ const GENERIC = () => ({
   kind: 'everyday household item',
   purpose: 'everyday use at home',
   actions: ['a hand turns it slowly on the table', 'a hand sets it down', 'a finger points at one detail'],
-  setting: 'a tidy room at home, natural daylight',
+  setting: 'a lived-in room at home',
   user: 'an adult at home',
   scale: 'held in one hand',
   never: []
@@ -448,12 +448,12 @@ const WATERPROOF = /tahan air|anti air|waterproof|water ?resistant|\bipx ?\d|\bi
 const LAMP = /lampu tidur|lampu hias|night ?light|proyektor|projector/i;
 // small appliances: [match, kind, steps of real use in order (the last one is what you see), setting, size, wet inside]
 const APPLIANCES = [
-  [/rice ?cooker|magic ?com|penanak nasi/i, 'rice cooker', ['a hand rinses rice in the inner pot at the sink', 'a hand sets the inner pot, water to the line, into the cooker', 'a finger presses the cook switch, its light comes on', 'the lid opens on cooked rice, steam rises, a paddle stirs it'], 'home kitchen counter by the wall socket, daylight', 'kitchen appliance, about as tall as a forearm', true],
-  [/air ?fryer/i, 'air fryer', ['a hand lays the food in the basket', 'a hand slides the basket into the fryer', 'a finger taps the panel, temperature and time light up', 'the basket slides out, the food golden and crisp'], 'home kitchen counter by the wall socket, daylight', 'kitchen appliance, about as wide as two hands', true],
-  [/blender|chopper|juicer/i, 'blender', ['a hand drops cut fruit into the jar', 'a hand locks the jar onto the base', 'a finger presses the switch, the blades spin', 'a hand pours the drink from the jar into a glass'], 'home kitchen counter by the wall socket, daylight', 'kitchen appliance, jar about forearm height', true],
-  [/mixer/i, 'hand or stand mixer', ['a hand fits the beaters', 'a finger switches it on in a bowl of batter', 'the batter turns smooth in the bowl'], 'home kitchen counter, daylight', 'kitchen appliance, held in one hand or on the counter', true],
-  [/speaker/i, 'bluetooth speaker', ['a finger presses the power button, its light comes on', 'a thumb taps the speaker name in the phone bluetooth list', 'music plays, the speaker sits on the table', 'a hand turns the volume up once'], 'living room table or desk at home, daylight', 'held in one or two hands', false],
-  [/kipas|fan\b/i, 'electric fan', ['a hand sets the fan on the table, switched off', 'a finger presses its button, the blades start to spin', 'hair or a tissue moves in the breeze'], 'bedroom or desk at home, daylight', 'sized against the table', false]
+  [/rice ?cooker|magic ?com|penanak nasi/i, 'rice cooker', ['a hand rinses rice in the inner pot at the sink', 'a hand sets the inner pot, water to the line, into the cooker', 'a finger presses the cook switch, its light comes on', 'the lid opens on cooked rice, steam rises, a paddle stirs it'], 'home kitchen counter by the wall socket', 'kitchen appliance, about as tall as a forearm', true],
+  [/air ?fryer/i, 'air fryer', ['a hand lays the food in the basket', 'a hand slides the basket into the fryer', 'a finger taps the panel, temperature and time light up', 'the basket slides out, the food golden and crisp'], 'home kitchen counter by the wall socket', 'kitchen appliance, about as wide as two hands', true],
+  [/blender|chopper|juicer/i, 'blender', ['a hand drops cut fruit into the jar', 'a hand locks the jar onto the base', 'a finger presses the switch, the blades spin', 'a hand pours the drink from the jar into a glass'], 'home kitchen counter by the wall socket', 'kitchen appliance, jar about forearm height', true],
+  [/mixer/i, 'hand or stand mixer', ['a hand fits the beaters', 'a finger switches it on in a bowl of batter', 'the batter turns smooth in the bowl'], 'home kitchen counter', 'kitchen appliance, held in one hand or on the counter', true],
+  [/speaker/i, 'bluetooth speaker', ['a finger presses the power button, its light comes on', 'a thumb taps the speaker name in the phone bluetooth list', 'music plays, the speaker sits on the table', 'a hand turns the volume up once'], 'living room table or desk at home', 'held in one or two hands', false],
+  [/kipas|fan\b/i, 'electric fan', ['a hand sets the fan on the table, switched off', 'a finger presses its button, the blades start to spin', 'hair or a tissue moves in the breeze'], 'bedroom or desk at home', 'sized against the table', false]
 ];
 
 // for every product: the AI video model invents these the most
@@ -595,7 +595,7 @@ function finish(c, facts, source) {
     problem: cap(c.problem, 120), result: cap(c.result, 110), varian: cap(variantOf(facts), 90),
     moments: (c.moments || []).map((x) => cap(x, 140)).filter((x) => x.length > 8).slice(0, 3), life: (c.life || []).map((x) => cap(x, 120)).filter((x) => x.length > 6).slice(0, 4), notice: (c.notice || []).map((x) => cap(x, 90)).filter((x) => x.length > 3).slice(0, 3),
     actions: c.actions.map((a) => cap(safeAction(a).action, 90)).filter((a) => a.length > 3).slice(0, 4),
-    setting: cap(c.setting, 100), user: cap(c.user, 80), scale: cap(c.scale, 120), body: cap(c.body, 90), never,
+    setting: cap(c.setting, 160), user: cap(c.user, 80), scale: cap(c.scale, 120), body: cap(c.body, 90), never,
     voice: mergeVoice(c.voice, category),
     sensitive: sensitiveOf(facts, category, c.sensitive), of: facts.name, source
   };
@@ -619,7 +619,7 @@ export async function deriveContext(settings, facts, notes, log) {
         identity: IDENTITY,
         FACTS: factsText(fx), PHOTO_NOTES: notes || {},
         categories: CATEGORIES,
-        rules: 'type: the short Indonesian product type a buyer would say, taken from the head noun of PRODUCT_NAME (e.g. "rak sepatu besi", "serum wajah", "botol minum anak", "pembasmi bau mobil"). category: exactly one item of categories, from what the product IS (see identity). confidence: as in identity. kind: the product kind in English. purpose: what it is for. actions: 2-4 steps of normal use IN THE ORDER a real buyer does them, using only parts the product really has (PHOTO_NOTES.details; never a part in PHOTO_NOTES.absent: no "zip it up" for a raincoat with snap buttons), each one shot of about 4 seconds with ONE safe physical action, no "then"; name the state of the product in a step when it matters (lid open, switched on, inner pot filled to the line, basket slid in). A product used in steps (rice cooker, air fryer, blender, lamp, rack, mount, refill) goes prep -> use -> what you see after: the last step is the result or effect a viewer sees (steam when the lid opens on cooked rice, the light pattern on the wall of a dark room, shoes standing on the rack, the colour on the lips, the cat playing with it). A pet, baby or child product shows the one it is for using it (a child seen from behind or only small hands, never the face of a baby). A worn product is seen on that body part or from the own view of the wearer, not in a mirror. setting: the room or place where it is really used, with its light when it matters (a night lamp: a dark bedroom at night). user: who uses it. scale: real size compared with a hand or body (use the size fact when there is one). body: the body part it is worn or applied on, or "" when it is only held. problem: the everyday problem a buyer has that this product solves, from what the product DOES (a dish soap: greasy plates and the leftover food smell on dishes; a shoe rack: shoes scattered by the door), never from its scent, flavour or colour ("wants a lemon smell" is wrong). result: what the buyer notices after normal use, plain, no numbers (a dish soap: plates clean, not greasy, no food smell left). moments: 2-3 real moments in the life of the typical buyer when that problem shows up, each with when, where and one small concrete detail a person would mention to a friend (a dish soap: "after frying fish for dinner, the plates still smell when stacked"; a shoe rack: "coming home, kids kick their shoes off right at the door and someone trips"), never a product feature, no numbers. life: 2-4 facts from FACTS each followed by " -> " and what that fact means in a normal day, in plain words ("5 tiers -> all the family shoes off the floor", "230 ml pouch -> refills the bottle by the sink"); only facts that are in FACTS, keep their numbers, invent nothing. notice: 1-3 things a person notices with their hands, eyes, ears or nose the first time they use it, only from FACTS and PHOTO NOTES ("thick foam", "light enough to move with one hand"), never a claim. never: wrong uses an AI video model might invent for this kind of product (a shoe rack being poured, a serum in a kitchen), unsafe actions, and claims not in the facts. Water is wrong for a device only when FACTS do not call it waterproof (tahan air, IPX); a kitchen appliance keeps only its body and plug out of water. voice: the typical buyer who would review it (persona in Indonesian, e.g. "ibu muda", "pria 25–35", "remaja putri"), gender "female" or "male", tone, pace, register (pronouns and slang level), avoid = Indonesian words never to say for this product type (medical claims for skincare, safety promises for baby products). sensitive: "skincare", "suplemen", "makanan", "bayi", "elektronik" or "".',
+        rules: 'type: the short Indonesian product type a buyer would say, taken from the head noun of PRODUCT_NAME (e.g. "rak sepatu besi", "serum wajah", "botol minum anak", "pembasmi bau mobil"). category: exactly one item of categories, from what the product IS (see identity). confidence: as in identity. kind: the product kind in English. purpose: what it is for. actions: 2-4 steps of normal use IN THE ORDER a real buyer does them, using only parts the product really has (PHOTO_NOTES.details; never a part in PHOTO_NOTES.absent: no "zip it up" for a raincoat with snap buttons), each one shot of about 4 seconds with ONE safe physical action, no "then"; name the state of the product in a step when it matters (lid open, switched on, inner pot filled to the line, basket slid in). A product used in steps (rice cooker, air fryer, blender, lamp, rack, mount, refill) goes prep -> use -> what you see after: the last step is the result or effect a viewer sees (steam when the lid opens on cooked rice, the light pattern on the wall of a dark room, shoes standing on the rack, the colour on the lips, the cat playing with it). A pet, baby or child product shows the one it is for using it (a child seen from behind or only small hands, never the face of a baby). A worn product is seen on that body part or from the own view of the wearer, not in a mirror. setting: the ONE room or place where it is really used (never a list of alternatives), without its light, except when the light matters for this product (a night lamp: a dark bedroom at night). user: who uses it. scale: real size compared with a hand or body (use the size fact when there is one). body: the body part it is worn or applied on, or "" when it is only held. problem: the everyday problem a buyer has that this product solves, from what the product DOES (a dish soap: greasy plates and the leftover food smell on dishes; a shoe rack: shoes scattered by the door), never from its scent, flavour or colour ("wants a lemon smell" is wrong). result: what the buyer notices after normal use, plain, no numbers (a dish soap: plates clean, not greasy, no food smell left). moments: 2-3 real moments in the life of the typical buyer when that problem shows up, each with when, where and one small concrete detail a person would mention to a friend (a dish soap: "after frying fish for dinner, the plates still smell when stacked"; a shoe rack: "coming home, kids kick their shoes off right at the door and someone trips"), never a product feature, no numbers. life: 2-4 facts from FACTS each followed by " -> " and what that fact means in a normal day, in plain words ("5 tiers -> all the family shoes off the floor", "230 ml pouch -> refills the bottle by the sink"); only facts that are in FACTS, keep their numbers, invent nothing. notice: 1-3 things a person notices with their hands, eyes, ears or nose the first time they use it, only from FACTS and PHOTO NOTES ("thick foam", "light enough to move with one hand"), never a claim. never: wrong uses an AI video model might invent for this kind of product (a shoe rack being poured, a serum in a kitchen), unsafe actions, and claims not in the facts. Water is wrong for a device only when FACTS do not call it waterproof (tahan air, IPX); a kitchen appliance keeps only its body and plug out of water. voice: the typical buyer who would review it (persona in Indonesian, e.g. "ibu muda", "pria 25–35", "remaja putri"), gender "female" or "male", tone, pace, register (pronouns and slang level), avoid = Indonesian words never to say for this product type (medical claims for skincare, safety promises for baby products). sensitive: "skincare", "suplemen", "makanan", "bayi", "elektronik" or "".',
         return: '{"type":"","category":"","confidence":"high|medium|low","kind":"","purpose":"","problem":"","result":"","moments":[""],"life":[""],"notice":[""],"actions":[""],"setting":"","user":"","scale":"","body":"","never":[""],"voice":{"persona":"","gender":"female|male","tone":"","pace":"","register":"","avoid":[""]},"sensitive":""}'
       },
       maxTokens: 1200, log

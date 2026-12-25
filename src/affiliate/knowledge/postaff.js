@@ -277,7 +277,8 @@ export function captionVoice(language, src = 'FACTS', sale = 'FACTS') {
 export const langOf = (cfg, settings) => (['Indonesia', 'Malaysia', 'English'].includes(cfg && cfg.language) ? cfg.language : ['Indonesia', 'Malaysia', 'English'].includes(settings && settings.language) ? settings.language : 'Indonesia');
 
 /** System prompt of the caption brain. o = { language, slides (number of pictures in Mode influencer, 0 = off) } */
-const TITLE_RULE = '"title" = nama produk ditulis ulang untuk judul post: ambil KATA KUNCI UTAMA saja (jenis barangnya + 1–3 ciri utama atau merek yang tertulis di FACTS.name), 3–7 kata, bahasa sehari-hari yang rapi. Buang kata jualan dan kata kunci tambahan (COD, murah, promo, diskon, terlaris, viral, ready stok, original, premium, gratis ongkir, bisa pilih, varian, size, kode, tahun, kata yang diulang). Jangan menambah kata yang tidak ada di FACTS, tanpa emoji, tanpa tanda kurung.';
+const POST_TITLE_RULE = '"title" di TIAP post = judul post itu sendiri (dipakai di Pinterest, YouTube, dan daftar post), BUKAN nama produk: sebuah hook 4–10 kata dalam bahasa caption yang bikin orang berhenti scroll, misalnya pertanyaan yang relate, pengakuan jujur, atau situasi sehari-hari yang nyambung dengan angle post itu. Sebut jenis barangnya dengan kata biasa supaya tetap ketemu di pencarian. Tiap post judulnya beda, dengan kata pertama yang beda, dan jangan sama dengan kalimat pertama caption. Tanpa emoji, tanpa hashtag, tanpa kata jualan (promo, diskon, murah, termurah, viral, COD, ongkir), tanpa janji atau angka yang tidak ada di FACTS.';
+const TITLE_RULE = '"product" = nama produk ditulis ulang: ambil KATA KUNCI UTAMA saja (jenis barangnya + 1–3 ciri utama atau merek yang tertulis di FACTS.name), 3–7 kata, bahasa sehari-hari yang rapi. Buang kata jualan dan kata kunci tambahan (COD, murah, promo, diskon, terlaris, viral, ready stok, original, premium, gratis ongkir, bisa pilih, varian, size, kode, tahun, kata yang diulang). Jangan menambah kata yang tidak ada di FACTS, tanpa emoji, tanpa tanda kurung.';
 export function captionSystem(o = {}) {
   const V = VOICE[o.language] || VOICE.Indonesia;
   const n = Number(o.slides) || 0;
@@ -304,7 +305,8 @@ export function captionSystem(o = {}) {
     'Jangan mengarang: tanpa angka, ukuran, bahan, harga, atau hasil yang tidak ada di FACTS. Tanpa "termurah", "100%", "pasti", "viral".',
     'Tanpa hashtag, tanpa link, tanpa "link di bio"/"cek keranjang" (baris link affiliate ditambahkan sesudah teksmu).',
     TITLE_RULE,
-    'Balas JSON saja: {"title":"judul produk singkat","posts":[{"angle":"label 2–4 kata","text":"caption"' + (n ? ',"slides":["kalimat foto 1", "…"]' : '') + '}]}'
+    POST_TITLE_RULE,
+    'Balas JSON saja: {"product":"nama produk singkat","posts":[{"angle":"label 2–4 kata","title":"judul hook post ini","text":"caption"' + (n ? ',"slides":["kalimat foto 1", "…"]' : '') + '}]}'
   );
   return rules.join('\n');
 }
@@ -314,7 +316,7 @@ export function gptCaptionAsk(product, n, prompt, used) {
   const f = product.facts || {};
   const ask = String(prompt || GPT_PROMPT).replace(/\{N\}/g, n);
   return {
-    system: 'Balas dengan JSON saja, tanpa teks lain: {"title":"judul produk singkat","posts":[{"angle":"judul hook 2-4 kata","text":"caption lengkap"}]}. Tepat ' + n + ' caption. ' + TITLE_RULE + ' Tanpa hashtag dan tanpa link (link affiliate ditambahkan sesudahnya). Jangan mengarang angka, bahan, atau hasil yang tidak ada di info produk.',
+    system: 'Balas dengan JSON saja, tanpa teks lain: {"product":"nama produk singkat","posts":[{"angle":"label 2-4 kata","title":"judul hook post ini","text":"caption lengkap"}]}. Tepat ' + n + ' caption. ' + TITLE_RULE + ' ' + POST_TITLE_RULE + ' Tanpa hashtag dan tanpa link (link affiliate ditambahkan sesudahnya). Jangan mengarang angka, bahan, atau hasil yang tidak ada di info produk.',
     user: ask + (/\d/.test(ask) ? '' : ' (' + n + ' caption)') + '\n\nProduk: ' + (f.name || product.name) + (product.priceText ? '\nHarga: ' + product.priceText : '') +
       '\nInfo dari toko:\n' + String(f.text || '').slice(0, 1500) + ((used || []).length ? '\n\nJangan mirip hook yang sudah pernah dipakai: ' + used.slice(-15).join(' | ') : '')
   };
@@ -376,10 +378,31 @@ export function readCaptions(data, product, n, used, slides) {
         if (!product.discount && /diskon|diskaun|discount|on sale|promo/i.test(l)) findings.push({ rule: 'diskon disebut padahal toko tidak menampilkan diskon', phrase: l });
       }
     }
-    out.push(Object.assign({ angle: clean(x.angle), hook, body, text, findings }, lines ? { slides: lines } : {}));
+    const title = postTitle(x && (x.title || x.judul), hook, out.map((o) => o.title), product);
+    out.push(Object.assign({ angle: clean(x.angle), title, hook, body, text, findings }, lines ? { slides: lines } : {}));
     if (out.length >= n) break;
   }
   return out;
+}
+// ---------- post title ----------
+const POST_JUNK = /(^|[^\p{L}])(promo|diskon|murah|termurah|viral|cod|ongkir|gratis|terlaris|bestseller|100%|dijamin|pasti)(?=$|[^\p{L}])/iu;
+const short = (t, n) => { const w = clean(t).replace(EMOJI, '').replace(/#\S+|https?:\/\/\S+/g, '').replace(/[.…,;:]+$/, '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean); return w.length > n ? w.slice(0, n).join(' ') + '…' : w.join(' '); };
+/**
+ * The title of ONE post: a hook (the brain's "title" of that post), different from the other posts of the product.
+ * Kept when it is 3–12 words, has no sales words, links or hashtags and repeats no other post's opening; otherwise the
+ * post's own first sentence (its hook), so two posts of one product never carry the same title.
+ */
+export function postTitle(raw, hook, others, product) {
+  const t = clean(raw).replace(EMOJI, '').replace(/[#"“”]/g, '').replace(/\s+/g, ' ').trim();
+  const words = t.split(' ').filter(Boolean);
+  const taken = new Set((others || []).map((o) => plainStart(o)));
+  const firstTaken = new Set((others || []).map((o) => plainStart(o).split(' ')[0]));
+  const name = plainStart(cleanTitle(((product || {}).facts || {}).name || (product || {}).name));
+  const ok = words.length >= 3 && words.length <= 12 && t.length <= 90 && !/https?:|www\./i.test(t) && !POST_JUNK.test(t) &&
+    !taken.has(plainStart(t)) && !firstTaken.has(plainStart(t).split(' ')[0]) && plainStart(t) !== plainStart(hook) && plainStart(t) !== name;
+  if (ok) return t.charAt(0).toUpperCase() + t.slice(1);
+  const h = short(hook, 10);
+  return h ? h.charAt(0).toUpperCase() + h.slice(1) : t;
 }
 // ---------- product title ----------
 // shop titles are stuffed with sales words and search keywords: these never belong in a post title
@@ -403,7 +426,7 @@ export function cleanTitle(name) {
 export function readTitle(data, product) {
   const f = (product && product.facts) || {};
   const src = (String(f.name || product.name || '') + ' ' + String(f.text || '')).toLowerCase();
-  const t = clean(data && (data.title || data.productTitle || data.judul)).replace(EMOJI, '').replace(/[#"“”]/g, '').replace(/\s+/g, ' ').trim();
+  const t = clean(data && (data.product || data.productTitle || data.title || data.judul)).replace(EMOJI, '').replace(/[#"“”]/g, '').replace(/\s+/g, ' ').trim();
   const words = t.split(' ').filter(Boolean);
   const known = words.filter((w) => src.includes(w.toLowerCase().replace(/[^\p{L}\p{N}-]/gu, ''))).length;
   const junk = words.filter((w) => /^(cod|murah|termurah|promo|diskon|terlaris|viral|ready|gratis|ongkir|bestseller)$/i.test(w.replace(/[^\p{L}]/gu, ''))).length;

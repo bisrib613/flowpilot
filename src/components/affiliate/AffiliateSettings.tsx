@@ -6,7 +6,7 @@ import ExcludeProfilesDialog from "../ExcludeProfilesDialog"
 import * as VOICES from "../../affiliate/knowledge/voices.js"
 import { serviceOf, type Account } from "../../types"
 import {
-  AMAZON_LANGUAGES, AUDIO_MODES, CLIP_SECONDS, CTA_STYLES, DEFAULT_SETTINGS, DISCLOSURE_MARKETS, FITS, FLOW_PER_HOUR,
+  AMAZON_LANGUAGES, AUDIO_MODES, CTA_STYLES, DEFAULT_SETTINGS, DISCLOSURE_MARKETS, FITS, FLOW_PER_HOUR,
   FLOW_PACES, FLOW_VIDEO_MODELS, GEM_MODES, GEN_ENGINES, HOOK_STYLES, KEY_KINDS, KEY_LABELS, MARKETS, NEXABOT_RES, NEXABOT_SPEECH, PROFILE_SERVICES,
   PROMPT_FORMATS, PROVIDER_KEY, SAFE_ZONES, SALES_TALKS, SCREEN_TEXT_SCOPES, SHOP_READER_SERVICES, TALK_STYLES,
   TEXT_PROVIDERS, VIDEO_QUALITIES, VOICE_GENDERS, VO_SOURCES, WM_BACKGROUNDS, WM_POSITIONS,
@@ -257,8 +257,6 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
             <div className="motion-options">
               {select("flowVideoModel", "Model video di Flow", FLOW_VIDEO_MODELS)}
               {select("flowVideoQuality", "Resolusi video yang diambil", VIDEO_QUALITIES)}
-              {select("flowAccountMax", "Durasi maks per generate di akun Flow", CLIP_SECONDS)}
-              {select("flowMaxClip", "Panjang klip maks", CLIP_SECONDS)}
               {select("flowPerHour", "Batas generate per jam", FLOW_PER_HOUR)}
               {select("flowPace", "Jeda antar generate", FLOW_PACES, "Supaya Flow tidak memblokir karena aktivitas tidak biasa.")}
               {number("maxRetries", "Ulang otomatis bila cek visual gagal", 0, 5)}
@@ -304,7 +302,7 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
         )}
         {check("budgetOn", "Batas kredit per batch")}
         {s.budgetOn && number("budget", "Batas kredit", 1, 100000)}
-        {check("visualCheck", "Cek gambar sebelum jadi video", "Bentuk, warna, label dan jumlah dibandingkan dengan foto produk.")}
+        {check("visualCheck", "Cek gambar sebelum jadi video", "Bentuk, warna, label dan jumlah dibandingkan dengan foto produk; orangnya dengan character sheet.")}
         {check("confirmGenerate", "Tanya dulu sebelum memakai kredit")}
       </Section>
 

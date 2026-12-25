@@ -5,7 +5,8 @@ import { projectRoot } from "../../affiliate/engine/run"
 import { affiautoSettings } from "../../affiliate/engine/video"
 import { influencer as inf, postAff as pa } from "../../affiliate/knowledge"
 import { DEFAULT_POSTING, type PostingChoice, type Project } from "../../affiliate/projects"
-import { pauseAfter, sendOne, stateText, timesFor, type Dest } from "../../affiliate/publish"
+import { stateText, type Dest } from "../../affiliate/publish"
+import { openDests, sendAll, type SendItem } from "../../affiliate/engine/send"
 import { getRuntime } from "../../affiliate/runtime"
 import { startRun, stopRun, useRun, type RunCtx } from "../../affiliate/store"
 import { PostingCard, RunBar, RunLog, useDests } from "./parts"
@@ -40,7 +41,11 @@ function Thumb({ path, alt }: { path: string; alt: string }) {
 
 const picturesOf = (p: any): string[] => (p.images && p.images.length ? p.images : [p.image]).filter(Boolean)
 const canGo = (p: any, d: Dest) => (d.kind === "web" ? !!p.video : picturesOf(p).length > 0)
-const unsentOf = (st: PostAffState, dests: Dest[]) => st.posts.filter((p) => dests.some((d) => canGo(p, d) && (!p.sent?.[d.key] || p.sent[d.key].state === "gagal")))
+const postItems = (st: PostAffState): SendItem[] => st.posts.map((p) => ({
+  key: p.id, label: p.name, sent: p.sent || {}, can: (d) => canGo(p, d),
+  media: (d) => (d.kind === "web" ? { video: p.video } : { images: picturesOf(p) }),
+  text: () => { const withLink = st.cfg.withLink !== false; return { caption: pa.postText(p, withLink), title: String(p.title || p.hook || "").slice(0, 100), link: withLink ? p.link || "" : "", postId: p.id, product: p.fullName || p.name } },
+}))
 
 /** Post Aff (picture posts) on one page, in Flow Generation's layout. */
 export default function PostAffProject({ project, change, head }: Props) {
@@ -48,7 +53,7 @@ export default function PostAffProject({ project, change, head }: Props) {
   const c = st.cfg
   const run = useRun(project.id)
   const busy = run.busy
-  const dests = useDests(true)
+  const { dests, reload } = useDests(true)
   const avatarRef = useRef<HTMLInputElement>(null)
   const set = (patch: Record<string, unknown>) => change({ postAff: { ...st, cfg: pa.normalise({ cfg: { ...c, ...patch } }).cfg } })
   const check = (k: string, label: string, hint?: string) => (
@@ -69,7 +74,7 @@ export default function PostAffProject({ project, change, head }: Props) {
   const sourceOn = c.useRek || c.useKw || c.useLinks
   const choice: PostingChoice = { ...DEFAULT_POSTING, ...(project.posting || {}) }
   const chosen = dests.filter((d) => choice.dests.includes(d.key))
-  const unsent = unsentOf(st, chosen)
+  const unsent = postItems(st).filter((x) => openDests(x, chosen, choice).length)
 
   const generate = () => {
     void startRun(project.id, async (ctx: RunCtx) => {
@@ -88,30 +93,17 @@ export default function PostAffProject({ project, change, head }: Props) {
     })
   }
 
-  const post = (start: number) => {
+  const post = () => {
     void startRun(project.id, async (ctx: RunCtx) => {
-      const rt = getRuntime()
-      await rt.refresh()
-      for (const dest of chosen) {
-        const list = stateOf(ctx.get()).posts.filter((p) => canGo(p, dest) && (!p.sent?.[dest.key] || p.sent[dest.key].state === "gagal"))
-        if (!list.length) continue
-        const { times, problem } = choice.mode === "schedule" ? timesFor(dest, list.length, start, choice.gap, choice.perDay, choice) : { times: [] as number[], problem: "" }
-        if (problem) { ctx.log(`${dest.label}: ${problem}`); continue }
-        try {
-          for (let i = 0; i < list.length; i++) {
-            if (ctx.stopped()) throw new Error("Dihentikan")
-            const p = list[i]
-            ctx.log(`posting ${dest.label} ${i + 1}/${list.length} · ${p.name}`)
-            const text = pa.postText(p, c.withLink !== false)
-            const result = await sendOne(rt.pool, dest, { projectId: ctx.id, ...(dest.kind === "web" ? { video: p.video } : { images: picturesOf(p) }) }, { caption: text, title: String(p.title || p.hook || "").slice(0, 100), link: c.withLink !== false ? p.link || "" : "", postId: p.id, product: p.fullName || p.name }, choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => ctx.step(`${dest.label} ${i + 1}/${list.length} · ${line}`), choice)
-            if (result.state === "gagal") ctx.log(`${dest.label} gagal: ${result.error}`)
-            const now = stateOf(ctx.get())
-            ctx.set({ postAff: { ...now, posts: now.posts.map((x) => (x.id === p.id ? { ...x, sent: { ...(x.sent || {}), [dest.key]: result } } : x)) } })
-            await ctx.save()
-            if (i < list.length - 1) await pauseAfter(dest)
-          }
-        } finally { if (dest.kind === "web") await rt.pool.close(dest.key).catch(() => undefined) }
-      }
+      await sendAll(ctx, {
+        items: () => postItems(stateOf(ctx.get())),
+        keep: (key, dest, state) => {
+          const now = stateOf(ctx.get())
+          ctx.set({ postAff: { ...now, posts: now.posts.map((x) => (x.id === key ? { ...x, sent: { ...(x.sent || {}), [dest.key]: state } } : x)) } })
+        },
+        dests: chosen,
+        choice,
+      })
       ctx.log("posting selesai")
     })
   }
@@ -200,7 +192,7 @@ export default function PostAffProject({ project, change, head }: Props) {
         </section>
       </div>
 
-      <PostingCard project={project} change={change} dests={dests} pictures busy={busy || !!run.other} unsent={unsent.length} onPost={post} />
+      <PostingCard project={project} change={change} dests={dests} onPages={reload} pictures busy={busy || !!run.other} unsent={unsent.length} onPost={post} />
 
       <RunBar
         run={run}

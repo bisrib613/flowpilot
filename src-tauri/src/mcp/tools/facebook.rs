@@ -16,7 +16,7 @@ pub(super) fn list_facebook_tools() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition {
             name: "facebook_pages",
-            description: "List Facebook Pages connected for API posting (Facebook profiles added in Token mode), grouped by Flowpilot Facebook profile. Returns profile ids/names, Page ids/names and token expiry (expires_at 0 = never). Tokens are never returned. Call this before facebook_post to pick a page.",
+            description: "List Facebook Pages connected for API posting (Facebook profiles added in Token mode), grouped by Flowpilot Facebook profile. Returns profile ids/names, Page ids/names and token expiry (expires_at 0 = never). Tokens are never returned; Pages the user excluded are left out. Call this before facebook_post to pick a page.",
             input_schema: json!({
                 "type": "object",
                 "properties": {},
@@ -224,6 +224,11 @@ fn load_page_index(ctx: &ToolContext) -> Result<PageIndex, String> {
     facebook_pages::load_index(&ctx.app_handle()?)
 }
 
+/// The Pages posting may use: without the ones the user excluded from automation in Flowpilot.
+fn load_active_pages(ctx: &ToolContext) -> Result<PageIndex, String> {
+    Ok(facebook_pages::without_excluded(load_page_index(ctx)?, &facebook_pages::load_excluded(&ctx.app_handle()?)?))
+}
+
 fn facebook_profiles(ctx: &ToolContext) -> Result<Vec<(String, String)>, String> {
     let accounts = ctx.load_accounts()?.unwrap_or(Value::Null);
     Ok(accounts
@@ -242,7 +247,7 @@ fn facebook_profiles(ctx: &ToolContext) -> Result<Vec<(String, String)>, String>
 }
 
 pub(super) fn handle_pages(ctx: &ToolContext) -> Result<Value, String> {
-    let index = load_page_index(ctx)?;
+    let index = load_active_pages(ctx)?;
     let profiles: Vec<Value> = facebook_profiles(ctx)?
         .into_iter()
         .map(|(id, name)| {
@@ -252,7 +257,7 @@ pub(super) fn handle_pages(ctx: &ToolContext) -> Result<Value, String> {
         .collect();
     let connected = profiles.iter().map(|p| p["pages"].as_array().map_or(0, Vec::len)).sum::<usize>();
     let hint = if connected == 0 {
-        "No Page connected. In Flowpilot open Facebook > Add account, choose Token and paste a Page or user access token. The user must do this; never ask for the token in chat."
+        "No Page connected, or every Page is excluded in Flowpilot. To connect one, in Flowpilot open Facebook > Add account, choose Token and paste a Page or user access token. The user must do this; never ask for the token in chat."
     } else {
         "Pass a page id or name to facebook_post."
     };
@@ -306,7 +311,7 @@ pub(super) fn resolve_page(
     }
     match matches.len() {
         1 => Ok(matches.remove(0)),
-        0 => Err("No connected Facebook Page matches. Call facebook_pages to see the connected Pages.".into()),
+        0 => Err("No connected Facebook Page matches (a Page excluded in Flowpilot is not used). Call facebook_pages to see the connected Pages.".into()),
         _ => Err(format!(
             "Several Facebook Pages match; pass page (and profile if needed): {}",
             matches
@@ -423,7 +428,7 @@ pub(super) async fn handle_post(ctx: &ToolContext, args: Value) -> Result<Value,
         (photos, video)
     };
 
-    let index = load_page_index(ctx)?;
+    let index = load_active_pages(ctx)?;
     let profiles = facebook_profiles(ctx)?;
     let (account_id, page_id, page_name) = resolve_page(
         &profiles,

@@ -6,14 +6,24 @@ type Profile = { id: string; name: string }
 
 /**
  * The Google Flow profiles skipped in start selection and automatic credit failover. One list, shared by Flow
- * Generation and the Affiliate menu (saveExcludedBulkProfiles).
+ * Generation and the Affiliate menu (saveExcludedBulkProfiles). With `texts` and `save` the same dialog keeps another
+ * list (the Facebook Pages left out of automation).
  */
-export default function ExcludeProfilesDialog({ profiles, excluded, onClose, onSaved, returnFocus }: {
+const FLOW_TEXTS = {
+  title: "Exclude Flow Profiles",
+  note: "Checked Google Flow profiles are skipped in start selection and automatic credit failover (Flow Generation and Affiliate).",
+  group: "Google Flow profiles",
+  empty: "No Google Flow profiles available.",
+}
+
+export default function ExcludeProfilesDialog({ profiles, excluded, onClose, onSaved, returnFocus, texts = FLOW_TEXTS, save: store = saveExcludedBulkProfiles }: {
   profiles: Profile[]
   excluded: string[]
   onClose: () => void
   onSaved: (ids: string[]) => void
   returnFocus: React.RefObject<HTMLElement>
+  texts?: typeof FLOW_TEXTS
+  save?: (ids: string[]) => Promise<string[]>
 }) {
   const [draft, setDraft] = useState<string[]>(() => profiles.filter((p) => excluded.includes(p.id)).map((p) => p.id))
   const [saving, setSaving] = useState(false)
@@ -37,7 +47,7 @@ export default function ExcludeProfilesDialog({ profiles, excluded, onClose, onS
     setError("")
     try {
       const cleaned = profiles.filter((p) => draft.includes(p.id)).map((p) => p.id)
-      const saved = await saveExcludedBulkProfiles(cleaned)
+      const saved = await store(cleaned)
       onSaved(Array.isArray(saved) ? saved : cleaned)
     } catch (e) {
       setError(String(e))
@@ -49,16 +59,16 @@ export default function ExcludeProfilesDialog({ profiles, excluded, onClose, onS
   return (
     <div className="overlay dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) onClose() }}>
       <div className="dialog bulk-share-dialog" role="dialog" aria-modal="true" aria-labelledby="exclude-profiles-title">
-        <h2 id="exclude-profiles-title">Exclude Flow Profiles</h2>
-        <p>Checked Google Flow profiles are skipped in start selection and automatic credit failover (Flow Generation and Affiliate).</p>
+        <h2 id="exclude-profiles-title">{texts.title}</h2>
+        <p>{texts.note}</p>
         <div className="bulk-share-actions">
           <button type="button" className="secondary" onClick={() => setDraft(profiles.map((p) => p.id))}>Select all</button>
           <button type="button" className="secondary" onClick={() => setDraft([])}>Clear</button>
           <span>{draft.length} excluded / {profiles.length} total</span>
         </div>
-        <div className="bulk-share-source-list" role="group" aria-label="Google Flow profiles">
+        <div className="bulk-share-source-list" role="group" aria-label={texts.group}>
           {profiles.length === 0 ? (
-            <p className="bulk-dialog-state">No Google Flow profiles available.</p>
+            <p className="bulk-dialog-state">{texts.empty}</p>
           ) : (
             profiles.map((profile) => (
               <label key={profile.id} className="bulk-share-source">

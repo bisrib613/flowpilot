@@ -37,7 +37,8 @@ export const FLOW_PACES = [["off", "Tanpa jeda"], ["normal", "Normal (30 dtk)"],
 export const GEN_ENGINES = [["flow", "Google Flow"], ["nexabot", "Nexabot"]] as const satisfies readonly Choice[]
 export const VIDEO_QUALITIES = [["360", "360p"], ["720", "720p"], ["1080", "1080p"], ["4k", "4K"]] as const satisfies readonly Choice[]
 export const PROMPT_FORMATS = [["json", "JSON"], ["text", "Teks"]] as const satisfies readonly Choice[]
-export const CLIP_SECONDS = [[8, "8 dtk"], [10, "10 dtk"], [15, "15 dtk"]] as const satisfies readonly Choice<number>[]
+/** Panjang klip maks (Video card): Flow's slider ends at 10 s, Nexabot also makes 15 s. */
+export const CLIP_SECONDS = [[6, "6 dtk"], [8, "8 dtk"], [10, "10 dtk"]] as const satisfies readonly Choice<number>[]
 export const FLOW_PER_HOUR = [[0, "Tanpa batas"], [20, "20/jam"], [30, "30/jam"], [50, "50/jam"]] as const satisfies readonly Choice<number>[]
 export const NEXABOT_RES = [["720", "720p"], ["1080", "1080p"]] as const satisfies readonly Choice[]
 export const NEXABOT_SPEECH = [["naskah", "Persis naskah"], ["bebas", "Bebas (kata sendiri)"]] as const satisfies readonly Choice[]
@@ -98,8 +99,6 @@ export type AffiliateSettings = {
   flowVideoModel: string
   flowVideoQuality: string
   promptFormat: string
-  flowAccountMax: number
-  flowMaxClip: number
   budgetOn: boolean
   budget: number
   visualCheck: boolean
@@ -178,8 +177,6 @@ export const DEFAULT_SETTINGS: AffiliateSettings = {
   flowVideoModel: "Omni 1.2 Flash",
   flowVideoQuality: "360",
   promptFormat: "json",
-  flowAccountMax: 15,
-  flowMaxClip: 10,
   budgetOn: true,
   budget: 60,
   visualCheck: true,
@@ -266,8 +263,6 @@ export function normalizeSettings(raw: unknown): AffiliateSettings {
     genEngine: inChoices(r.genEngine, GEN_ENGINES, d.genEngine),
     flowVideoQuality: inChoices(r.flowVideoQuality, VIDEO_QUALITIES, d.flowVideoQuality),
     promptFormat: inChoices(r.promptFormat, PROMPT_FORMATS, d.promptFormat),
-    flowAccountMax: inChoices(Number(r.flowAccountMax), CLIP_SECONDS, d.flowAccountMax),
-    flowMaxClip: inChoices(Number(r.flowMaxClip), CLIP_SECONDS, d.flowMaxClip),
     budget: clampInt(r.budget, 1, 100000, d.budget),
     maxRetries: clampInt(r.maxRetries, 0, 5, d.maxRetries),
     flowPerHour: inChoices(Number(r.flowPerHour), FLOW_PER_HOUR, d.flowPerHour),

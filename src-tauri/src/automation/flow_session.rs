@@ -121,6 +121,37 @@ where
     remaining
 }
 
+/// Shared pre-flight credit validator for Flow Generation, Bulk Video, and Single Flow (Affiliate).
+/// Reads credits once into `cache` if missing and returns `InsufficientCredits` when below `required`.
+pub(super) fn ensure_credits<C>(
+    browser: &Browser,
+    cache: &mut Option<u64>,
+    required: u64,
+    check_cancel: C,
+) -> Result<Option<u64>, AutomationError>
+where
+    C: FnMut() -> Result<(), AutomationError>,
+{
+    if required == 0 {
+        return Ok(*cache);
+    }
+    let remaining = match *cache {
+        Some(c) => c,
+        None => match read_credits(browser, check_cancel) {
+            Ok(c) => {
+                *cache = Some(c);
+                c
+            }
+            Err(AutomationError::Cancelled) => return Err(AutomationError::Cancelled),
+            Err(_) => return Ok(None),
+        },
+    };
+    if remaining < required {
+        return Err(AutomationError::InsufficientCredits { remaining, required });
+    }
+    Ok(Some(remaining))
+}
+
 pub(super) fn read_estimated_cost(browser: &Browser) -> Option<u64> {
     browser
         .wait(&script("generationCost", Value::Null), 5)

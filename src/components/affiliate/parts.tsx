@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { DEFAULT_POSTING, platformOf, type PlatformOpts, type PostingChoice, type Project } from "../../affiliate/projects"
 import { GENERAL_SOUND, PRIVACY } from "../../affiliate/knowledge/post/ttpost.js"
+import { ruleOf, scheduleProblem } from "../../affiliate/engine/send"
+import { clockSlots, clockText } from "../../affiliate/schedule"
 import { loadDests, MODE_LABEL, modesFor, type Dest, type Mode } from "../../affiliate/publish"
 import { clearLog, type Run } from "../../affiliate/store"
+import ExcludePages from "../ExcludePages"
 import { angleLabel } from "./ContentTypeSelect"
-
-const pad = (n: number) => String(n).padStart(2, "0")
-export const localInput = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` }
 
 /** Bottom bar: Stop and the side buttons left, the hint and Generate right (Flow Generation's bulk-actions). */
 export function RunBar({ run, left, hint, label, disabled, onGenerate, onStop }: {
@@ -70,26 +70,37 @@ export function RunLog({ id, run, idle }: { id: string; run: Run; idle: string }
   )
 }
 
-/** The destinations the user has, loaded once per page. */
-export function useDests(pictures: boolean): Dest[] {
+/** The destinations the user has, loaded once per page (again after a Page was excluded or included). */
+export function useDests(pictures: boolean): { dests: Dest[]; reload: () => void } {
   const [dests, setDests] = useState<Dest[]>([])
-  useEffect(() => { loadDests(pictures).then(setDests).catch(() => setDests([])) }, [pictures])
-  return dests
+  const [n, setN] = useState(0)
+  useEffect(() => { loadDests(pictures).then(setDests).catch(() => setDests([])) }, [pictures, n])
+  return { dests, reload: () => setN((x) => x + 1) }
+}
+
+/** A number that may be left empty. */
+function OptionalNumber({ value, min, max, disabled, onChange }: { value: number | null; min: number; max: number; disabled: boolean; onChange: (n: number | null) => void }) {
+  return (
+    <input type="number" min={min} max={max} value={value ?? ""} disabled={disabled} placeholder="kosong"
+      onChange={(e) => onChange(e.target.value === "" ? null : Math.min(max, Math.max(0, Math.round(Number(e.target.value)) || 0)))}
+      onBlur={() => { if (value !== null && value < min) onChange(value > 0 ? min : null) }} />
+  )
 }
 
 /** Posting card: where, how and when; "Posting" sends everything finished that was not sent yet. */
-export function PostingCard({ project, change, dests, pictures, busy, unsent, onPost }: {
+export function PostingCard({ project, change, dests, onPages, pictures, busy, unsent, onPost }: {
   project: Project
   change: (patch: Partial<Project>) => void
   dests: Dest[]
+  /** the excluded Pages changed: the destinations are read again */
+  onPages: () => void
   pictures: boolean
   busy: boolean
   unsent: number
-  onPost: (start: number) => void
+  onPost: () => void
 }) {
   const choice: PostingChoice = { ...DEFAULT_POSTING, ...(project.posting || {}) }
   const setChoice = (patch: Partial<PostingChoice>) => change({ posting: { ...choice, ...patch } })
-  const [start, setStart] = useState(() => localInput(Date.now() + 40 * 60000))
   const chosen = dests.filter((d) => choice.dests.includes(d.key))
   const modes = modesFor(chosen)
   useEffect(() => { if (chosen.length && !modes.includes(choice.mode)) setChoice({ mode: modes[0] }) }, [chosen.map((d) => d.key).join(",")]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -102,12 +113,21 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
       <span>{label}{note && <small>{note}</small>}</span>
     </label>
   )
-  const pace = <K extends "tiktok" | "youtube" | "pinterest">(key: K) => choice.mode === "schedule" && (
-    <div className="motion-options">
-      <label className="motion-field">Jarak (menit)<input type="number" min={10} max={1440} value={platformOf(choice, key).gap} disabled={busy} onChange={(e) => setOpt(key, { gap: Math.min(1440, Math.max(10, Number(e.target.value) || 180)) } as Partial<PlatformOpts[K]>)} /></label>
-      <label className="motion-field">Maks per hari<input type="number" min={1} max={48} value={platformOf(choice, key).perDay} disabled={busy} onChange={(e) => setOpt(key, { perDay: Math.min(48, Math.max(1, Number(e.target.value) || 3)) } as Partial<PlatformOpts[K]>)} /></label>
-    </div>
+  const timed = choice.mode === "schedule"
+  const slotsText = (d: Dest) => { const s = clockSlots(ruleOf(d, choice)); return s.length ? `Jam posting: ${s.slice(0, 8).map(clockText).join(", ")}${s.length > 8 ? ` … (${s.length} per hari)` : ""}` : "" }
+  const pace = (key: "tiktok" | "youtube" | "pinterest") => timed && (
+    <>
+      <div className="motion-options">
+        <label className="motion-field">Jarak (menit)<OptionalNumber min={10} max={1440} value={platformOf(choice, key).gap} disabled={busy} onChange={(gap) => setOpt(key, { gap })} /></label>
+        <label className="motion-field">Maks per hari<OptionalNumber min={1} max={48} value={platformOf(choice, key).perDay} disabled={busy} onChange={(perDay) => setOpt(key, { perDay })} /></label>
+      </div>
+      {chosen.filter((d) => d.key === key).map((d) => <p key={d.key} className="muted">{slotsText(d)}</p>)}
+    </>
   )
+  // Pages, Threads: the card's own gap and number a day
+  const common = chosen.filter((d) => d.kind !== "web" || d.key === "facebook")
+  const pageCount = chosen.filter((d) => d.kind === "page").length
+  const wrong = scheduleProblem(choice, chosen)
   const tt = platformOf(choice, "tiktok")
   const fb = platformOf(choice, "facebook")
   return (
@@ -123,7 +143,8 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
             </label>
           ))}
         </div>
-        {noPage && <span>Facebook Page belum terhubung: Workspace → Facebook → profil Token.</span>}
+        <ExcludePages disabled={busy} onChange={onPages} />
+        {noPage && <span>Tidak ada Facebook Page: belum terhubung (Workspace → Facebook → profil Token) atau semuanya di-exclude.</span>}
         {pictures && !dests.some((d) => d.kind === "threads") && <span>Threads muncul setelah token Threads disimpan di Pengaturan dan satu Facebook Page terhubung.</span>}
       </div>
       <div className="motion-options">
@@ -133,18 +154,35 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
             {(["now", "schedule", "draft"] as Mode[]).map((m) => <option key={m} value={m} disabled={chosen.length > 0 && !modes.includes(m)}>{MODE_LABEL[m]}</option>)}
           </select>
         </label>
-        {choice.mode === "schedule" && (
+        {timed && (
           <>
-            <label className="motion-field">Mulai<input type="datetime-local" value={start} disabled={busy} onChange={(e) => setStart(e.target.value)} /></label>
-            {chosen.some((d) => d.kind !== "web" || d.key === "facebook") && (
+            <label className="motion-field">Tanggal mulai<input type="date" value={choice.day} disabled={busy} onChange={(e) => setChoice({ day: e.target.value })} /></label>
+            <label className="motion-field">Dari jam<input type="time" value={choice.from} disabled={busy} onChange={(e) => setChoice({ from: e.target.value })} /></label>
+            <label className="motion-field">Sampai jam<input type="time" value={choice.until} disabled={busy} onChange={(e) => setChoice({ until: e.target.value })} /></label>
+            {common.length > 0 && (
               <>
-                <label className="motion-field">Jarak (menit){chosen.some((d) => d.kind === "web" && d.key !== "facebook") ? " · FB Page / Threads" : ""}<input type="number" min={10} max={1440} value={choice.gap} disabled={busy} onChange={(e) => setChoice({ gap: Math.min(1440, Math.max(10, Number(e.target.value) || 60)) })} /></label>
-                <label className="motion-field">Maks per hari<input type="number" min={1} max={48} value={choice.perDay} disabled={busy} onChange={(e) => setChoice({ perDay: Math.min(48, Math.max(1, Number(e.target.value) || 6)) })} /></label>
+                <label className="motion-field">Jarak (menit)<OptionalNumber min={10} max={1440} value={choice.gap} disabled={busy} onChange={(gap) => setChoice({ gap })} /></label>
+                <label className="motion-field">Maks per hari (tiap Page)<OptionalNumber min={1} max={48} value={choice.perDay} disabled={busy} onChange={(perDay) => setChoice({ perDay })} /></label>
               </>
             )}
           </>
         )}
       </div>
+      {timed && (
+        wrong
+          ? <p className="dialog-error" role="alert">{wrong}</p>
+          : <p className="muted">{[common.length ? slotsText(common[0]) : "", `Sisanya lanjut hari berikutnya mulai ${choice.from}. Tanggal mulai kosong = hari ini.`].filter(Boolean).join(". ")}</p>
+      )}
+      {pageCount > 1 && (
+        <label className="motion-field">
+          Pembagian Page
+          <select value={choice.split} disabled={busy} onChange={(e) => setChoice({ split: e.target.value as PostingChoice["split"] })}>
+            <option value="share">Bagi rata: tiap {pictures ? "post" : "video"} ke satu Page</option>
+            <option value="all">Semua ke semua: tiap {pictures ? "post" : "video"} ke {pageCount} Page</option>
+          </select>
+          <span>Hanya untuk FB Page. Tujuan lain tetap mendapat semuanya.</span>
+        </label>
+      )}
       {on("tiktok") && (
         <div className="motion-card affiliate-subcard">
           <strong>TikTok</strong>
@@ -166,6 +204,7 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
       {on("facebook") && (
         <div className="motion-card affiliate-subcard">
           <strong>FB web</strong>
+          <label className="motion-field">Username profil pribadi (opsional)<input type="text" value={fb.fbUser} disabled={busy} placeholder="contoh: nama.kamu" onChange={(e) => setOpt("facebook", { fbUser: e.target.value })} /><span>Diisi: diposting lewat tab Reels profil itu. Kosong: lewat halaman Buat postingan.</span></label>
           {sw("facebook", "product", "Tambahkan produk")}
           {sw("facebook", "withLink", "Link affiliate di caption")}
           {sw("facebook", "music", "Tambah musik")}
@@ -201,7 +240,7 @@ export function PostingCard({ project, change, dests, pictures, busy, unsent, on
           <strong>{unsent} siap diposting</strong>
           <span>{chosen.length ? chosen.map((d) => d.label).join(", ") : "Pilih tujuan dulu"}</span>
         </div>
-        <button type="button" className="secondary" disabled={busy || !chosen.length || !unsent} onClick={() => onPost(new Date(start).getTime())}>
+        <button type="button" className="secondary" disabled={busy || !chosen.length || !unsent || !!wrong} onClick={onPost}>
           {choice.mode === "schedule" ? "Jadwalkan" : choice.mode === "draft" ? "Isi draf" : "Posting"}
         </button>
       </div>
@@ -226,7 +265,7 @@ export function ScriptPanel({ it }: { it: any }) {
       <ol className="affiliate-scenes">
         {(sc.scenes || []).map((s: any) => (
           <li key={s.n}>
-            <b>{s.fn}</b>
+            <b>{s.step || s.fn}</b>
             {!silent && s.vo && <span>“{s.vo}”</span>}
             {s.screen && <span className="muted">Teks layar: {s.screen}</span>}
             {s.action && <span className="muted">Aksi: {s.action}</span>}
