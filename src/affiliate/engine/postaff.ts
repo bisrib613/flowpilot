@@ -152,7 +152,7 @@ export async function captionsFor(ctx: PaCtx, product: any, n: number, usedHooks
     }
     if (!r) r = await askJSON(s, { system: pa.captionSystem({ language, slides }), user: pa.captionUser(product, n, usedHooks, { language, slides }) + again, maxTokens: slides ? Math.max(2400, 600 + n * 380) : Math.max(1600, 400 + n * 220), log: ctx.log })
     const got: any[] = pa.readCaptions(r.data, product, n, usedHooks, slides)
-    if (!product.titleAi) { const t = pa.readTitle(r.data, product); product.title = t; if (r.data && (r.data.title || r.data.productTitle) && t !== pa.cleanTitle((product.facts || {}).name || product.name)) product.titleAi = true }
+    if (!product.titleAi) { const t = pa.readTitle(r.data, product); product.title = t; if (r.data && (r.data.product || r.data.title || r.data.productTitle) && t !== pa.cleanTitle((product.facts || {}).name || product.name)) product.titleAi = true }
     if (!best.length || got.filter((c) => !c.findings.length).length > best.filter((c) => !c.findings.length).length) best = got
     if (best.length >= n && best.filter((c) => c.findings.length).length <= Math.floor(n / 3)) break
   }
@@ -284,7 +284,7 @@ export async function runPostAff(ctx: PaCtx): Promise<{ products: number; posts:
       stopCheck(ctx)
       const c = caps[k]
       const id = pa.newId()
-      const base = { id, productId: p.id, key: p.key, name: p.title || pa.cleanTitle(p.name), title: p.title || pa.cleanTitle(p.name), fullName: p.name, hook: c.hook, body: c.body, angle: c.angle, findings: c.findings, language, sale: !!p.discount, caption: pa.finalCaption(c, p.affiliate, language, !!p.discount, id), link: p.affiliate || "", at: Date.now() }
+      const base = { id, productId: p.id, key: p.key, name: p.title || pa.cleanTitle(p.name), title: c.title || p.title || pa.cleanTitle(p.name), fullName: p.name, hook: c.hook, body: c.body, angle: c.angle, findings: c.findings, language, sale: !!p.discount, caption: pa.finalCaption(c, p.affiliate, language, !!p.discount, id), link: p.affiliate || "", at: Date.now() }
       if (cfg.influencer) {
         let car = { raw: [] as string[], images: [] as string[], roles: [] as string[] }
         try { car = await carouselFor(ctx, p, c.slides, k + 1) } catch (e) { ctx.log(`carousel gagal (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); if (/avatar|semua profil/i.test((e as Error).message)) throw e }

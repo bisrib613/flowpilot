@@ -1,10 +1,10 @@
 // Runs one Affiliate video project: every product is understood and scripted first, then the approved ones are made
 // (Affiauto's batch order). State is kept on each product's `result`, saved after every step, so a stopped project goes
 // on where it stopped.
-import { tool } from "../browser"
-import { numbered, splitVideos, type Project, type ProductItem } from "../projects"
+import { invoke } from "@tauri-apps/api/core"
+import { numbered, projectFolder, splitVideos, type Project, type ProductItem } from "../projects"
 import { getRuntime } from "../runtime"
-import { affiautoSettings, directOf, loadPhotos, resetBudget, scriptStale, plan, produce, understand, videosFor, writeScripts, type EngineCtx } from "./video"
+import { affiautoSettings, directOf, downscaleUrl, loadPhotos, resetBudget, scriptStale, plan, produce, understand, videosFor, writeScripts, type EngineCtx } from "./video"
 
 export type RunHooks = {
   get: () => Project
@@ -31,16 +31,8 @@ export function videoTotal(project: Project): number {
   return project.products.reduce((a, p) => a + (p.root || p.made ? 1 : videosFor(s, p)), 0)
 }
 
-/** The project's output folder: Download Folder\Affiliate\<project name>. */
-export async function projectRoot(project: Project): Promise<string> {
-  const custom = getRuntime().settings().folder.trim()
-  if (custom) return custom.replace(/[\\/]+$/, "") + "\\" + safeName(project.name)
-  const r: any = await tool("files_list", {})
-  const base = r.download_folder || r.downloadFolder || r.default_download_folder || (r.allowed_folders && r.allowed_folders[0]) || ""
-  if (!base) throw new Error("Download Folder Flowpilot belum diatur (Settings → Download).")
-  return String(base).replace(/[\\/]+$/, "") + "\\Affiliate\\" + safeName(project.name)
-}
-const safeName = (t: string) => String(t || "Proyek").replace(/[<>:"/\\|?*\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Proyek"
+/** The project's output folder (Pengaturan → folder hasil, or Download Folder\Affiliate; then the project). */
+export const projectRoot = (project: Project): Promise<string> => projectFolder(project)
 
 /** Flow credits the project will use (Affiauto costOf per product). */
 export function creditEstimate(project: Project): { images: number; videos: number } {
@@ -60,12 +52,23 @@ export function creditEstimate(project: Project): { images: number; videos: numb
   return { images, videos }
 }
 
+/** The character sheet of Talent "Orang": the user's own file. Checked before anything is made. */
+async function characterOf(project: Project): Promise<EngineCtx["character"]> {
+  if (project.input.talent !== "dna") return undefined
+  const path = project.characterPath || ""
+  const missing = new Error("File character sheet tidak ditemukan, pilih ulang di kartu Video.")
+  if (!path) throw missing
+  const data = await invoke<string>("affiliate_read_image", { path }).catch(() => { throw missing })
+  return { path, url: await downscaleUrl(data, 768, 0.85) }
+}
+
 export async function runProject(h: RunHooks): Promise<void> {
   resetBudget()
   const rt = getRuntime()
   await rt.refresh()
   const project0 = h.get()
   const s = affiautoSettings(rt.settings(), project0.input)
+  const character = await characterOf(project0)
   const root = await projectRoot(project0)
   const rows = () => videoRows(h.get().products)
   const rowOf = (key: string) => rows().find((x) => x.p.key === key)
@@ -78,6 +81,7 @@ export async function runProject(h: RunHooks): Promise<void> {
       pool: rt.pool,
       settings: s,
       root,
+      character,
       log: h.log,
       step: (_p, line) => { holder.item.status = line; update(key, holder.item); h.log(`${label} · ${line}`) },
       tick: (line) => h.step(`${label.slice(0, 2)} · ${line}`),
@@ -157,7 +161,7 @@ export async function runProject(h: RunHooks): Promise<void> {
       const ctx = ctxFor(key, holder)
       try {
         await loadPhotos(holder.item)
-        await produce(ctx, holder.item, row.n, h.get().character)
+        await produce(ctx, holder.item, row.n)
         holder.item.error = ""
         h.log(`${row.label} · video jadi`)
       } catch (e) {

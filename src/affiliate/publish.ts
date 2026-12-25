@@ -26,19 +26,28 @@ export const WEB: { key: WebTarget; label: string; modes: Mode[] }[] = [
   { key: "facebook", label: "FB web", modes: ["now", "draft"] },
 ]
 export const MODE_LABEL: Record<Mode, string> = { now: "Posting sekarang", schedule: "Jadwalkan", draft: "Draf" }
-const PLANNERS: Partial<Record<WebTarget, any>> = { tiktok: tt, youtube: yt, pinterest: pin }
 const ADVICE: Record<WebTarget, any> = { tiktok: tt, youtube: yt, pinterest: pin, facebook: fbw }
 const PAUSE: Record<WebTarget, number[]> = { tiktok: tt.PAUSE_SEC, youtube: yt.PAUSE_SEC, pinterest: pin.PAUSE_SEC, facebook: fbw.PAUSE_SEC }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type PageInfo = { id: string; name: string }
 
-/** Facebook Pages (token), Threads (token, pictures only: hosted on the first Page), then the web pages. */
+/** Facebook Pages the user left out of automation (one list, also for the Facebook menu and MCP posting). */
+export const loadExcludedPages = () => invoke<string[]>("facebook_excluded_pages")
+export const saveExcludedPages = (pageIds: string[]) => invoke<string[]>("facebook_exclude_pages", { pageIds })
+
+/** Every connected Page, excluded or not. */
+export async function loadPages(): Promise<{ accountId: string; id: string; name: string }[]> {
+  const index = await invoke<Record<string, PageInfo[]>>("facebook_pages_list")
+  return Object.entries(index || {}).flatMap(([accountId, ps]) => (ps || []).map((p) => ({ accountId, id: p.id, name: p.name })))
+}
+
+/** Facebook Pages (token, without the excluded ones), Threads (token, pictures only: hosted on the first Page), then the web pages. */
 export async function loadDests(pictures: boolean): Promise<Dest[]> {
   let pages: Dest[] = []
   try {
-    const index = await invoke<Record<string, PageInfo[]>>("facebook_pages_list")
-    pages = Object.entries(index || {}).flatMap(([accountId, ps]) => (ps || []).map((p) => ({ key: `fb:${accountId}:${p.id}`, label: `FB Page · ${p.name}`, kind: "page" as const, accountId, pageId: p.id })))
+    const excluded = await loadExcludedPages()
+    pages = (await loadPages()).filter((p) => !excluded.includes(p.id)).map((p) => ({ key: `fb:${p.accountId}:${p.id}`, label: `FB Page · ${p.name}`, kind: "page" as const, accountId: p.accountId, pageId: p.id }))
   } catch { /* no Pages connected */ }
   const out: Dest[] = [...pages]
   if (pictures) {
@@ -52,41 +61,6 @@ export async function loadDests(pictures: boolean): Promise<Dest[]> {
 /** The modes every chosen destination can do (Facebook Page and Threads have no draft; FB web no schedule). */
 export function modesFor(dests: Dest[]): Mode[] {
   return (["now", "schedule", "draft"] as Mode[]).filter((m) => dests.every((d) => (d.kind === "web" ? WEB.find((w) => w.key === d.key)!.modes.includes(m) : m !== "draft")))
-}
-
-/** Post times: from `start`, `gap` minutes apart, at most `perDay` a day (the rest move to the next day). */
-export function planTimes(count: number, start: number, gapMin: number, perDay: number): number[] {
-  const out: number[] = []
-  let t = start
-  let day = new Date(start).toDateString()
-  let inDay = 0
-  for (let i = 0; i < count; i++) {
-    if (new Date(t).toDateString() !== day) { day = new Date(t).toDateString(); inDay = 0 }
-    if (inDay >= perDay) {
-      const next = new Date(t)
-      next.setDate(next.getDate() + 1)
-      next.setHours(new Date(start).getHours(), new Date(start).getMinutes(), 0, 0)
-      t = next.getTime()
-      day = next.toDateString()
-      inDay = 0
-    }
-    out.push(t)
-    inDay++
-    t += gapMin * 60000
-  }
-  return out
-}
-
-/** The times of one destination (its own planner when Affiauto had one) and a problem with the first, if any. */
-export function timesFor(dest: Dest, count: number, start: number, gap0: number, perDay0: number, choice?: PostingChoice): { times: number[]; problem: string } {
-  const planner = dest.kind === "web" ? PLANNERS[dest.key] : null
-  // TikTok, YouTube and Pinterest keep their own pace (Affiauto: 180 min / 3, 3, 5 a day); Pages and Threads the card's
-  const own = choice && dest.kind === "web" && dest.key !== "facebook" ? platformOf(choice, dest.key) : null
-  const gap = own ? own.gap : gap0
-  const perDay = own ? own.perDay : perDay0
-  const times = planner ? planner.planTimes(count, start, gap, perDay) : planTimes(count, start, gap, perDay)
-  const problem = planner ? String(planner.checkTime(times[0], Date.now()) || "") : times[0] < Date.now() + 10 * 60000 ? "Jadwal pertama minimal 10 menit dari sekarang." : ""
-  return { times, problem }
 }
 
 /** What one post says, per destination kind. */
@@ -103,7 +77,7 @@ function webJob(target: WebTarget, t: PostText, mode: Mode, at: number | null, p
   if (target === "youtube") return { title: yt.ytTitle(t.title, t.title), description: yt.ytDescription(t.caption + (t.link && !t.caption.includes(t.link) ? "\n\n" + t.link : "")), mode, at, altered: platformOf(choice, "youtube").altered }
   if (target === "pinterest") { const o = platformOf(choice, "pinterest"); return { title: pin.pinTitle(t.title, ""), description: pin.pinDescription(t.caption), link: o.withLink ? t.link : "", board: o.board, mode, at } }
   const o = platformOf(choice, "facebook")
-  return { caption: pictures ? t.caption : fbw.webCaption(t.caption, t.link, o.withLink), links: t.link ? [t.link] : [], product: o.product, autoPost: mode === "now", music: fbw.musicJob(o.music, o.musicOwn, o.musicQuery, o.musicQuiet) }
+  return { caption: pictures ? t.caption : fbw.webCaption(t.caption, t.link, o.withLink), links: t.link ? [t.link] : [], product: o.product, fbUser: o.fbUser, autoPost: mode === "now", music: fbw.musicJob(o.music, o.musicOwn, o.musicQuery, o.musicQuiet) }
 }
 
 /**

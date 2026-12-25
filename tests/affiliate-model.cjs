@@ -25,14 +25,13 @@ test("settings fall back to Affiauto's defaults and keep Claude web first", () =
   assert.equal(S.DEFAULT_SETTINGS.textProvider, "claudeweb")
   assert.deepEqual(S.normalizeSettings(null), S.DEFAULT_SETTINGS)
   const s = S.normalizeSettings({
-    textProvider: "nope", promptFormat: "text", budget: -5, wmOpacity: 400, flowMaxClip: "15",
+    textProvider: "nope", promptFormat: "text", budget: -5, wmOpacity: 400,
     market: "US", subtitles: "yes", wmText: "@toko", profiles: { claude: "c1", shop: "shopee:s1", evil: "x", tiktok: 5 },
   })
   assert.equal(s.textProvider, "claudeweb")
   assert.equal(s.promptFormat, "text")
   assert.equal(s.budget, 1)
   assert.equal(s.wmOpacity, 100)
-  assert.equal(s.flowMaxClip, 15)
   assert.equal(s.market, "US")
   assert.equal(s.subtitles, false)
   assert.equal(s.wmText, "@toko")
@@ -145,4 +144,119 @@ test("Shopee links: short ones are recognised, product addresses are cleaned", a
   assert.equal(S.productOf("https://shopee.co.id/buyer/login?next=https://shopee.co.id/a-i.1.2"), "")
   assert.ok(S.isAffShort("https://s.shopee.co.id/abc") && !S.isAffShort("https://shopee.co.id/a-i.1.2"))
   assert.ok(S.isShort("https://id.shp.ee/abc") && !S.isAffShort("https://id.shp.ee/abc"))
+})
+
+const knowledge = (name) => import(require("node:url").pathToFileURL(path.join(root, "src/affiliate/knowledge", name)).href)
+
+test("a video is exactly as long as chosen: clips, scenes and storyboard panels", async () => {
+  const P = await knowledge("flowprompts.js")
+  const W = await knowledge("script.js")
+  const cases = { 10: ["10", 3], 12: ["9+3", 4], 15: ["10+5", 5], 16: ["10+6", 5], 20: ["10+10", 6], 25: ["10+10+5", 6], 30: ["10+10+10", 7] }
+  for (const [d, [clips, scenes]] of Object.entries(cases)) {
+    assert.equal(P.splitSeconds(Number(d), 10).join("+"), clips)
+    assert.equal(W.sceneCount(Number(d), { clipMax: 10 }), scenes)
+  }
+  assert.equal(P.splitSeconds(15, 6).join("+"), "6+6+3")
+  for (const max of [6, 8, 10, 15]) for (let d = 3; d <= 60; d++) {
+    const clips = P.splitSeconds(d, max)
+    assert.equal(clips.reduce((a, x) => a + x, 0), d)
+    assert.ok(clips.every((x) => x >= 3 && x <= max), `${d}/${max}: ${clips}`)
+    const n = W.sceneCount(d, { clipMax: max })
+    assert.equal(W.beatsFor(d, "ugc", 1, null, { clipMax: max }).length, n)
+    // a silent video, and one whose talk is uneven
+    for (const vo of [() => "", (i) => "kata ".repeat(2 + ((i * 7) % 9))]) {
+      const scenes = Array.from({ length: n }, (_, i) => ({ n: i + 1, vo: vo(i) }))
+      const parts = P.planParts(scenes, { max, duration: d })
+      assert.equal(parts.reduce((a, x) => a + x.clip, 0), d)
+      assert.deepEqual(parts.flatMap((x) => x.scenes), scenes.map((x) => x.n))
+      for (const p of parts) assert.ok(Math.abs(p.shots[p.shots.length - 1].b - p.clip) < 1e-6)
+      if (d >= 6) {
+        const per = Array.from({ length: W.sceneCount(d, { perScene: true }) }, (_, i) => ({ n: i + 1, vo: vo(i) }))
+        assert.equal(P.sceneClips(per, d, 10).reduce((a, x) => a + x, 0), d)
+      }
+    }
+  }
+  assert.deepEqual([1, 2, 3, 4, 5].map((n) => P.sheetLayout(n).aspect), ["9:16", "1:1", "16:9", "9:16", "4:5"])
+})
+
+test("the place comes from the brain, a shop model never into the video", async () => {
+  const [P, W, F, X, ST, G] = await Promise.all(["flowprompts.js", "script.js", "facts.js", "context.js", "stage.js", "sets.js"].map(knowledge))
+  const facts = F.buildFacts({ url: "https://shopee.co.id/a-i.1.2", name: "Kemeja Wanita Polos", description: "Bahan katun", specs: [["Bahan", "Katun"]], variants: [], images: [], features: [] })
+  const setting = "a plain wooden door at the end of a narrow tiled hallway, a bare white wall beside it"
+  const raw = { setting, scenes: ["hook", "poin", "cta"].map((fn, i) => ({ fn, action: "pulls part " + i, vo: "", screen: "teks " + "abc"[i] })), caption: {}, hooks: [] }
+  const script = W.normaliseScript(raw, facts, { angle: "mirror", silent: true, duration: 10 })
+  assert.equal(script.setting, setting)
+  const base = X.fallbackContext(facts, {})
+  for (const angle of ["mirror", "tryon", "ugc", "showcase"]) {
+    const context = { ...base, setting: script.setting, _fromScript: true }
+    const o = { talent: "dna", context, format: "json", angle, stage: ST.stageFor(angle, context, { talent: "dna", seed: "x" }) }
+    const sheet = P.sheetPrompt(facts, script.scenes, { all: script.scenes, times: { 1: { a: 0, b: 3 }, 2: { a: 3, b: 7 }, 3: { a: 7, b: 10 }, total: 10 }, ...o })
+    const video = P.partVideoPrompt(facts, script.scenes, { max: 10, clip: 10, ...o }).prompt
+    assert.ok(sheet.includes("narrow tiled hallway") && sheet.includes("10 DETIK") && sheet.includes("landscape 16:9"), angle)
+    assert.ok(/shop model/.test(sheet) && /shop model/.test(video))
+    for (const text of [sheet, video]) assert.ok(!/hijab/i.test(text) && !/daylight|(from|beside|by) a window|window light/i.test(text), angle)
+  }
+  // without a place from the brain: a real room, no light source in it
+  for (const kind of Object.keys(G.ROOMS)) for (let n = 0; n < 6; n++) assert.ok(!/window|lamp|daylight|sunny/i.test(G.dressSet(kind === "living" ? "sofa" : kind, "k", n)), kind)
+  for (const silent of [true, false]) assert.ok(W.systemPrompt("Indonesia", silent).includes(G.PLACE_RULE))
+  const ask = W.userPrompt(facts, { angle: "mirror", silent: true, duration: 10, character: true, images: ["a", "b"] })
+  assert.ok(ask.CHARACTER && !("look" in ask))
+})
+
+test("post times stay inside the hours, evenly or by a gap, and go on the next day", () => {
+  const S = load("src/affiliate/schedule.ts")
+  const day = { from: "14:00", until: "20:00" }
+  const text = (rule) => S.clockSlots(rule).map(S.clockText).join(" ")
+  assert.equal(text({ ...day, gap: null, perDay: 6 }), "14:00 15:12 16:24 17:36 18:48 20:00")
+  assert.equal(text({ ...day, gap: 120, perDay: null }), "14:00 16:00 18:00 20:00")
+  assert.equal(text({ ...day, gap: 60, perDay: 3 }), "14:00 15:00 16:00")
+  assert.equal(text({ ...day, gap: null, perDay: 1 }), "14:00")
+  assert.equal(text({ ...day, gap: null, perDay: 6, step: 30 }), "14:00 15:00 16:30 17:30 19:00 20:00")
+  assert.match(S.ruleProblem({ ...day, gap: null, perDay: null }), /Jarak atau Maks per hari/)
+  assert.match(S.ruleProblem({ from: "20:00", until: "02:00", gap: 60, perDay: null }), /tengah malam/)
+  assert.match(S.ruleProblem({ from: "", until: "20:00", gap: 60, perDay: null }), /jam/)
+
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime()
+  const rule = { ...day, gap: null, perDay: 6 }
+  const far = at(31, 23)
+  const run = (count, now, taken = []) => { const all = taken.slice(), out = []; for (let i = 0; i < count; i++) { const t = S.nextSlot(rule, all, now, far); all.push(t); out.push(new Date(t)) } return out.map((t) => `${t.getDate()} ${t.getHours()}:${t.getMinutes()}`) }
+  // started at 17:00: the rest of today, then the next day from the first hour
+  assert.deepEqual(run(5, at(26, 17)), ["26 17:36", "26 18:48", "26 20:0", "27 14:0", "27 15:12"])
+  // posts already there keep their places and count for the day
+  assert.deepEqual(run(2, at(26, 8), [at(26, 14), at(26, 15, 12)]), ["26 16:24", "26 17:36"])
+  assert.deepEqual(run(1, at(26, 13), [6, 7, 8, 9, 10, 11].map((h) => at(26, h))), ["27 14:0"])
+  assert.equal(S.nextSlot({ ...day, gap: 60, perDay: null }, [at(26, 14, 30)], at(26, 13), far), at(26, 16))
+  assert.equal(S.nextSlot(rule, [], at(26, 21), at(27, 10)), null)
+  // the same post on record here and at Facebook counts once
+  assert.equal(S.mergeTimes([at(26, 14)], [at(26, 14, 1), at(26, 16)]).length, 2)
+
+  // Bagi rata: 11 videos over 6 Pages, each video once, no Page twice at one time
+  const pages = Array.from({ length: 6 }, (_, i) => ({ page: i, taken: [] }))
+  for (let i = 0; i < 11; i++) { const p = S.pickPage(pages.map((x) => ({ ...x, at: S.nextSlot(rule, x.taken, at(26, 8), far) }))); pages[p.page].taken.push(p.at) }
+  assert.deepEqual(pages.map((p) => p.taken.length), [2, 2, 2, 2, 2, 1])
+  assert.ok(pages.every((p) => new Set(p.taken).size === p.taken.length))
+})
+
+test("the project log names files instead of repeating them, and reads back the same", () => {
+  const P = load("src/affiliate/projects.ts")
+  const facts = { name: "Rak", facts: [] }
+  const result = (folder, hook) => ({ understood: true, folder, context: { c: 1 }, photos: [{ i: 1 }], facts, script: { hook }, captions: { tiktok: "x" }, video: "D:\\v.mp4", media: { "video:100": "D:\\v.mp4" } })
+  const products = [
+    { key: "a", status: "read", facts, reading: { name: "Rak", pageUrl: "u", description: "panjang" }, result: result("01-rak", "h1") },
+    { key: "a#v2", root: "a", status: "read", facts, result: result("01-rak-v2", "h2") },
+    { key: "b", status: "new" },
+  ]
+  const packed = P.packProducts(products)
+  assert.deepEqual(packed.files.map((f) => f.relative), ["01-rak/recipe/fakta.json", "01-rak/recipe/naskah.json", "01-rak-v2/recipe/naskah.json"])
+  assert.ok(!JSON.stringify(packed.products).includes("h1") && !JSON.stringify(packed.products).includes("panjang"))
+  const content = Object.fromEntries(packed.files.map((f) => [f.relative, f.value]))
+  const fill = (v) => (v && v.$file ? content[v.$file] || null : Array.isArray(v) ? v.map(fill) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)])) : v)
+  const back = P.unpackProducts(fill(JSON.parse(JSON.stringify(packed.products))))
+  assert.deepEqual(back.map((p) => p.result), products.map((p) => p.result))
+  assert.deepEqual(back[1].facts, facts)
+  // the facts file was deleted: an unfinished product is read again
+  delete content["01-rak/recipe/fakta.json"]
+  const lost = fill(JSON.parse(JSON.stringify(packed.products)))
+  delete lost[0].result.video
+  assert.equal(P.unpackProducts(lost)[0].status, "new")
 })

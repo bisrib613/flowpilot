@@ -231,9 +231,91 @@ pub async fn affiliate_choose_folder(current: Option<String>) -> Result<Option<S
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
+/// The one clip of a video becomes the video: moved out of the product's `recipe` folder into the product folder,
+/// not kept twice. Only that move is possible. Doing it again (the clip already is the video) changes nothing.
+pub(crate) fn move_out_of_recipe(from: &Path, to: &Path) -> Result<(), String> {
+    if from == to && to.is_file() {
+        return Ok(());
+    }
+    let recipe = from.parent().filter(|d| d.file_name().is_some_and(|n| n == "recipe"));
+    if !from.is_absolute() || !from.is_file() || recipe.and_then(Path::parent) != to.parent() || to.extension() != from.extension() {
+        return Err("Klip tidak bisa dipindah ke folder produk".into());
+    }
+    std::fs::rename(from, to).map_err(|e| format!("Video tidak bisa disimpan: {e}"))
+}
+
+#[tauri::command]
+pub async fn affiliate_move_file(from: String, to: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let to = PathBuf::from(to);
+        move_out_of_recipe(Path::new(&from), &to)?;
+        crate::facebook_pages::allow_generated_media(&to);
+        Ok(to.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Deletes the render's working folders (`render`, `render-…`) in a product's `recipe` folder, nothing else.
+pub(crate) fn drop_render(dir: &Path) -> Result<(), String> {
+    if !dir.is_absolute() || dir.file_name().is_none_or(|n| n != "recipe") {
+        return Err("Folder render tidak valid".into());
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(()) };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) && (name == "render" || name.starts_with("render-")) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn affiliate_drop_render(dir: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || drop_render(Path::new(&dir))).await.map_err(|e| e.to_string())?
+}
+
+/// The character sheet: the user's own picture. Only its path is kept, nothing is copied.
+#[tauri::command]
+pub async fn affiliate_choose_image() -> Result<Option<String>, String> {
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Character sheet")
+        .add_filter("Gambar", &["jpg", "jpeg", "png", "webp"])
+        .pick_file()
+        .await;
+    let Some(file) = picked else { return Ok(None) };
+    let path = file.path().to_path_buf();
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_IMAGE_BYTES {
+        return Err("Gambar terlalu besar (maksimal 15 MB).".into());
+    }
+    image_mime(&bytes).ok_or("Bukan file gambar")?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clip_leaves_recipe_and_only_render_folders_are_dropped() {
+        let home = std::env::temp_dir().join(format!("fp-recipe-{}", uuid::Uuid::new_v4().simple()));
+        let recipe = home.join("recipe");
+        for d in ["render", "render-video", "vo"] {
+            std::fs::create_dir_all(recipe.join(d)).unwrap();
+        }
+        std::fs::write(recipe.join("part-1.mp4"), b"x").unwrap();
+        let video = home.join("video.mp4");
+        assert!(move_out_of_recipe(&recipe.join("part-1.mp4"), &home.join("vo").join("video.mp4")).is_err());
+        move_out_of_recipe(&recipe.join("part-1.mp4"), &video).unwrap();
+        move_out_of_recipe(&video, &video).unwrap();
+        assert!(video.is_file() && !recipe.join("part-1.mp4").exists());
+        assert!(drop_render(&home).is_err());
+        drop_render(&recipe).unwrap();
+        assert!(!recipe.join("render").exists() && !recipe.join("render-video").exists() && recipe.join("vo").is_dir());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
 
     #[test]
     fn only_real_images_pass() {

@@ -62,14 +62,16 @@ export function speakable(text, language) {
   return t.replace(/\s+,/g, ',').replace(/,\s*,/g, ',').replace(/^,\s*/, '').replace(/,\s*$/, '').replace(/\s+/g, ' ').trim();
 }
 
-// the mood of a scene from its job in the video (script.js FUNCS)
+// the mood of a scene from its job in the video (script.js FUNCS), with the face that goes with it: in real
+// yellow-basket videos the face changes with the words (brows up on the key word, a glance up while remembering,
+// busy and neutral while using the product), never one fixed smile (TikTok frame sheets, 2026-12-24)
 const MOOD = {
-  hook: 'direct and lively, starts talking in the very first second, like showing something on camera right now',
-  reveal: 'relaxed, a small smile while naming the product',
-  bukti: 'natural and present, talking while doing it, eyes on the product',
-  poin: 'casual and matter-of-fact, like sharing a tip',
-  ragu: 'plain and sure, the question and its answer in one go',
-  cta: 'warm and light, a friendly suggestion, never pushy'
+  hook: 'direct and lively, starts talking in the very first second, leaning a little toward the lens, brows up on the key word, like showing something on camera right now',
+  reveal: 'relaxed, a quick half smile while naming the product, then back to talking',
+  bukti: 'natural and present, talking while doing it, eyes on the product, the face busy and neutral',
+  poin: 'casual and matter-of-fact, like sharing a tip, one hand counts on the fingers or points at the part, a short glance up while remembering',
+  ragu: 'plain and sure, a small head tilt on the doubt, then a nod with the answer, the question and its answer in one go',
+  cta: 'warm and light, a small nod, a friendly suggestion, never pushy'
 };
 
 /** How one scene is said. */
@@ -81,10 +83,10 @@ const ACCENT = { Indonesia: 'native Indonesian accent, relaxed everyday Indonesi
 
 /** The speaking style of every voice in the clip. */
 export function speechStyle(language) {
-  return 'Speech: ' + (ACCENT[language] || ACCENT.Indonesia) + '; talks like a real person in a casual phone video, not reading: natural rising and falling intonation, pace that varies a little, the pace of a casual phone video (about 3 words a second), starts talking right away with no slow lead-in, a breath only where a person would take one, words linked the way people really talk; says the words of each line as written, never adds or skips words; the same voice in every shot; after the last line nobody speaks again: mouth closed, the action goes on quietly with only room sound until the clip ends';
+  return 'Speech: ' + (ACCENT[language] || ACCENT.Indonesia) + '; talks like a real person in a casual phone video, not reading: natural rising and falling intonation the size of a chat with a friend (never sing-song, never flat), sentence ends level or falling and rising only on a real question, a word stressed by stretching it a little rather than by getting louder, pace that varies a little, the pace of a casual phone video (about 3 words a second), starts talking right away with no slow lead-in, a breath only where a person would take one, words linked the way people really talk; says the words of each line as written, never adds or skips words; the same voice in every shot; after the last line nobody speaks again: mouth closed, the action goes on quietly with only room sound until the clip ends';
 }
 
 /** Voice faults Veo falls into, for the negative list. */
 /** Voice faults Veo falls into (the accent one only for Indonesian / Malay lines). */
 export const speechNeg = (language) => SPEECH_NEG.filter((x) => language !== 'English' || !/accent/.test(x));
-export const SPEECH_NEG = ['robotic or text-to-speech voice', 'monotone delivery', 'narrator or announcer voice', 'TV commercial voice', 'every word stressed the same', 'over-enunciated reading tone', 'English accent on Indonesian words', 'voice changing between shots', 'echo or studio reverb', 'a line said twice', 'mumbled or garbled words', 'made-up words', 'talking after the last line', 'extra sentences that are not in the script'];
+export const SPEECH_NEG = ['robotic or text-to-speech voice', 'monotone delivery', 'sing-song advert intonation', 'narrator or announcer voice', 'TV commercial voice', 'every word stressed the same', 'over-enunciated reading tone', 'English accent on Indonesian words', 'voice changing between shots', 'echo or studio reverb', 'a line said twice', 'mumbled or garbled words', 'made-up words', 'talking after the last line', 'extra sentences that are not in the script'];

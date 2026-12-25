@@ -5,11 +5,12 @@ import { facts as factsLib } from "../knowledge"
 import { amazonLink, asinOf, isAmazon, validTag } from "../knowledge/amazon.js"
 import { isAffShort, isShopee, productOf } from "../knowledge/shopeeaff.js"
 import { DEFAULT_POSTING, type PostingChoice, type ProductItem, type Project } from "../projects"
-import { loadDests, pauseAfter, sendOne, timesFor, type Dest, type PostText } from "../publish"
+import { loadDests, type Dest, type PostText } from "../publish"
 import { readProduct } from "../reader"
 import { getRuntime } from "../runtime"
 import type { RunCtx } from "../store"
 import { makeLinks } from "./postaff"
+import { openDests, scheduleProblem, sendAll, type SendItem } from "./send"
 import { itemOf, runProject, videoRows, videoTotal } from "./run"
 import { affiautoSettings, writeCaptions } from "./video"
 
@@ -95,39 +96,21 @@ function textFor(it: any, dest: Dest): PostText {
   return { caption: captionOf(it, platform), title: [it.script?.hook, name].filter(Boolean).join(" | "), link: it.affiliate || it.url || "", product: it.etalase?.name || it.facts?.name || name }
 }
 
-/** Finished videos not sent yet (or failed) to at least one of the destinations. */
-export function unsentKeys(project: Project, dests: Dest[]): string[] {
-  return videoRows(project.products)
-    .filter((x) => x.it.video && dests.some((d) => { const s = x.it.posts?.[d.key]; return !s || s.state === "gagal" }))
-    .map((x) => x.p.key)
-}
+/** The finished videos as posts. */
+export const videoItems = (project: Project, keys?: string[]): SendItem[] => videoRows(project.products)
+  .filter((x) => x.it.video && (!keys || keys.includes(x.p.key)))
+  .map(({ p, it, label }) => ({ key: p.key, label, sent: it.posts || {}, can: () => true, media: () => ({ video: it.video }), text: (dest) => textFor(it, dest) }))
 
-/** Sends the given finished videos to every destination where they are not sent yet, keeping each result. */
-export async function publishVideos(ctx: RunCtx, keys: string[], dests: Dest[], choice: PostingChoice, start: number): Promise<void> {
-  const rt = getRuntime()
-  await rt.refresh()
-  for (const dest of dests) {
-    const list = videoRows(ctx.get().products)
-      .filter((x) => keys.includes(x.p.key) && x.it.video && (!x.it.posts?.[dest.key] || x.it.posts[dest.key].state === "gagal"))
-    if (!list.length) continue
-    const { times, problem } = choice.mode === "schedule" ? timesFor(dest, list.length, start, choice.gap, choice.perDay, choice) : { times: [] as number[], problem: "" }
-    if (problem) { ctx.log(`${dest.label}: ${problem}`); continue }
-    try {
-      for (let i = 0; i < list.length; i++) {
-        if (ctx.stopped()) throw new Error("Dihentikan")
-        const { p, it, label } = list[i]
-        ctx.log(`posting ${dest.label} ${i + 1}/${list.length} · ${label}`)
-        const result = await sendOne(rt.pool, dest, { projectId: ctx.id, video: it.video }, textFor(it, dest), choice.mode, choice.mode === "schedule" ? times[i] : null, (line) => ctx.step(`${dest.label} ${i + 1}/${list.length} · ${line}`), choice)
-        if (result.state === "gagal") ctx.log(`${dest.label} · ${label} gagal: ${result.error}${result.fix ? " · " + result.fix : ""}`)
-        ctx.set({ products: ctx.get().products.map((x) => (x.key === p.key ? { ...x, result: { ...x.result, posts: { ...((x.result as any)?.posts || {}), [dest.key]: result } } } : x)) })
-        await ctx.save()
-        if (i < list.length - 1) await pauseAfter(dest)
-      }
-    } finally {
-      if (dest.kind === "web") await rt.pool.close(dest.key).catch(() => undefined)
-    }
-  }
-}
+/** Finished videos that still have to go to one of the destinations. */
+export const unsentKeys = (project: Project, dests: Dest[]): string[] => videoItems(project).filter((x) => openDests(x, dests, postingOf(project)).length).map((x) => x.key)
+
+/** Sends the given finished videos where they are not sent yet, keeping each result. */
+export const publishVideos = (ctx: RunCtx, keys: string[], dests: Dest[], choice: PostingChoice) => sendAll(ctx, {
+  items: () => videoItems(ctx.get(), keys),
+  keep: (key, dest, state) => ctx.set({ products: ctx.get().products.map((x) => (x.key === key ? { ...x, result: { ...x.result, posts: { ...((x.result as any)?.posts || {}), [dest.key]: state } } } : x)) }),
+  dests,
+  choice,
+})
 
 export const postingOf = (project: Project): PostingChoice => ({ ...DEFAULT_POSTING, ...(project.posting || {}) })
 
@@ -135,6 +118,12 @@ export const postingOf = (project: Project): PostingChoice => ({ ...DEFAULT_POST
 export async function generateVideos(ctx: RunCtx): Promise<void> {
   const rt = getRuntime()
   await rt.refresh()
+  // a posting that cannot start is said now, not after the videos are made
+  const plan = postingOf(ctx.get())
+  if (plan.auto && plan.dests.length) {
+    const wrong = scheduleProblem(plan, (await loadDests(false)).filter((d) => plan.dests.includes(d.key)))
+    if (wrong) throw new Error(`Langsung posting setelah jadi: ${wrong}`)
+  }
   const before = new Set(ctx.get().products.filter((p) => (p.result as any)?.video).map((p) => p.key))
   try {
     await readLinks(ctx)
@@ -151,8 +140,8 @@ export async function generateVideos(ctx: RunCtx): Promise<void> {
   const fresh = ctx.get().products.filter((p) => (p.result as any)?.video && !before.has(p.key)).map((p) => p.key)
   if (choice.auto && choice.dests.length && fresh.length) {
     const dests = (await loadDests(false)).filter((d) => choice.dests.includes(d.key))
-    ctx.log(`langsung posting ${fresh.length} video ke ${dests.map((d) => d.label).join(", ")}`)
-    await publishVideos(ctx, fresh, dests, choice, Date.now() + 40 * 60000)
+    ctx.log(dests.length ? `langsung posting ${fresh.length} video ke ${dests.map((d) => d.label).join(", ")}` : "Tujuan posting tidak ada lagi (tidak terhubung atau di-exclude): video tidak diposting.")
+    if (dests.length) await publishVideos(ctx, fresh, dests, choice)
   }
   const done = ctx.get().products.filter((p) => (p.result as any)?.video).length
   ctx.log(`selesai: ${done}/${videoTotal(ctx.get())} video jadi`)

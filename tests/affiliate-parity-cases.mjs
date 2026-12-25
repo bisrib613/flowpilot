@@ -1,10 +1,9 @@
 // Parity cases for the Affiliate knowledge modules (docs/rencana-affiliate.md, 7).
 // Usage: node tests/affiliate-parity-cases.mjs <folder with the knowledge modules>
 // Prints one JSON object: every case's output (or its error). tests/affiliate-parity.cjs runs it on
-// src/affiliate/knowledge and compares with tests/fixtures/affiliate/parity.json, which was made once by running this
-// same file on Affiauto v07.1's own modules (src/panel/lib).
-// Wanted differences from Affiauto are in the fixture too: the brain writes the Mirror Selfie poses, and the "already
-// under way" line of the JSON video prompts is its own sentence.
+// src/affiliate/knowledge and compares with tests/fixtures/affiliate/parity.json, the output of Flowpilot's own modules,
+// adopted from Affiauto v10 with Flowpilot's wanted differences (docs/rencana-affiliate.md, 3.1). Make it again only for a
+// change of the prompts that is meant: node --no-warnings tests/affiliate-parity-cases.mjs src/affiliate/knowledge > …/parity.json
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';

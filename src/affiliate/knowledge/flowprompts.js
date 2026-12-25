@@ -2,11 +2,11 @@
 // here from the fact sheet; the text AI only gave the action and the shot. (doc 3.2, 3.4)
 import { guardVideoPrompt, guardFields, PHYSICS, PHYSICS_SHOTS, NEG } from './video-guard.js';
 import { voiceText } from './context.js';
-import { stageContext } from './stage.js';
+import { stageContext, SHEET_PERSON } from './stage.js';
 import { ANGLE_INFO } from './angles.js';
 import { speakable, deliveryOf, speechStyle, speechNeg } from './speech.js';
 import { absentLine } from './partlock.js';
-import { STOCK_ROOM_NEG } from './sets.js';
+import { STOCK_ROOM_NEG, ROOM_LIGHT } from './sets.js';
 
 // stage.js pieces (opts.stage): a cast (people talking on camera), a look (set, camera, sound) or none (the usual prompt)
 const hasCast = (st) => !!(st && st.cast && st.cast.length);
@@ -33,7 +33,15 @@ const ambienceOf = (st) => pick(st, 'ambience', 'real room ambience');
 const musicOf = (st) => pick(st, 'music', 'no music');
 const silentAudio = (st, narration) => (st && st.ambience ? st.ambience + ', no voice, ' + musicOf(st) : 'natural room sound only, no voice, ' + (narration ? 'no narration, ' : '') + 'no music');
 
-export const CLEAN_FRAME = 'Clean frame: no text, no captions, no app interface, no social media logo, no watermark, no price tag, no sale sticker.';
+/**
+ * The look of real affiliate videos (TikTok research 2026-12-24, ~300 creator videos with the yellow basket, AI-labelled
+ * and ad-style ones left out): filmed on a phone in a lived-in home, close to the lens, ordinary people; the extension's
+ * own videos came out as a model in a white showroom standing beside the product, which reads as AI at once.
+ * Not for the stage types (podcast, seminar, street interview), which bring their own set.
+ */
+export const REAL_LOOK = 'Real look: filmed on a phone by an ordinary shopper in a lived-in home, not an ad. The room has what such a room really has (a kitchen: tiles, a stove, a rice cooker; a bedroom: a bed, a clothes rack, a door; a desk: a keyboard, a small plant), tidy and lived in, never staged clutter; ordinary things behind (a wall AC unit, a light switch, a wardrobe, a shelf of random things, a curtain), the background a little soft but recognisable; the light is simply there, soft and even, its source outside the frame, nothing glaring or flaring in the picture, normal phone colours with slight grain. Close to the lens: the product held toward the camera or used in hand. A person moves naturally, unposed, and the face changes with the words (brows, a glance away, a half smile), never one fixed smile. Never a studio, a showroom, a white seamless backdrop, a matching colour palette, a magazine model pose, hands clasped in front, or a person standing beside the product presenting it.';
+const realLook = (st) => (st && st.setting ? '' : REAL_LOOK);
+export const CLEAN_FRAME = 'Clean frame: no text, no captions, no title, no words written anywhere in the picture (nothing from this prompt is ever written on screen; only the real print on the product itself), no app interface, no social media logo, no watermark, no price tag, no sale sticker.';
 
 /** Risky actions → the safe version of the same idea (doc 3.4). */
 const SAFE = [
@@ -41,7 +49,8 @@ const SAFE = [
   // motion is made slow and steady
   [/\b(pour(s|ing)?|tuang|menuang|tuangkan)\b[^.]*/i, (m) => (/\b(into|onto|in|ke|ke dalam)\b/i.test(m) ? m.replace(/\b(pour(s|ing)?|tuangkan|menuang|tuang)\b/i, 'slowly tilts and pours').replace(/[,;\s]+$/, '') + ', a thin steady stream' : 'the bottle tilts slowly and a thin stream flows into one glass')],
   [/\b(fold(s|ing)?|unfold(s|ing)?|melipat|membuka lipatan|lipat)\b[^.]*/i, 'the fabric is already laid flat and one hand smooths its edge'],
-  [/\b(tear(s|ing)? open|unseal(s|ing)?|rip(s|ping)?|membuka segel|sobek)\b[^.]*/i, 'the package is already open and one hand lifts the item out'],
+  // unboxing shows the parcel being opened (user 2026-12-24): a rip becomes one slow, steady opening motion
+  [/\b(tear(s|ing)? open|unseal(s|ing)?|rip(s|ping)?|membuka segel|sobek)\b[^.]*/i, 'one hand slowly pulls the parcel open along its seam in one steady motion, the plastic and tape crinkle realistically'],
   [/\b(appl(y|ies|ying) (it )?(to|on) (the )?face|oles(kan)? ke wajah|mengoles wajah)\b[^.]*/i, 'one slow stroke on the cheek, the face stays still'],
   [/\b(assembl(e|es|ing)|merakit|rakit)\b[^.]*/i, 'one part clicks into another part, a single motion'],
   [/\b(spin(s|ning)? in (the )?air|melempar|throw(s|ing)?|juggl)\b[^.]*/i, 'a hand turns the product slowly on the table'],
@@ -76,7 +85,7 @@ function lockHead(facts, notes) {
   const absent = absentLine(facts, n);
   return 'PRODUCT LOCK: ' + facts.shortName + (facts.variant ? ' (' + facts.variant + ')' : '') + (look ? ': ' + look : '') + (size ? '; real size ' + size : '') + '.' + (absent ? ' ' + absent : '');
 }
-const LOCK_RULE = 'The attached product photo is the exact product: same shape, proportions, colors, material, cap and packaging, logo and label text, and the same parts and closure (zipper or not, buttons or snaps, pockets, hood, sleeves, straps) exactly as the photo shows. Never redesign, recolor, rename, add text, add accessories, add a part the photo does not show or change the count. One variant only.';
+const LOCK_RULE = 'The attached product photo is the exact product: same shape, proportions, colors, material, cap and packaging, logo and label text, and the same parts and closure (zipper or not, buttons or snaps, pockets, hood, sleeves, straps) exactly as the photo shows. Never redesign, recolor, rename, add text, add accessories, add a part the photo does not show or change the count. One variant only. The photo is a reference for the product ONLY: somebody wearing or holding it there is a shop model, never the person of this video; nothing of that model is used (face, hair, head covering, body, other clothes, pose) and nothing of the photo\'s background.';
 export function productLock(facts, notes) {
   return lockHead(facts, notes) + ' ' + LOCK_RULE;
 }
@@ -119,7 +128,7 @@ const hookGo = (s) => (s && s.fn === 'hook' ? ' The action is already under way 
 const withHookGo = (action, s) => (hookGo(s) ? String(action).replace(/[\s.]+$/, '') + '.' + hookGo(s) : action);
 /** Podcast / Seminar: every clip starts from the same opening frame. */
 /** Nexabot · Ingredients to Video without a storyboard: the product photos (and the character sheet, last) are the only references. */
-export const DIRECT_REF = 'The attached images are photos of the exact product (the character sheet, when there is one, is the last image): same shape, colors, material, label text and size in every shot. Use them only as the reference for how the product looks; build the place, light and moments from the shot list below, never show the reference photos themselves, their plain background or a collage of them.';
+export const DIRECT_REF = 'The attached images are photos of the exact product (the character sheet, when there is one, is the last image): same shape, colors, material, label text and size in every shot. Use them only as the reference for how the product looks; build the person, place, light and moments from the shot list below (a model in the product photos is never the person of this video), never show the reference photos themselves, their plain background or a collage of them.';
 export const SHARED_FRAME_LINE = 'This start frame is the opening frame of every clip of this video: keep the room, the product, the people, their clothes and their seats exactly as in it; only who talks and their small natural gestures change.';
 const NEG_IMG = 'Negative: redesigned product, different color, extra items, parts not on the real product, warped label, misspelled text, extra fingers, deformed hands, watermark, logo, price tag, sale sticker, text overlay.';
 
@@ -130,8 +139,8 @@ export function imagePrompt(facts, scene, opts) {
   // Podcast / Seminar (opts.stage, stage.js): the cast in the set, the speaker of the scene talking
   const st = o.stage;
   const c = st ? stageContext(o.context, st) : o.context;
-  const light = pick(st, 'light', 'natural home light');
-  const who0 = hasCast(st) ? st.castLine.replace(/\.$/, '') + '; ' + st.moment(scene) + ', ' : st && st.who ? st.who : o.talent === 'dna' ? 'The same person as in the attached character sheet (same face, hair or hijab, outfit; the sheet is only a reference, never shown) ' : bodyOf(c, o.talent) ? 'Only the ' + c.body + ' is in frame with the product worn or applied there, no face, ' : 'Only hands are visible, no face, ';
+  const light = pick(st, 'light', ROOM_LIGHT);
+  const who0 = hasCast(st) ? st.castLine.replace(/\.$/, '') + '; ' + st.moment(scene) + ', ' : st && st.who ? st.who : o.talent === 'dna' ? 'T' + SHEET_PERSON.slice(1) + ' ' : bodyOf(c, o.talent) ? 'Only the ' + c.body + ' is in frame with the product worn or applied there, no face, ' : 'Only hands are visible, no face, ';
   // Output suara with the saved person talking (stage.js talker): on camera in its talking scenes, mouth closed in the rest
   const who = !hasCast(st) && st && st.talks ? who0 + st.moment(scene) + ', ' : who0;
   if (o.format === 'json') {
@@ -148,7 +157,7 @@ export function imagePrompt(facts, scene, opts) {
       camera: shotOf(st, scene) + ' shot, ' + pick(st, 'camera', 'real everyday-video look, shallow depth'),
       lighting: light,
       style: pick(st, 'style', 'photorealistic everyday photo, not an illustration'),
-      constraints: [CLEAN_FRAME].concat(sizeRule(c)),
+      constraints: [CLEAN_FRAME, realLook(st)].filter(Boolean).concat(sizeRule(c)),
       negative: negList(NEG_IMG).concat(neverOf(c), faceNeg(c, o.talent), stNeg(st))
     });
   }
@@ -160,6 +169,7 @@ export function imagePrompt(facts, scene, opts) {
     o.setLock || '',
     contextLine(c),
     CLEAN_FRAME,
+    realLook(st),
     withExtra(withFace(withNever(NEG_IMG, c), c, o.talent), stNeg(st))
   ].filter(Boolean).join('\n');
 }
@@ -170,22 +180,60 @@ export function imagePrompt(facts, scene, opts) {
  * came out as a generic review whatever was picked. Lines about the script (vo, hook, screen text) are left out.
  */
 const KIND_LOOK = {
+  // per-format looks from real yellow-basket videos (TikTok, 2026-12-24, frame sheets of about 20 videos): the order
+  // of what is seen, the place and who is in frame; a format the picture does not read as is a wrong video
+  demo: 'demo by a real buyer at the real place of use (kitchen counter by the sink with a cutting board, the stove, the bathroom shelf, the desk): the product is already in the hand and working in the first frame, or the finished result comes first and then how it was made; then one step per shot in the order of use (put in, press or turn, the result in the bowl or on the surface), then the result of normal use, and often the product rinsed or put away at the end; the same counter in every shot',
+  beforeafter: 'before and after filmed by the buyer: the before state shown plainly first (bare skin up close to the front camera, the stain, the messy spot), the product used once, then the after state in exactly the same framing, place and light, joined by a hard cut; the product held to the camera at the end',
+  tryon: 'try-on at home: the phone stands still at chest height facing a plain wall, door or wardrobe, the outfit fully in frame; first the item is held up to the camera, then worn in the same spot, a slow turn, one part pulled toward the camera, quick cuts about every 1.5 seconds',
+  haul: 'haul at home: a pile of plain parcels in the first frame, opened one by one, this product lifted out and held to the camera, then shown worn or used in the same room',
+  masalah: 'problem to solution at home: the everyday problem happening for real first, in its real place (the tangled cables, the wet floor, the cramped shelf), only then the product picked up and used in that same place, ending on the problem gone',
+  review: 'honest review by a buyer: the product in use in its real situation in the first shot (in the bag, on the clothes, on the counter), then the box and what came in it, the parts up close, and repeated real use showing the result; between the shots the reviewer talks to the front camera or only the hands show',
+  ugc: 'an ordinary buyer at their own home, filmed handheld and unpolished: the moment of use already happening in the first frame (the rack already standing, the bottle already in the bag), then a close-up of the part being talked about, how it is set up or used, and someone at home using it again; never a styled set or a posing model',
+  showcase: 'a styled product video by an affiliate: the product on a tidy surface in one colour or theme, a macro of it first, then its parts and texture up close, then a hand touches or presses one part, then the hands use it once; only hands, never a face or a body, slow camera',
+  tangan: 'hands only in one real place for the whole video: the hands meet the everyday problem first, then pick up the product, then one use or one detail per shot, the same surface and light in every shot',
+  detail: 'close checking in the hands at a real table: the product whole next to an everyday object for scale (a phone, a mug, a hand), then one close-up per detail (label, seam, material pinched, button or port), turned slowly in the light',
+  unboxing: 'unboxing of a parcel that just arrived, hands only at one desk: the shipping parcel (plastic mailer bag or taped box, plain label) first, then it is opened slowly (a cutter along the tape or the bag pulled open), the item lifted out of its wrapping, the product shown whole in the hand, then one close look or first use; each shot shows only its own step, the product never appears out of the parcel before the opening shot',
   listicle: 'listicle: a quick list of reasons for THIS product only, every reason one clear shot of the product showing that point, brisk hard cuts between the points',
   versus: 'comparison: the usual way (a plain generic alternative or no product at all, never a named brand) shown first, then this product doing the same job, as separate shots with a hard cut and the same framing',
   spill: 'a short spill clip of an affiliate account: the product held close to the camera in the hands at home, turned, opened or pressed once, one spot, no talking',
   interview: 'street interview: an interviewer holding a handheld microphone stops a passer-by on a real city sidewalk; the passer-by uses this product and shows it while answering; handheld camera, real street background, both faces shown'
 };
+// face, voice and place per kind of video, from real yellow-basket videos of that format (TikTok frame sheets and the
+// voice measured in the page, 2026-12-24): talk starts within the first half second, short breaths of about 0.3 s,
+// a chat-sized pitch range ending level or falling; the face moves with the words. Silent formats are left out.
+const KIND_FEEL = {
+  // [the face and place when a face shows, the voice]
+  review: ['talks to the front camera at eye level like telling a friend, the face moving with the words (brows up on the point, a glance away while remembering, a hand counting or pointing), the product lifted beside the cheek when it is named', 'a chatty even voice'],
+  listicle: ['talks to the front camera, one finger more for every point', 'a brisk even voice, one breath per point'],
+  ugc: ['the buyer films it themself, handheld and a little shaky', 'casual and offhand, like a voice note to a friend'],
+  demo: ['eyes on the hands, the face busy and neutral', 'names each step plainly as it happens, calm and practical'],
+  unboxing: ['sitting on the floor, the bed or at the desk with the parcel, a short wide-eyed look at most when the product comes out, never a staged gasp', 'light and curious while opening, a little livelier when the product comes out'],
+  haul: ['sitting on the bed or the floor among the parcels, each item lifted to the lens', 'happy and chatty, a little quicker than a review'],
+  masalah: ['filmed where the problem is, often sitting or kneeling at floor level', 'a little tired or annoyed at the problem, then relieved and plain once the product fixes it'],
+  beforeafter: ['the face close and calm at the front camera, no smile in the before, a small pleased look in the after', 'short plain lines'],
+  versus: ['a small shrug at the old way, a nod at this product', 'plain and sure'],
+  balaskomen: ['answers the comment straight into the front camera, expressive: a finger pointing up, raised brows, now and then a playful eye roll', 'quick and chatty'],
+  tangan: ['', 'calm and close, naming what the hands are doing'],
+  detail: ['', 'calm, naming each detail as it is shown'],
+  grwm: ['getting ready in front of the mirror or the front camera, glancing at the result', 'short relaxed lines while doing it'],
+  tryon: ['', 'when there is talk, short relaxed lines naming the part being shown; the music carries the rest']
+};
+// a talent with no face (hands only, faceless) gets the voice alone
+const feelOf = (angle, who) => { const F = KIND_FEEL[angle]; if (!F) return ''; const face = /no face|hands only|faceless|no person/i.test(who || '') ? '' : F[0]; return (face ? ' Face and place: ' + face + '.' : '') + ' Voice: ' + F[1] + '.'; };
+// the kind of video is described, never named in quotes: Veo and the image model wrote a quoted format name
+// ("Mirror Selfie Outfit") into the picture as a title (user report 2026-12-24)
+const KIND_HEAD = 'Kind of video (a description only, never written in the picture), not a generic product review: ';
 export function kindOf(angle, talent) {
   const A = ANGLE_INFO[angle];
   if (!A) return null;
-  if (KIND_LOOK[angle]) { const who = A.talent ? A.talent(talent) : ''; return { name: A.label, line: 'This is a "' + A.label + '" video, not a generic product review: ' + KIND_LOOK[angle] + '.' + (who ? ' Talent: ' + who + '.' : '') + ' Every shot must look like this kind of video.' }; }
+  if (KIND_LOOK[angle]) { const who = A.talent ? A.talent(talent) : ''; return { name: A.label, line: KIND_HEAD + KIND_LOOK[angle] + '.' + (who ? ' Talent: ' + who + '.' : '') + feelOf(angle, who) + ' Every shot must look like this kind of video.' }; }
   const head = String(A.script || '').split(/\s(?:hook|reveal|poin|bukti|ragu)\s*=/)[0];
   const parts = head.split(/(?<=[.;])\s+/).filter((x) => !/\bvo\b|screen text|teks layar|\bhook\b|\bcta\b|\bsays?\b|\bsaid\b|caption|"/i.test(x));
   let how = '';
   for (const x of parts) { if ((how + ' ' + x).length > 340) break; how = (how ? how + ' ' : '') + x; }
   how = how.replace(/[\s:;,.]+$/, '');
   const who = A.talent ? A.talent(talent) : '';
-  return { name: A.label, line: 'This is a "' + A.label + '" video, not a generic product review: ' + (how || A.desc) + '.' + (who ? ' Talent: ' + who + '.' : '') + ' Every shot must look like this kind of video.' };
+  return { name: A.label, line: KIND_HEAD + (how || A.desc) + '.' + (who ? ' Talent: ' + who + '.' : '') + feelOf(angle, who) + ' Every shot must look like this kind of video.' };
 }
 
 /** Scene clip from its start frame: one action, physics line and negatives added by guardVideoPrompt. opts.speak: Veo says scene.vo. */
@@ -209,7 +257,7 @@ export function videoPrompt(facts, scene, opts) {
     const g = guardFields([action], {});
     return {
       prompt: pretty({
-        task: o.direct ? 'Create one realistic vertical 9:16 ' + (kind ? '"' + kind.name + '"' : 'product review') + ' clip of ' + secs + ' seconds.' : 'Animate the attached start frame into one realistic vertical 9:16 clip of ' + secs + ' seconds.',
+        task: o.direct ? 'Create one realistic vertical 9:16 ' + (kind ? 'short-form' : 'product review') + ' clip of ' + secs + ' seconds.' : 'Animate the attached start frame into one realistic vertical 9:16 clip of ' + secs + ' seconds.',
         content_type: kind ? kind.line : undefined,
         references: o.direct ? DIRECT_REF : undefined,
         start_frame: o.direct ? undefined : 'The video starts exactly on the attached frame: same ' + facts.shortName + ', same place, same light' + startWho(c) + '.' + (o.sharedFrame ? ' ' + SHARED_FRAME_LINE : ''),
@@ -221,7 +269,7 @@ export function videoPrompt(facts, scene, opts) {
         shots: [{ time: '0:00-' + fmt(secs), action: 'One continuous action only: ' + directWho(st, scene, o) + withHookGo(g.fields[0] || 'the product shown close up in frame', scene), camera: camMove(st), voice: line ? said(line) : 'none' }],
         audio: line ? talkStyle(st, o.language) + '; ' + voices(c) + '; ' + ambienceOf(st) + ', ' + musicOf(st) : silentAudio(st),
         physics: PHYSICS,
-        constraints: [CLEAN_FRAME].concat(sizeRule(c)),
+        constraints: [CLEAN_FRAME, realLook(st)].filter(Boolean).concat(sizeRule(c)),
         negative: NEG.concat(neverOf(c), faceNeg(c, o.talent), stNeg(st), line ? voiceNeg(st, o.language) : [])
       }),
       removed: [...new Set(removed.concat(g.removed))].concat(risky)
@@ -229,7 +277,7 @@ export function videoPrompt(facts, scene, opts) {
   }
   const c = st ? stageContext(o.context, st) : o.context;
   const prompt = [
-    o.direct ? DIRECT_REF + ' Create one realistic vertical 9:16 ' + (kind ? '"' + kind.name + '"' : 'product review') + ' clip of ' + secs + ' seconds' + startWho(c) + '.' : 'The video starts exactly on the attached frame: same ' + facts.shortName + ', same place, same light' + startWho(c) + '.',
+    o.direct ? DIRECT_REF + ' Create one realistic vertical 9:16 ' + (kind ? 'short-form' : 'product review') + ' clip of ' + secs + ' seconds' + startWho(c) + '.' : 'The video starts exactly on the attached frame: same ' + facts.shortName + ', same place, same light' + startWho(c) + '.',
     kind ? kind.line : '',
     o.sharedFrame && !o.direct ? SHARED_FRAME_LINE : '',
     st && st.talentLine ? st.talentLine : '',
@@ -239,6 +287,7 @@ export function videoPrompt(facts, scene, opts) {
     line ? 'Audio: ' + talkStyle(st, o.language) + '; ' + voices(c) + '; ' + ambienceOf(st) + ', ' + musicOf(st) + '.' : 'Audio: ' + silentAudio(st) + '.',
     contextLine(c),
     CLEAN_FRAME,
+    realLook(st),
     neverOf(c).length || line || stNeg(st).length ? 'Negative: ' + neverOf(c).concat(faceNeg(c, o.talent), stNeg(st), line ? voiceNeg(st, o.language) : []).join(', ') + '.' : ''
   ].filter(Boolean).join('\n');
   const g = guardVideoPrompt(prompt, { staticCamera: !!(st && st.staticCam) });
@@ -283,55 +332,103 @@ export function timeline(scenes) {
   return out;
 }
 
+/** The shortest clip Flow makes. */
+export const MIN_CLIP = 3;
+/** The clips of a video of `duration` seconds: full clips first, then the rest; a rest under 3 s borrows from the clip
+ * before it (15 → 10 + 5, 12 → 9 + 3). The clips together are always exactly the duration. */
+export function splitSeconds(duration, max) {
+  const m = Math.max(MIN_CLIP * 2, Math.round(Number(max) || 10)), d = Math.max(MIN_CLIP, Math.round(Number(duration) || m));
+  const n = Math.ceil(d / m), out = Array(n).fill(m);
+  out[n - 1] = d - m * (n - 1);
+  if (n > 1 && out[n - 1] < MIN_CLIP) { out[n - 2] -= MIN_CLIP - out[n - 1]; out[n - 1] = MIN_CLIP; }
+  return out;
+}
+/** Scenes per clip: about 3 s each up to a 20 s video, a little over 4 s in longer ones (30 s = 7 scenes: 3 + 2 + 2). */
+export function scenesPerClip(clips) {
+  const total = clips.reduce((a, x) => a + x, 0);
+  let got;
+  if (total <= 20) got = clips.map((c) => Math.max(1, Math.round(c / 3)));
+  else {
+    const want = Math.max(clips.length, Math.round(total / 4.3));
+    got = clips.map((c) => Math.max(1, Math.floor((want * c) / total)));
+    while (got.reduce((a, x) => a + x, 0) < want) { let k = 0; clips.forEach((c, i) => { if ((want * c) / total - got[i] > (want * clips[k]) / total - got[k] + 1e-9) k = i; }); got[k]++; }
+  }
+  // the opening and the closing are two shots, also in the shortest video
+  if (got.length === 1 && got[0] < 2) got[0] = 2;
+  return got;
+}
+/** `total` whole seconds over the scenes (each scene its own clip): at least 3 s, at most `max`, longer for longer talk. */
+export function sceneClips(scenes, total, max) {
+  const m = Number(max) || 10, w = scenes.map(sceneSeconds);
+  const out = scenes.map(() => MIN_CLIP);
+  let left = Math.round(Number(total) || 0) - MIN_CLIP * scenes.length;
+  while (left > 0 && out.some((x) => x < m)) { let k = -1; out.forEach((x, i) => { if (x < m && (k < 0 || w[i] / x > w[k] / out[k] + 1e-9)) k = i; }); out[k]++; left--; }
+  return out;
+}
+
 /**
- * Split the scenes in order into parts; one part = one Flow clip of at most `max` seconds.
- * opts: { max: 8|10|15, count: 'auto'|2|3 } — a count that cannot fit is raised to the fewest that fit.
- * → [{ part, of, scenes: [n], seconds, clip, time, shots: [{ n, a, b }] }]
+ * The scenes in order as clips. With opts.duration the clips are exactly that long together (splitSeconds) and every
+ * clip is filled by its scenes: a scene with more words gets more of it, silent scenes share it evenly. Without it the
+ * clips follow the timeline of the script.
+ * opts: { max, duration, single: every scene in ONE clip }
+ * → [{ part, of, scenes: [n], seconds, clip, over, from, time, shots: [{ n, a, b }] }]
  */
 export function planParts(scenes, opts) {
   const o = typeof opts === 'object' && opts ? opts : {};
   const max = Number(o.max) || 10;
   if (!scenes.length) return [];
-  const tl = timeline(scenes);
-  const spans = scenes.map((s) => ({ s, a: tl[s.n].a, b: tl[s.n].b }));
-  const fits = (g) => g.length && (g[g.length - 1].b - g[0].a) <= max + 0.05;
-  // Storyboard full: every scene in ONE clip as long as the chosen duration (opts.duration), capped by the longest
-  // Flow length; a longer timeline is squeezed into it
-  if (o.single) {
-    const seconds = Math.round(tl.total * 10) / 10;
-    let clip = clipLen(Math.min(Number(o.duration) || seconds, max), max);
-    // a clip that says its own lines: talking that ends long before the clip does leaves silence the video AI fills by
-    // repeating a line or inventing words, so the clip is cut to the script (about 1 s after the last word)
-    if (o.speak && seconds > 0 && seconds + 1.5 < clip) clip = clipLen(seconds + 1, max);
-    const k = Math.min(1, clip / Math.max(0.1, tl.total));
-    return [{ part: 1, of: 1, scenes: scenes.map((s) => s.n), seconds, clip, over: seconds > clip + 0.05, time: fmt(0) + '-' + fmt(clip), shots: spans.map((x) => ({ n: x.s.n, a: x.a * k, b: x.b * k })) }];
+  const len = scenes.map(sceneSeconds);
+  const sum = (list) => list.reduce((a, i) => a + len[i], 0);
+  const all = scenes.map((_, i) => i);
+  let clips, groups;
+  if (o.duration) {
+    clips = o.single ? [Math.max(MIN_CLIP, Math.min(max, Math.round(Number(o.duration))))] : splitSeconds(o.duration, max);
+    if (clips.length > scenes.length) clips = clips.slice(0, scenes.length);
+    groups = groupScenes(len, clips);
+  } else if (o.single) {
+    groups = [all]; clips = [clipLen(Math.min(sum(all), max), max)];
+  } else {
+    groups = [];
+    for (const i of all) { const g = groups[groups.length - 1]; if (g && sum(g.concat(i)) <= max + 0.05) g.push(i); else groups.push([i]); }
+    clips = groups.map((g) => clipLen(sum(g), max));
   }
-  const greedy = [];
-  for (const x of spans) { const g = greedy[greedy.length - 1]; if (g && fits(g.concat(x))) g.push(x); else greedy.push([x]); }
-  let groups = greedy;
-  const want = Math.min(scenes.length, Number(o.count) || 0);
-  if (want > greedy.length) {
-    // `want` contiguous groups with the most even lengths
-    let best = null;
-    const avg = tl.total / want;
-    const walk = (from, left, acc) => {
-      if (left === 1) {
-        const g = spans.slice(from);
-        if (!fits(g)) return;
-        const all = acc.concat([g]);
-        const score = all.reduce((m, x) => Math.max(m, Math.abs((x[x.length - 1].b - x[0].a) - avg)), 0);
-        if (!best || score < best.score) best = { score, all };
-        return;
-      }
-      for (let i = from + 1; i <= spans.length - (left - 1); i++) { const g = spans.slice(from, i); if (fits(g)) walk(i, left - 1, acc.concat([g])); }
-    };
-    walk(0, want, []);
-    if (best) groups = best.all;
-  }
-  return groups.map((g, i) => {
-    const seconds = Math.round((g[g.length - 1].b - g[0].a) * 10) / 10;
-    return { part: i + 1, of: groups.length, scenes: g.map((x) => x.s.n), seconds, clip: clipLen(seconds, max), time: fmt(g[0].a) + '-' + fmt(g[g.length - 1].b), shots: g.map((x) => ({ n: x.s.n, a: x.a - g[0].a, b: x.b - g[0].a })) };
+  let from = 0;
+  return groups.map((g, p) => {
+    const clip = clips[p], seconds = Math.round(sum(g) * 10) / 10, k = o.duration ? clip / Math.max(0.1, sum(g)) : Math.min(1, clip / Math.max(0.1, sum(g)));
+    let t = 0;
+    const shots = g.map((i) => { const a = t; t += len[i] * k; return { n: scenes[i].n, a, b: t }; });
+    const part = { part: p + 1, of: groups.length, scenes: g.map((i) => scenes[i].n), seconds, clip, over: seconds > clip + 0.05, from, time: fmt(from) + '-' + fmt(from + clip), shots };
+    from += clip;
+    return part;
   });
+}
+/** The scenes shared over the clips in order, each clip getting the share of the talk that fits its length. */
+function groupScenes(len, clips) {
+  if (clips.length === 1) return [len.map((_, i) => i)];
+  const scale = clips.reduce((a, x) => a + x, 0) / len.reduce((a, x) => a + x, 0);
+  const n = len.length, k = clips.length, memo = new Map();
+  // best split of scenes i… over clips p…: the smallest squared miss, the longer first clip on a tie
+  const best = (i, p) => {
+    if (p === k - 1) { const s = len.slice(i).reduce((a, x) => a + x, 0) * scale; return { cost: (s / clips[p] - 1) ** 2, cuts: [] }; }
+    const key = i * 100 + p;
+    if (memo.has(key)) return memo.get(key);
+    let r = null, s = 0;
+    for (let j = i + 1; j <= n - (k - p - 1); j++) {
+      s += len[j - 1] * scale;
+      const rest = best(j, p + 1), cost = (s / clips[p] - 1) ** 2 + rest.cost;
+      if (!r || cost <= r.cost + 1e-9) r = { cost, cuts: [j].concat(rest.cuts) };
+    }
+    memo.set(key, r);
+    return r;
+  };
+  const cuts = [0].concat(best(0, 0).cuts, n);
+  return clips.map((_, p) => len.map((_x, i) => i).slice(cuts[p], cuts[p + 1]));
+}
+
+/** The shape of a storyboard sheet by its number of panels, so every panel stays close to 9:16. */
+export function sheetLayout(count) {
+  const [cols, aspect] = count <= 1 ? [1, '9:16'] : count === 2 ? [2, '1:1'] : count === 3 ? [3, '16:9'] : count === 4 ? [2, '9:16'] : count <= 6 ? [3, '4:5'] : count <= 9 ? [3, '9:16'] : count <= 12 ? [4, '3:4'] : [4, '9:16'];
+  return { cols, rows: Math.ceil(count / cols), aspect, canvas: aspect === '16:9' ? 'landscape 16:9 canvas' : aspect === '1:1' ? 'square 1:1 canvas' : 'portrait ' + aspect + ' canvas' };
 }
 
 // Words printed on the sheet, in the content language.
@@ -353,13 +450,13 @@ const NEG_SHEET = 'Negative: redesigned product, different color, extra items, w
 export function sheetPrompt(facts, scenes, opts) {
   const o = opts || {};
   const w = W(o.language);
-  const tl = timeline(o.all || scenes);
+  // o.times: the planned seconds of every scene (n → { a, b }, total)
+  const tl = o.times || timeline(o.all || scenes);
   const dur = Math.round(tl.total);
   const dna = o.talent === 'dna';
   const st = o.stage;
-  const light = pick(st, 'light', 'natural home light');
-  const cols = scenes.length <= 3 ? scenes.length : scenes.length === 4 ? 2 : 3;
-  const rows = Math.ceil(scenes.length / cols);
+  const light = pick(st, 'light', ROOM_LIGHT);
+  const { cols, rows, canvas } = sheetLayout(scenes.length);
   const tag = o.part ? ' and a small tag "PART ' + o.part + '/' + o.of + ' · SCENE ' + scenes[0].n + (scenes.length > 1 ? '-' + scenes[scenes.length - 1].n : '') + '"' : '';
   const chips = [
     ['FORMAT', 'Vertical 9:16'],
@@ -369,18 +466,18 @@ export function sheetPrompt(facts, scenes, opts) {
   ].filter(Boolean).map(([k, v]) => k + ': ' + v).join(' | ');
   const c = st ? stageContext(o.context, st) : o.context;
   // who is in every card: the Podcast / Seminar cast, the saved person, the body part, or hands
-  const inCards = st && st.inCards ? st.inCards : dna ? 'the same person as in the attached character sheet (same face, hair or hijab, outfit; the sheet is only a reference, never shown) in every card' : bodyOf(c, o.talent) ? 'only the ' + c.body + ' with the product worn or applied there, never a face' : 'only hands, never a face';
+  const inCards = st && st.inCards ? st.inCards : dna ? SHEET_PERSON + ' in every card' : bodyOf(c, o.talent) ? 'only the ' + c.body + ' with the product worn or applied there, never a face' : 'only hands, never a face';
   const momentOf = (s) => safeAction(s.action).action + (hasCast(st) || (st && st.talks) ? ', ' + st.moment(s) : '');
   if (o.format === 'json') {
     return pretty({
-      task: 'Create ONE professional storyboard sheet image for a short vertical product review video, portrait canvas.',
+      task: 'Create ONE professional storyboard sheet image for a short vertical product review video, ' + canvas + '.',
       product_lock: lockJson(facts, o.notes),
       context: contextJson(c),
       layout: {
-        canvas: 'portrait, warm off-white paper background (#F3EEE6), dark charcoal design accents, bold condensed sans-serif headings, everything sharp and readable',
-        top: 'a dark rounded pill with white text "' + w.title + ' ' + dur + ' ' + w.sec + '"' + tag + '; below it the big bold title "' + clean(facts.shortName).toUpperCase() + '"',
+        canvas: canvas + ', warm off-white paper background (#F3EEE6), dark charcoal design accents, bold condensed sans-serif headings, everything sharp and readable',
+        top: 'a compact header, at most one tenth of the height, so the panels fill the sheet: a dark rounded pill with white text "' + w.title + ' ' + dur + ' ' + w.sec + '"' + tag + '; below it the big bold title "' + clean(facts.shortName).toUpperCase() + '"',
         chips: 'a row of rounded outlined boxes, each with a small line icon, a bold label and a value: ' + chips,
-        grid: rows + ' row' + (rows > 1 ? 's' : '') + ' × ' + cols + ' column' + (cols > 1 ? 's' : '') + ' of equal cards with thin rounded borders; every card shows a different moment, ' + inCards + ', the same ' + facts.shortName + ' identical to the attached product photo and the same ' + (c ? c.setting : 'home location') + ' and light in every card'
+        grid: rows + ' row' + (rows > 1 ? 's' : '') + ' × ' + cols + ' column' + (cols > 1 ? 's' : '') + ' of equal upright (9:16) cards with thin rounded borders; every card shows a different moment, ' + inCards + ', the same ' + facts.shortName + ' identical to the attached product photo and the same ' + (c ? c.setting : 'home location') + ' and light in every card'
       },
       panels: scenes.map((s) => {
         const r = tl[s.n] || { a: 0, b: 0 };
@@ -397,7 +494,7 @@ export function sheetPrompt(facts, scenes, opts) {
       lighting: light + ', the same in every card',
       same_set: o.setLock ? o.setLock.replace(/ IN EVERY SHOT/, ' IN EVERY CARD') : null,
       style: 'Panel photos are real photos, not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly.',
-      constraints: [CLEAN_PANELS, 'No logo, watermark or social handle anywhere on the sheet.'].concat(sizeRule(c)),
+      constraints: [CLEAN_PANELS, 'No logo, watermark or social handle anywhere on the sheet.', realLook(st)].filter(Boolean).concat(sizeRule(c)),
       negative: negList(NEG_SHEET).concat(neverOf(c), faceNeg(c, o.talent), stNeg(st))
     });
   }
@@ -409,15 +506,16 @@ export function sheetPrompt(facts, scenes, opts) {
   });
   return [
     productLock(facts, o.notes),
-    'Create ONE professional storyboard sheet image for a short vertical product review video, portrait canvas, warm off-white paper background (#F3EEE6), dark charcoal design accents, bold condensed sans-serif headings, everything sharp and readable.',
-    'TOP: a dark rounded pill with white text "' + w.title + ' ' + dur + ' ' + w.sec + '"' + tag + '; below it the big bold title "' + clean(facts.shortName).toUpperCase() + '".',
+    'Create ONE professional storyboard sheet image for a short vertical product review video, ' + canvas + ', warm off-white paper background (#F3EEE6), dark charcoal design accents, bold condensed sans-serif headings, everything sharp and readable.',
+    'TOP (compact, at most one tenth of the height, so the panels fill the sheet): a dark rounded pill with white text "' + w.title + ' ' + dur + ' ' + w.sec + '"' + tag + '; below it the big bold title "' + clean(facts.shortName).toUpperCase() + '".',
     'CHIP ROW of rounded outlined boxes, each with a small line icon, a bold label and a value: ' + chips + '.',
-    'PANEL GRID: ' + rows + ' row' + (rows > 1 ? 's' : '') + ' × ' + cols + ' column' + (cols > 1 ? 's' : '') + ' of equal cards with thin rounded borders; every card shows a different moment, ' + inCards + ', the same ' + facts.shortName + ' identical to the attached product photo and the same ' + (c ? c.setting : 'home location') + ' and light in every card.',
+    'PANEL GRID: ' + rows + ' row' + (rows > 1 ? 's' : '') + ' × ' + cols + ' column' + (cols > 1 ? 's' : '') + ' of equal upright (9:16) cards with thin rounded borders; every card shows a different moment, ' + inCards + ', the same ' + facts.shortName + ' identical to the attached product photo and the same ' + (c ? c.setting : 'home location') + ' and light in every card.',
     panels.join('\n'),
     'Panel photos: ' + pick(st, 'camera', 'real everyday-video look') + ', ' + light + ', not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly. No logo, watermark or social handle anywhere on the sheet.',
     o.setLock ? o.setLock.replace(/ IN EVERY SHOT/, ' IN EVERY CARD') : '',
     contextLine(c),
     CLEAN_PANELS,
+    realLook(st),
     withExtra(withFace(withNever(NEG_SHEET, c), c, o.talent), stNeg(st))
   ].filter(Boolean).join('\n');
 }
@@ -439,10 +537,10 @@ export function partVideoPrompt(facts, scenes, opts) {
   const talentLine = (c) => (st && st.talentLine ? st.talentLine : dna ? 'The same exact person as in ' + (o.direct ? '' : 'the storyboard and ') + 'the attached character sheet in every shot, no face drift.' : framing(c, o.talent) + '.');
   const many = scenes.length > 1;
   const kind = kindOf(o.angle, o.talent);
-  const task = 'Create ONE realistic vertical 9:16 ' + (kind ? '"' + kind.name + '"' : 'product review') + ' video of ' + clip + ' seconds that ' + (o.direct ? (many ? 'plays the ' + scenes.length + ' shots below in order as separate shots with natural hard cuts.' : 'plays the shot below as one continuous shot.') : many ? 'plays storyboard panels ' + scenes[0].n + '-' + scenes[scenes.length - 1].n + ' in order as separate shots with natural hard cuts.' : 'brings storyboard panel ' + scenes[0].n + ' to life as one continuous shot.');
-  const refLine = o.direct ? DIRECT_REF : 'Use the attached storyboard image as the shot list and the exact visual reference: same ' + sameWho + 'product, location and lighting as its panels. The attached product photo is the exact product: same shape, colors, material, label text and size.';
-  const outLine = o.direct ? 'Show only real photographic scenes full-frame: no titles, captions, numbers or any text.' : 'Show only the photographic scenes full-frame: never show the storyboard sheet itself, panel borders, numbers, timestamps, titles, chips, captions or any text.';
-  const camStyle = st && st.camera ? st.camera + ', ' + pick(st, 'light', 'natural home light') : 'handheld point of view, natural home light, small natural hand movement';
+  const task = 'Create ONE realistic vertical 9:16 ' + (kind ? 'short-form' : 'product review') + ' video of ' + clip + ' seconds that ' + (o.direct ? (many ? 'plays the ' + scenes.length + ' shots below in order as separate shots with natural hard cuts.' : 'plays the shot below as one continuous shot.') : many ? 'plays storyboard panels ' + scenes[0].n + '-' + scenes[scenes.length - 1].n + ' in order as separate shots with natural hard cuts.' : 'brings storyboard panel ' + scenes[0].n + ' to life as one continuous shot.');
+  const refLine = o.direct ? DIRECT_REF : 'Use the attached storyboard image as the shot list and the exact visual reference: same ' + sameWho + 'product, location and lighting as its panels. The attached product photo is the exact product: same shape, colors, material, label text and size; a model wearing or holding it in that photo is never copied (face, hair, head covering, other clothes).';
+  const outLine = o.direct ? 'Show only real photographic scenes full-frame: no titles, captions, numbers or any text.' : 'Show only the photographic scenes full-frame: one shot at a time filling the whole vertical 9:16 frame edge to edge (never bars, borders or a wide picture, whatever the shape of the sheet); never show the storyboard sheet itself, panel borders, numbers, timestamps, titles, chips, captions or any text.';
+  const camStyle = st && st.camera ? st.camera + ', ' + pick(st, 'light', ROOM_LIGHT) : 'handheld point of view, ' + ROOM_LIGHT + ', small natural hand movement';
   if (o.format === 'json') {
     const removed = [];
     const c = guardedContext(st ? stageContext(o.context, st) : o.context, removed);
@@ -476,7 +574,7 @@ export function partVideoPrompt(facts, scenes, opts) {
         timing: 'Each shot holds its one action until its time ends; the last shot keeps its action going or holds on the finished result until the clip ends, never a frozen still product.' + (talk ? ' Every voice line is said exactly once, clearly; after the last line nobody speaks until the clip ends (never the last line again).' : ''),
         audio: talk ? talkStyle(st, o.language) + '; ' + (st && st.voices ? st.voices : voiceOf(c, o)) + '; each line said in its own mood, a short natural pause at each cut; ' + ambienceOf(st) + ', ' + musicOf(st) : silentAudio(st, true),
         physics: PHYSICS_SHOTS,
-        constraints: [CLEAN_FRAME].concat(sizeRule(c)),
+        constraints: [CLEAN_FRAME, realLook(st)].filter(Boolean).concat(sizeRule(c)),
         negative: ['storyboard layout', 'split screen', 'panels', 'text overlay', 'subtitles', 'captions', 'speech bubbles', 'watermark', 'redesigned product', 'product morphing'].concat(NEG.filter((n) => !/^morphing$/.test(n)), neverOf(c), faceNeg(c, o.talent), stNeg(st), talk ? voiceNeg(st, o.language) : [])
       }),
       removed: [...new Set(removed)],
@@ -506,7 +604,8 @@ export function partVideoPrompt(facts, scenes, opts) {
     'Product lock: ' + facts.shortName + (facts.variant ? ' (' + facts.variant + ')' : '') + ' — the same shape, color, label and size in every shot.',
     contextLine(c),
     withExtra(withFace(withNever('Negative: storyboard layout, split screen, panels, text overlay, subtitles, captions, speech bubbles, watermark, redesigned product, extra fingers, product morphing.', c), c, o.talent), stNeg(st)),
-    CLEAN_FRAME
+    CLEAN_FRAME,
+    realLook(st)
   ].filter(Boolean).join('\n');
   return Object.assign(guardVideoPrompt(prompt, { shots: true, staticCamera: !!(st && st.staticCam) }), { clip });
 }

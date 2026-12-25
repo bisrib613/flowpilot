@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core"
 import { threadsText } from "./knowledge/post/threads.js"
 import { postAff as pa } from "./knowledge"
+import { loadProject, saveProject } from "./projects"
 import { getProject, patchProject, saveNow } from "./store"
 
 type Row = { projectId: string; postId: string; at: number; accountId: string; pageId: string }
@@ -26,7 +27,7 @@ async function sendDue(): Promise<void> {
   for (const r of due) {
     let state: Record<string, unknown>
     let project: any
-    try { project = getProject(r.projectId) || await invoke<any>("affiliate_project_load", { id: r.projectId }) } catch { continue }
+    try { project = getProject(r.projectId) || await loadProject(r.projectId) } catch { continue }
     const post = (project.postAff?.posts || []).find((p: any) => p.id === r.postId)
     if (!post) continue
     try {
@@ -44,9 +45,9 @@ async function sendDue(): Promise<void> {
       continue
     }
     try {
-      const fresh = await invoke<any>("affiliate_project_load", { id: r.projectId })
+      const fresh: any = await loadProject(r.projectId)
       fresh.postAff.posts = fresh.postAff.posts.map((p: any) => (p.id === r.postId ? { ...p, sent: { ...(p.sent || {}), threads: state } } : p))
-      await invoke("affiliate_project_save", { id: r.projectId, project: fresh })
+      await saveProject(fresh)
     } catch { /* project deleted meanwhile */ }
   }
 }

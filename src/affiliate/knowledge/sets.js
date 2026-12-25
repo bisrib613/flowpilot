@@ -84,12 +84,24 @@ export const ROOMS = {
 
 /** The light of the day, picked apart from the room. */
 export const LIGHTS = [
-  'soft morning sun coming in at a low angle',
-  'bright even daylight around noon',
-  'warm late-afternoon light, long soft shadows',
-  'overcast daylight, soft and even, no hard shadows',
-  'evening, the warm white ceiling lamp on'
+  'soft even room light, a little cool',
+  'soft even room light, natural colours',
+  'soft even evening room light, a little warm',
+  'plain indoor light with a soft shadow to one side',
+  'soft light from behind the camera, natural colours'
 ];
+
+/** Where the light of a video comes from (also the light of a look that names none): never a thing to look at. */
+export const ROOM_LIGHT = 'soft even light that fits this place, natural colours, its source outside the frame';
+// a window, a lamp or the sun is never a must of a room: those parts of the list above are left out of the set
+const LIGHT_PART = /\b(window|windscreen|lamp|tube light|fairy light|warm light|room light|sunny|daylight|glass (sliding )?door)\b/i;
+const plainRoom = (room) => room.split(', ').filter((x) => !LIGHT_PART.test(x)).join(', ');
+
+/**
+ * What the brain has to know to choose the place of a video itself. The examples come from real phone photos of the
+ * kind the user wants: ordinary rooms with somebody's things in them, light that is simply there.
+ */
+export const PLACE_RULE = 'THE PLACE ("setting"): you choose the place of this video and its light; one line in English, at most 40 words, one concrete place (never a list of options). It is an ordinary Indonesian home or place where THIS product is really used: what stands behind the person or the product (a wall, a door, a wardrobe), the floor or the surface, and two or three things somebody who lives there left there. As much detail as in these real phone photos, never copied: "a brown wooden wardrobe with a small bag hanging on its handle, the corner of a bed with a flowered sheet, cream floor tiles"; "a plain wooden door at the end of a narrow tiled hallway, a bare white wall beside it"; "a built-in desk with stacked books and two sheets of paper on the wall, a made bed with a dark checked cover". The light is soft and even, as it simply is in that place, with natural colours; its source stays outside the picture. A window, a lamp or the sun is never needed and never something the eye goes to (only a product that is itself a light, or is used outdoors, keeps its own light). Never a studio, a showroom or an empty white room. The place fits the product and the story and stays the same in every scene; the scene actions never name another room.';
 
 const KIND = [
   ['car', /\b(inside a (parked )?car|car interior|dashboard|jok mobil|dalam mobil)\b/i],
@@ -122,7 +134,7 @@ export function dressSet(setting, key, n) {
   const kind = kindOfPlace(base);
   const rooms = ROOMS[kind];
   const i = hash(key) + (Number(n) || 0);
-  const room = rooms[i % rooms.length];
+  const room = plainRoom(rooms[i % rooms.length]);
   // the light walks with a different step, so room and light do not repeat as one pair
   const light = OWN_LIGHT.test(base) ? base.replace(/^.*?,\s*/, '') : LIGHTS[(hash(key + '#') + (Number(n) || 0) * 2) % LIGHTS.length];
   return room + ', ' + light.trim();

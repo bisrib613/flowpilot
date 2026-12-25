@@ -76,6 +76,8 @@ export function hashtags(facts, opts) {
   // food and drink: #jajanan only for snacks (a milk powder or coffee is not "jajanan")
   const food = /\bsusu\b|\bmilk\b/i.test(facts.name) ? '#susu' : /\b(kopi|coffee)\b/i.test(facts.name) ? '#kopi' : /\b(teh|tea)\b/i.test(facts.name) ? '#teh' : /\b(minuman|drink|sirup|jus)\b/i.test(facts.name) ? '#minuman' : /\b(snack|camilan|cemilan|keripik|kerupuk|cokelat|coklat|biskuit|kue|permen|wafer)\b/i.test(facts.name) ? '#jajanan' : '#kuliner';
   const niche = { skincare: '#skincareroutine', suplemen: '#hidupsehat', makanan: food, bayi: '#perlengkapanbayi', elektronik: '#gadget' }[facts.sensitive] || (/rak|organizer|laci|lemari|dapur|rumah|lampu|dekor/i.test(facts.name) ? '#rumahminimalis' : /baju|kaos|celana|gamis|dress|hijab|tas|sepatu/i.test(facts.name) ? '#ootd' : '#barangberguna');
+  // own videos: only the words of the user's description (no niche guess, no shop tag)
+  if (o.own) return [...new Set([t1, t2])].filter((x) => x.length > 2).concat(o.extraGeneral ? ['#fyp'] : []);
   const general = (o.language === 'English') ? '#founditonline' : o.platform === 'shopee' ? '#racunshopee' : '#racuntiktok';
   const list = [...new Set([t1, t2, niche, general])].filter((x) => x.length > 2);
   if (o.extraGeneral) list.push('#fyp');
@@ -91,6 +93,8 @@ export function buildCaption(facts, ai, opts) {
   const title = String(ai.title || facts.shortName).trim().replace(/[.!]+$/, '');
   const detail = String(ai.detail || '').trim();
   let cta = o.ctaStyle ? ctaCaption(o.ctaStyle, o.platform, o.language) : ctaFor(o.platform, o.language);
+  // cta: false = no closing line at all (own videos without the yellow basket)
+  if (o.cta === false) cta = '';
   // with an affiliate link the caption points to that link: no "keranjang kuning" / "di bawah video" / "di bio" line
   if (o.affiliate && /keranjang|beg kuning|cart|bawah video|\bbio\b|deskripsi|description|link/i.test(cta)) cta = '';
   const lines = [title, detail, cta];
@@ -98,12 +102,19 @@ export function buildCaption(facts, ai, opts) {
   if ((MARKETS[o.market] || {}).disclosure || o.disclosure) lines.push(DISCLOSURE[o.language] || DISCLOSURE.English);
   // Amazon Associates: the required statement goes wherever the Amazon link is shared
   if (o.affiliate && (o.amazon || isAmazon(o.affiliate))) lines.push(ASSOCIATE_DISCLOSURE[o.language] || ASSOCIATE_DISCLOSURE.English);
-  lines.push('', hashtags(facts, o).join(' '));
+  lines.push('', (Array.isArray(ai.tags) && ownTags(ai.tags, o).length ? ownTags(ai.tags, o) : hashtags(facts, o)).join(' '));
   let text = lines.filter((l, i) => l || i === lines.length - 2).join('\n');
   if (!o.emoji) text = text.replace(/\p{Extended_Pictographic}/gu, '').replace(/ {2,}/g, ' ');
   const findings = [...slopFindings(title + '\n' + detail), ...langFindings(title + '\n' + detail, o.language), ...copyFindings(detail, facts), ...claimFindings(title + '\n' + detail, facts)];
   if (ai.hook && title.toLowerCase().split(' ').slice(0, 3).join(' ') === String(ai.hook).toLowerCase().split(' ').slice(0, 3).join(' ')) findings.push({ rule: 'kalimat pertama sama dengan hook VO', phrase: title });
   return { text, findings };
+}
+
+/** Hashtags the text AI chose from the description (own videos): 3-5, cleaned, no generic shop tags. */
+const SHOP_TAGS = /^#(racuntiktok|racunshopee|racun|fyp|fypシ|foryou|foryoupage|viral|xyzbca|trending|tiktokshop|shopee|shopeehaul|founditonline|tiktokmademebuyit)$/;
+export function ownTags(tags, o) {
+  const list = [...new Set(tags.map((x) => tag(String(x || '').replace(/^#+/, ''))))].filter((x) => x.length > 3 && x.length <= 31 && !SHOP_TAGS.test(x)).slice(0, 5);
+  return list.length && (o || {}).extraGeneral ? list.concat('#fyp') : list;
 }
 
 /** semua-caption.txt: every caption of the batch with a separator line. items = [{ n, name, text }] */

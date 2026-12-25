@@ -13,7 +13,7 @@ import FACEBOOK from "./pages/facebook-content.js?raw"
 import { UPLOAD_URL as TT_URL } from "./knowledge/post/ttpost.js"
 import { UPLOAD_URL as YT_URL } from "./knowledge/post/ytpost.js"
 import { UPLOAD_URL as PIN_URL } from "./knowledge/post/pinpost.js"
-import { COMPOSE_URL as FB_URL } from "./knowledge/post/fbweb.js"
+import { COMPOSE_URL as FB_URL, HOME_URL as FB_HOME, reelsUrl } from "./knowledge/post/fbweb.js"
 
 export type WebTarget = "tiktok" | "youtube" | "pinterest" | "facebook"
 
@@ -72,13 +72,37 @@ async function answer(pool: SessionPool, svc: BrowserService, sessionId: string,
 
 export type PostResult = { ok: boolean; error?: string; url?: string; [k: string]: unknown }
 
+/** Opens `url` in the page's session with the page code in it. */
+async function openPage(pool: SessionPool, target: WebTarget, url: string): Promise<void> {
+  const t = TARGETS[target]
+  await pool.navigate(t.service, url, "document.body && document.body.innerText.length > 50", 60000)
+  await pool.eval(t.service, bootstrap(t.source), 30)
+}
+
+/**
+ * Facebook shows its post box in different places: post/create for a Page, a personal profile's Reels tab ("Buat
+ * reel", when the username is filled in) or the home feed. The first one that has it is used; Facebook may also move
+ * the tab away while it is checked, which counts as "not here".
+ */
+async function openFacebook(pool: SessionPool, user: string): Promise<void> {
+  const reels = reelsUrl(user)
+  const ask = async () => { try { return (await portCall(pool, "facebook", "fss-facebook", { type: "compose-ready" }, undefined, 30000)) as any } catch { return null } }
+  for (const url of [reels, FB_URL, FB_HOME].filter(Boolean)) {
+    await openPage(pool, "facebook", url)
+    let r = await ask()
+    if (r?.reelHref && !r.ready) { await openPage(pool, "facebook", r.reelHref); r = await ask() }
+    if (r?.ready) return
+  }
+  // none has it: the page script says what it sees
+}
+
 /** Puts `filePath` (a video or picture on disk) into the page and runs Affiauto's post job there. */
 export async function postOnWeb(pool: SessionPool, target: WebTarget, filePath: string, job: Record<string, unknown>, onStep: (ev: any) => void = () => undefined, timeoutMs = 15 * 60000): Promise<PostResult> {
   const t = TARGETS[target]
   const svc = t.service
   await pool.session(svc, t.url)
-  await pool.navigate(svc, t.url, "document.body && document.body.innerText.length > 50", 60000)
-  await pool.eval(svc, bootstrap(t.source), 30)
+  if (target === "facebook") await openFacebook(pool, String(job.fbUser || ""))
+  else await openPage(pool, target, t.url)
   // the file: real CDP file input on a hidden input, then handed to the page script as a Blob
   await pool.eval(svc, `let i = document.getElementById('__fpFile'); if (!i) { i = document.createElement('input'); i.type = 'file'; i.id = '__fpFile'; i.style.display = 'none'; document.body.appendChild(i); } return true;`)
   const s = pool.current(svc)!

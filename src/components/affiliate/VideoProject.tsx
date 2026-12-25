@@ -1,15 +1,16 @@
 import { invoke } from "@tauri-apps/api/core"
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { generateVideos, postingOf, publishVideos, unsentKeys } from "../../affiliate/engine/pipeline"
 import { creditEstimate, projectRoot, videoRows, videoTotal } from "../../affiliate/engine/run"
-import { affiautoSettings, directOf, plan, promptFor, scriptStale, silentOf } from "../../affiliate/engine/video"
-import { facts as factsLib, links } from "../../affiliate/knowledge"
+import { affiautoSettings, clipMaxOf, directOf, flowLimit, formatForDuration, MAX_DURATION, mutedOf, plan, promptFor, scriptStale, silentOf } from "../../affiliate/engine/video"
+import { facts as factsLib, flowPrompts, links } from "../../affiliate/knowledge"
 import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
 import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
 import { etalaseProduct, linesOf, mergeProducts, removeProduct, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
 import { stateText } from "../../affiliate/publish"
 import { huntProducts } from "../../affiliate/reader"
 import { getRuntime } from "../../affiliate/runtime"
+import { CLIP_SECONDS } from "../../affiliate/settings"
 import { startRun, stopRun, useRun, type RunCtx } from "../../affiliate/store"
 import ContentTypeSelect from "./ContentTypeSelect"
 import { PostingCard, RunBar, RunLog, ScriptPanel, useDests } from "./parts"
@@ -26,17 +27,20 @@ const HOOKS = [[0, "Tidak"], [1, "+1"], [2, "+2"], [3, "+3"], [5, "+5"]] as cons
 const RUN_MODES = [["full", "Full auto"], ["review", "Cek naskah dulu"]] as const
 /** Content types where the people may talk or stay silent (Affiauto's "Talking / VO" switch). */
 const TALK_ANGLES = ["mirror", "tryon", "flatlay"]
+const CUSTOM = "custom"
 
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
 
-async function downscale(file: File, max = 1280): Promise<string> {
-  const bitmap = await createImageBitmap(file)
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
-  const canvas = document.createElement("canvas")
-  canvas.width = Math.round(bitmap.width * scale)
-  canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL("image/jpeg", 0.86)
+/** A picture on disk, small: the character sheet. "" while it loads, null when the file is gone. */
+function usePicture(path: string | undefined): string | null {
+  const [src, setSrc] = useState<string | null>("")
+  useEffect(() => {
+    let on = true
+    setSrc("")
+    if (path) invoke<string>("affiliate_read_image", { path }).then((d) => on && setSrc(d)).catch(() => on && setSrc(null))
+    return () => { on = false }
+  }, [path])
+  return src
 }
 
 /** Pictures and clips made out of the plan's total. */
@@ -45,6 +49,8 @@ function progressOf(it: any, s: any): { images: [number, number]; videos: [numbe
   const made = (prefix: string) => Object.keys(media).filter((k) => k.startsWith(prefix) && media[k]).length
   let images = 0
   let videos = 0
+  // a finished video: what it was made of, whatever today's choices would plan
+  if (it.video) { images = made("sheet:") + made("image:"); videos = made("video:"); return { images: [images, images], videos: [videos, videos] } }
   try {
     const pl = plan(it, s)
     if (pl.kind === "parts") { images = pl.oneSheet ? 1 : pl.parts.length; videos = pl.parts.length }
@@ -140,7 +146,11 @@ export default function VideoProject({ project, change, head }: Props) {
   const input = project.input
   const run = useRun(project.id)
   const busy = run.busy
-  const dests = useDests(false)
+  const { dests, reload: reloadDests } = useDests(false)
+  const character = usePicture(project.characterPath)
+  // Durasi "Custom": also shown while the typed number happens to be one of the list
+  const [custom, setCustom] = useState(() => !DURATIONS.some(([v]) => v === input.duration))
+  const [seconds, setSeconds] = useState(String(input.duration))
   const [text, setText] = useState(() => linesOf(project.products))
   const [report, setReport] = useState("")
   const [open, setOpen] = useState<string | null>(null)
@@ -148,7 +158,6 @@ export default function VideoProject({ project, change, head }: Props) {
   const [hunt, setHunt] = useState<{ market: string; keyword: string; list: any[] }>({ market: "shopee", keyword: "", list: [] })
   const [showcase, setShowcase] = useState<{ list: ShowcaseProduct[]; pick: Record<string, boolean> }>({ list: [], pick: {} })
   const fileRef = useRef<HTMLInputElement>(null)
-  const charRef = useRef<HTMLInputElement>(null)
 
   const s = affiautoSettings(getRuntime().settings(), input)
   const setInput = <K extends keyof ProjectInput>(k: K, v: ProjectInput[K]) => change({ input: { ...input, [k]: v } })
@@ -183,13 +192,28 @@ export default function VideoProject({ project, change, head }: Props) {
     // approving goes straight on: the video is made without another click
     if (!busy && !run.other) void startRun(project.id, generateVideos)
   }
-  const post = (start: number) => {
+  const post = () => {
     const choice = postingOf(project)
     void startRun(project.id, async (ctx: RunCtx) => {
-      await publishVideos(ctx, unsentKeys(ctx.get(), chosenDests), chosenDests, choice, start)
+      await publishVideos(ctx, unsentKeys(ctx.get(), chosenDests), chosenDests, choice)
       ctx.log("posting selesai")
     })
   }
+  const pickCharacter = async () => {
+    try { const path = await invoke<string | null>("affiliate_choose_image"); if (path) change({ characterPath: path }) } catch (e) { setReport(String(e)) }
+  }
+  // the clips of a video with these choices ("15 dtk = 2 klip: 10 + 5")
+  const format = formatForDuration(input.format, input.duration, s)
+  const clips: number[] = flowPrompts.splitSeconds(input.duration, clipMaxOf(s))
+  const clipChoice = input.format === "sequence" || input.duration > flowLimit(s)
+  const clipNote = format === "full" ? `${input.duration} dtk = 1 klip` : format === "scene" ? `${input.duration} dtk, dibagi ke klip per scene` : `${input.duration} dtk = ${clips.length} klip: ${clips.join(" + ")}`
+  const setDuration = (value: string) => {
+    setSeconds(value)
+    const n = Math.round(Number(value))
+    if (n >= flowPrompts.MIN_CLIP && n <= MAX_DURATION) setInput("duration", n)
+  }
+  // extra openings are only made from single scenes, and never for a video without a voice
+  const hooksWork = (format === "scene" || (input.format === "auto" && input.duration > flowLimit(s))) && !mutedOf(s, { angle: input.angle })
   const openFolder = async () => {
     try { await invoke("open_folder_path", { path: await projectRoot(project) }) } catch (e) { setReport(String(e)) }
   }
@@ -377,36 +401,49 @@ export default function VideoProject({ project, change, head }: Props) {
             </label>
           )}
           <div className="motion-options">
-            {select("duration", "Durasi", DURATIONS)}
+            <label className="motion-field">
+              Durasi
+              <select value={custom ? CUSTOM : String(input.duration)} disabled={busy} onChange={(e) => { const own = e.target.value === CUSTOM; setCustom(own); if (own) setSeconds(String(input.duration)); else setInput("duration", Number(e.target.value)) }}>
+                {DURATIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                <option value={CUSTOM}>Custom</option>
+              </select>
+            </label>
+            {custom && (
+              <label className="motion-field">
+                Durasi custom (detik)
+                <input type="number" min={flowPrompts.MIN_CLIP} max={MAX_DURATION} value={seconds} disabled={busy} onChange={(e) => setDuration(e.target.value)} onBlur={() => setSeconds(String(input.duration))} />
+              </label>
+            )}
+            {clipChoice && select("clipMax", "Panjang klip maks", s.genEngine === "nexabot" ? [...CLIP_SECONDS, [15, "15 dtk"]] : CLIP_SECONDS)}
             {select("platform", "Platform", PLATFORMS)}
             {select("format", "Format", FORMATS)}
             {select("language", "Bahasa", LANGUAGES)}
             {select("videosPerProduct", "Video per produk", COUNTS.map((x) => [x, String(x)] as const))}
-            {select("hookVariants", "Versi hook tambahan", HOOKS)}
+            {hooksWork && select("hookVariants", "Versi hook tambahan", HOOKS)}
             {select("speech", "Suara", SPEECH)}
             {select("runMode", "Cara jalan", RUN_MODES)}
           </div>
+          <p className="muted">{clipNote}</p>
           {select("talent", "Talent", [["hands", "Tangan saja"], ["dna", "Orang dari character sheet"]])}
           {input.talent === "dna" && (
             <div className="motion-file">
               <div className="affiliate-inline-actions">
-                {project.character ? <img src={project.character} alt="Character sheet" width={48} height={48} className="affiliate-thumb is-small" /> : null}
-                <div><strong>Character sheet</strong><span>{project.character ? "Dipakai untuk semua produk" : "Belum ada"}</span></div>
+                {character ? <img src={character} alt="Character sheet" width={48} height={48} className="affiliate-thumb is-small" /> : null}
+                <div><strong>Character sheet</strong><span title={project.characterPath}>{!project.characterPath ? "Belum ada" : character === null ? "File character sheet tidak ditemukan, pilih ulang." : project.characterPath.split(/[\\/]/).pop()}</span></div>
               </div>
-              <button type="button" className="secondary" disabled={busy} onClick={() => charRef.current?.click()}>{project.character ? "Ganti" : "Unggah"}</button>
-              <input ref={charRef} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; change({ character: await downscale(f) }); e.target.value = "" }} />
+              <button type="button" className="secondary" disabled={busy} onClick={() => void pickCharacter()}>{project.characterPath ? "Ganti" : "Pilih"}</button>
             </div>
           )}
           <p className="muted">Generator: {s.genEngine === "nexabot" ? "Nexabot" : "Google Flow"} · ganti di Pengaturan → Generator.</p>
         </section>
       </div>
 
-      <PostingCard project={project} change={change} dests={dests} pictures={false} busy={busy || !!run.other} unsent={unsent} onPost={post} />
+      <PostingCard project={project} change={change} dests={dests} onPages={reloadDests} pictures={false} busy={busy || !!run.other} unsent={unsent} onPost={post} />
 
       <RunBar
         run={run}
         label="Generate"
-        disabled={project.products.length === 0 || (input.talent === "dna" && !project.character)}
+        disabled={project.products.length === 0 || (input.talent === "dna" && (!project.characterPath || character === null))}
         hint={[`${done}/${videoTotal(project)} video jadi`, unread ? `${unread} link belum dibaca` : "", credits.images + credits.videos > 0 ? `±${credits.images} gambar + ${credits.videos} klip` : ""].filter(Boolean).join(" · ")}
         onGenerate={generate}
         onStop={() => stopRun(project.id)}

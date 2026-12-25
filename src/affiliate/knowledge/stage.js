@@ -11,7 +11,10 @@
 // The product context keeps its "never show" list; a set may move the place and turn the actions into ones that fit it.
 import { voiceFor } from './context.js';
 import { deliveryOf } from './speech.js';
-import { dressSet } from './sets.js';
+import { dressSet, ROOM_LIGHT } from './sets.js';
+
+/** The saved person, said the same way in every prompt: the sheet decides the whole person, the product photo nothing of it. */
+export const SHEET_PERSON = 'the same person as in the attached character sheet (the face, the head and the body exactly as the sheet shows them, the clothes of the sheet except where the product is worn; the sheet is only a reference, never shown)';
 
 /**
  * How big the product really is, from the product context (scale, type, setting): decides where it stands in a set.
@@ -118,7 +121,7 @@ export function askerSheetPrompt(c, o) {
 export const STUDIOS = [
   { wall: 'charcoal grey acoustic foam panels covering the back wall', back: 'a tall walnut bookshelf behind the guest with a few books, two small potted plants and warm fairy lights along its top', lamp: 'one brass desk lamp at the host end of the desk', desk: 'a long light-oak desk', chairs: 'two black mesh office chairs', props: 'two clear glasses of water', host: 'a dark green flannel shirt over a white t-shirt', guest: 'a cream knit sweater' },
   { wall: 'a deep navy wall with square grey acoustic panels', back: 'a low white cabinet behind them with a warm light strip under it and one tall snake plant in the corner', lamp: 'two warm round pendant lamps hanging above the desk', desk: 'a dark walnut desk', chairs: 'two tan leather chairs', props: 'two white ceramic mugs', host: 'a navy polo shirt', guest: 'a light grey hoodie' },
-  { wall: 'a light grey wall with beige hexagon acoustic panels', back: 'open white shelves behind them with a few books, a small round clock and a trailing plant', lamp: 'a warm floor lamp in the back corner and soft daylight from a window on the left', desk: 'a white desk with a light wood top', chairs: 'two light grey fabric chairs', props: 'two matte black tumblers', host: 'a beige overshirt over a black t-shirt', guest: 'a soft pink blouse' }
+  { wall: 'a light grey wall with beige hexagon acoustic panels', back: 'open white shelves behind them with a few books, a small round clock and a trailing plant', lamp: 'soft light from outside the frame', desk: 'a white desk with a light wood top', chairs: 'two light grey fabric chairs', props: 'two matte black tumblers', host: 'a beige overshirt over a black t-shirt', guest: 'a soft pink blouse' }
 ];
 const studioLock = (k, size) => LOCK_HEAD + 'the podcast studio: ' + [k.wall, k.back, k.lamp, k.desk, k.chairs, 'two black podcast microphones on black boom arms clamped to the desk', 'on the desk only ' + k.props + (size === 'large' ? '' : ' and the product'), 'nothing else on the desk (no laptop, no papers, no notebooks, no snacks)'].join('; ') + '. The host (who answers) sits on the left and the asker on the right in every shot, both always in the same seats and the same clothes, and the camera always looks from the front of the desk, so the same back wall is behind them.';
 
@@ -153,8 +156,8 @@ const SETS = {
 
 // looks without a cast; fields left out keep what the prompts always used
 const LOOKS = {
-  ugc: { light: 'natural window light at home', camera: 'handheld everyday video look from the buyer\'s own point of view, slightly shaky and unpolished, as if filmed at home', chip: 'UGC santai' },
-  review: { light: 'natural daylight at home', camera: 'a steady eye-level view, close-ups of the product', chip: 'Review jujur' },
+  ugc: { camera: 'handheld everyday video look from the buyer\'s own point of view, slightly shaky and unpolished, as if filmed at home', chip: 'UGC santai' },
+  review: { camera: 'a steady eye-level view, close-ups of the product', chip: 'Review jujur' },
   haul: {
     camera: 'handheld point of view at eye level', chip: 'Haul',
     settingFor: (c, size, k, room) => (size === 'large' ? room('living room') + ', on the floor: the product standing at its real full size next to its opened plain shipping box and a few plain unbranded parcels with no readable labels' : room('bedroom') + ', on the made bed: the product beside a few plain unbranded shopping bags and parcels with no readable labels'),
@@ -168,7 +171,7 @@ const LOOKS = {
     neg: ['a change happening inside one shot', 'morphing between states', 'an instant or exaggerated result']
   },
   asmr: {
-    light: 'soft natural daylight or a warm desk lamp, calm neutral beige and white tones', camera: 'top-down or over-the-shoulder POV close to the hands, steady, shallow depth of field, slow and calm', chip: 'ASMR',
+    light: ROOM_LIGHT + ', calm neutral tones', camera: 'top-down or over-the-shoulder POV close to the hands, steady, shallow depth of field, slow and calm', chip: 'ASMR',
     speech: () => 'No speech: no voice, no whisper, no voice-over, only the sounds of the product',
     ambience: 'crisp close-mic ASMR sounds only (tape, cardboard, plastic mailer, bubble wrap rustle, and the product being handled: a cap, a click, a zip, a press or fabric, whichever the action makes), every small sound clear, no music',
     say: () => 'No voice: only the close-mic sounds of the product',
@@ -186,26 +189,26 @@ const LOOKS = {
   },
   // Mirror Selfie (fashion and accessories): the phone in the reflection IS the camera, so it is in frame by design
   mirror: {
-    light: 'even indoor ceiling or room light, no bright glowing window', chip: 'Mirror selfie',
-    camera: 'a mirror-selfie view: the frame is the phone screen pointed at a tall full-length mirror, the reflection shows the whole person holding the phone; the phone stays at the same height, no zoom, no pan',
+    chip: 'Mirror selfie',
+    camera: 'a mirror-selfie view: the frame is the phone screen pointed at a tall full-length mirror, the reflection shows the person from head to shoes or to the knees, holding the phone; the edge of the mirror may show at the side of the picture; the phone stays at the same height, no zoom, no pan',
     style: 'real phone photo of a mirror reflection, not an illustration',
-    settingFor: (c, size, k, room) => (c && c._fromScript && onePlace(c.setting) ? onePlace(c.setting) : room('bedroom')) + ', seen in a mirror; the person stands about two steps in front of it',
+    settingFor: (c, size, k, room) => room('bedroom') + ', seen in a mirror; the person stands about two steps in front of it',
     // the poses of the script itself (promptFor puts them on the context), the table only for a video without them
     actionsFor: (c, size, kindOf) => (c && c._poses && c._poses.length ? c._poses : MIRROR_ACTS[kindOf].concat(MIRROR_ACTS.all)),
     personFor: (talent) => (talent === 'dna'
-      ? { who: 'The same person as in the attached character sheet, seen in the mirror, the phone held at chest height so the face shows, wearing the product as part of the outfit, ', startWho: ', the same person in the mirror, the same outfit', inCards: 'the same person in the mirror in every card, the phone at chest height, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, the saved character, seen in the mirror with the phone at chest height, the same outfit.' }
+      ? { who: 'The same person as in the attached character sheet, seen in the mirror, the phone held beside the face so the face shows, wearing the product as part of the outfit, ', startWho: ', the same person in the mirror, the same outfit', inCards: 'the same person in the mirror in every card, the phone beside the face, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, the saved character, seen in the mirror with the phone beside the face, the same outfit.' }
       : { who: 'One person seen in the mirror, the phone held in front of the face so the face is hidden, the whole outfit visible, wearing the product, ', startWho: ', the same person in the mirror, face hidden behind the phone, the same outfit', inCards: 'the same person in the mirror in every card, face hidden behind the phone, the same outfit', sameWho: 'person, outfit, ', talentLine: 'One person in every shot, seen in the mirror, the phone always in front of the face (the face never shows), the same outfit.' }),
     say: (scene, line) => 'Voice-over (off-screen, not lip-synced), relaxed and light: "' + line + '"',
     music: 'an upbeat trendy music bed kept low under the voice',
     dropNeg: /^a camera, tripod, phone/,
-    neg: ['a tripod, ring light or second camera visible', 'the reflection not matching the person', 'two people', 'changing clothes on camera', 'a distorted face or hands', 'zoom in or zoom out', 'other brand logos', 'bright glowing window behind or beside the mirror'], noBody: true
+    neg: ['a tripod, ring light or second camera visible', 'the reflection not matching the person', 'two people', 'changing clothes on camera', 'a distorted face or hands', 'zoom in or zoom out', 'other brand logos'], noBody: true
   },
   // Try-on (fashion): a phone on a stand facing the person, the same spot in every shot, the outfit changes on the cut
   tryon: {
-    light: 'even indoor ceiling or room light at home, no harsh window glare', chip: 'Try-on',
+    chip: 'Try-on',
     camera: 'front view at chest height, as if the viewer stands two steps in front of the person, the same spot and framing in every shot, hard cuts between shots, no zoom, no pan',
     style: 'real everyday video frame, not an illustration, not a studio shot',
-    settingFor: (c, size, k, room) => (c && c._fromScript && onePlace(c.setting) ? onePlace(c.setting) : room('bedroom')) + ', a free spot of floor in front of a wall where the person stands',
+    settingFor: (c, size, k, room) => room('bedroom') + ', a free spot of floor in front of a wall where the person stands',
     actionsFor: (c, size, kindOf) => TRYON_ACTS[kindOf] || TRYON_ACTS.clothes,
     personFor: (talent) => (talent === 'dna'
       ? { who: 'The same person as in the attached character sheet, facing the camera, face shown, ', startWho: ', the same person in the same spot', inCards: 'the same person in the same spot in every card, facing the camera', sameWho: 'person, spot, ', talentLine: 'One person in every shot, the saved character, facing the camera view, the same spot.' }
@@ -216,7 +219,7 @@ const LOOKS = {
   },
   // Flat lay (fashion): straight above on a bed or the floor, only hands, part by part
   flatlay: {
-    light: 'soft daylight from a window', chip: 'Flat lay',
+    chip: 'Flat lay',
     camera: 'top-down view straight above the product, the view stays flat at the same height in every shot, the hands reach in from the bottom edge of the frame',
     style: 'real everyday video frame, not an illustration, not a studio shot',
     settingFor: (c, size, kindOf, room) => (/shoes|bag/.test(String(kindOf || '')) ? room('entry') + ', the product lying on the floor, nothing else around but its plain box' : room('bedroom') + ', the product lying flat on the made bed'),
@@ -229,7 +232,7 @@ const LOOKS = {
   },
   // GRWM: a front view across the vanity, the same spot in every step
   grwm: {
-    light: 'soft daylight from a window beside the vanity', chip: 'GRWM',
+    chip: 'GRWM',
     camera: 'front view at eye level across the vanity, the same spot and framing in every shot, hard cuts between the steps, no zoom',
     style: 'real everyday video frame, not an illustration, not a studio shot',
     settingFor: (c, size, k, room) => room('dressing table') + ', a few plain unbranded items on the table',
@@ -239,24 +242,24 @@ const LOOKS = {
     say: (scene, line) => 'Voice-over (off-screen, not lip-synced), casual and chatty: "' + line + '"',
     neg: ['other brand logos', 'readable labels on the other items', 'two people', 'a distorted face or hands', 'zoom in or zoom out'], noBody: true
   },
-  balaskomen: { light: 'natural window light at home', camera: 'handheld point of view at eye level, close to the product while it is shown', chip: 'Balas komentar' },
+  balaskomen: { camera: 'handheld point of view at eye level, close to the product while it is shown', chip: 'Balas komentar' },
   // Spill singkat: one close loop in the hands, music only (the white caption bar is drawn by render.js)
   spill: {
-    light: 'natural window light at home', camera: 'handheld point of view close to the product, small natural movement', chip: 'Spill singkat',
+    camera: 'handheld point of view close to the product, small natural movement', chip: 'Spill singkat',
     style: 'real everyday video frame, not an illustration, not a studio shot',
     speech: () => 'No speech: no voice, no voice-over, music only',
     say: () => 'No voice: music only',
     neg: ['voice', 'talking', 'narration', 'other brand logos']
   },
   showcase: {
-    light: 'natural daylight from a window', camera: 'handheld point of view, close-ups, small natural movement', chip: 'Tanpa talent',
+    camera: 'handheld point of view, close-ups, slow small movement', chip: 'Tangan saja',
     style: 'real everyday photo, not an illustration, not a studio shot',
     settingFor: (c, size, k, room) => (size === 'large' ? room(c.setting) + ', the product standing on the floor at its real full size' : room(c.setting) + ', the product on a table with a few everyday things around'),
-    actionsFor: (c, size) => (size === 'large' ? ['the view moves in close to one part of the product', 'the view moves along the product from top to bottom', 'the view comes close to one detail of the product'] : ['the view moves in close to the product', 'the view moves around to the side of the product', 'the view comes close to the label']),
-    who: 'No people and no hands in frame, the product alone, ', startWho: ', no people, no hands', inCards: 'no people and no hands, the product alone',
-    sameWho: 'styling, ', talentLine: 'No people and no hands in any shot, the product alone.',
+    actionsFor: (c, size) => (size === 'large' ? ['the view moves in close to one part of the product', 'the view moves along the product from top to bottom', 'a hand touches one part of the product', 'a hand uses the product once'] : ['the view moves in close to the product', 'the view comes close to the label and the texture', 'a hand touches or presses one part of the product', 'the hands use the product once']),
+    who: 'Only hands in frame (no face, no body), the product is the subject, ', startWho: ', only hands, no face', inCards: 'only hands, no face and no body, the product is the subject',
+    sameWho: 'styling, ', talentLine: 'Only hands in any shot, never a face or a body; the product is the subject.',
     say: (scene, line) => 'Voice-over (off-screen, not lip-synced), soft and calm: "' + line + '"',
-    neg: ['hands', 'fingers', 'a person', 'a face'], noBody: true
+    neg: ['a face', 'a person standing', 'a body', 'a messy room', 'a shaky camera'], noBody: true
   }
 };
 
@@ -283,7 +286,7 @@ const MIRROR_ACTS = {
   jewel: ['steps closer to the mirror, the free hand raised near the phone so the piece shows', 'the free hand rests at the collarbone or the wrist turns toward the mirror'],
   hijab: ['the free hand smooths the drape of the hijab at the shoulder', 'a slow half turn so the fall of the hijab shows'],
   clothes: ['sits on the edge of the bed, then stands up', 'looks down at the outfit for a moment, then back to the phone'],
-  all: ['weight on one leg, the free hand on the hip', 'the free hand runs through the hair', 'a half turn to the side to show the silhouette, then back to the front', 'steps closer to the mirror to show one detail of the product at waist height']
+  all: ['weight on one leg, the free hand on the hip', 'the free hand smooths the front of the outfit', 'a half turn to the side to show the silhouette, then back to the front', 'steps closer to the mirror to show one detail of the product at waist height']
 };
 const mirrorKind = (c) => {
   const t = [c && c.type, c && c.kind, c && c.category].filter(Boolean).join(' ').toLowerCase();
@@ -303,11 +306,11 @@ const MOVES = {
   shoes: ['stands with one knee bent and the toe pointed (flamingo pose), the shoes in view', 'puts one foot forward and turns the ankle slightly to show the side of the shoe', 'taps the toe of one shoe on the floor twice', 'crosses one foot over the other, the soles side by side', 'takes a slow step forward, heel then toe', 'lifts one foot back to show the sole'],
   bag: ['the bag strap on the shoulder, the free hand swings the bag to the front', 'the free hand holds the bag handle at the hip', 'opens the bag flap and peeks inside, then closes it', 'slides the strap from the shoulder to the crook of the arm', 'holds the bag up beside the face toward the mirror', 'walks one step and lets the bag swing at the side'],
   head: ['the free hand adjusts the brim or the frame', 'tilts the head slightly to show the side', 'takes the piece off, looks at it, puts it back on', 'turns the head left, then right, slowly', 'pushes the frame up with one finger', 'leans toward the mirror so the piece fills more of the reflection'],
-  jewel: ['steps closer to the mirror, the free hand raised near the phone so the piece shows', 'the free hand rests at the collarbone or the wrist turns toward the mirror', 'runs a finger along the piece', 'tucks the hair behind the ear so the piece shows', 'turns the wrist slowly so the piece catches the window light', 'brings the hand up beside the phone, fingers spread'],
+  jewel: ['steps closer to the mirror, the free hand raised near the phone so the piece shows', 'the free hand rests at the collarbone or the wrist turns toward the mirror', 'runs a finger along the piece', 'tucks the hair behind the ear so the piece shows', 'turns the wrist slowly so the piece catches the light', 'brings the hand up beside the phone, fingers spread'],
   hijab: ['the free hand smooths the drape of the hijab at the shoulder', 'a slow half turn so the fall of the hijab shows', 'adjusts the front of the hijab under the chin with two fingers', 'lifts the end of the hijab and lets it fall over the shoulder', 'tilts the head so the side of the drape shows', 'steps back one step so the whole length shows'],
   clothes: ['sits on the edge of the bed, then stands up', 'looks down at the outfit for a moment, then back to the phone', 'weight on one leg, the free hand on the hip', 'a half turn to the side to show the silhouette, then back to the front', 'steps closer to the mirror to show one detail of the product at waist height', 'walks two steps toward the mirror and stops']
 };
-const COMMON_MOVES = ['weight on one leg, the free hand on the hip', 'the free hand runs through the hair', 'a small bounce on the toes to the beat', 'leans one shoulder against the mirror frame', 'steps out of the frame and back in'];
+const COMMON_MOVES = ['weight on one leg, the free hand on the hip', 'the free hand smooths the front of the outfit', 'a small bounce on the toes to the beat', 'leans one shoulder against the mirror frame', 'steps out of the frame and back in'];
 
 /** Which way a fashion item is shown in a mirror selfie (its kind of moves). */
 export const mirrorMoveKind = (c, name) => {
@@ -349,7 +352,7 @@ export function stageFor(angle, c, opts) {
 function talker(base, sp, c, o) {
   const v = voiceFor(c, o.voiceGender === 'male' || o.voiceGender === 'female' ? o.voiceGender : null) || { who: 'an Indonesian adult', gender: 'female', tone: 'warm and casual', pace: 'natural' };
   const cast = !!(base.cast && base.cast.length);
-  const onCam = (scene, line) => (cast ? base.say(scene, line) : 'The person says it on camera, lip-synced, ' + deliveryOf(scene) + ', looking straight into the lens like talking to a friend (the phone itself is never in frame), natural small head and hand movements while talking: "' + line + '"');
+  const onCam = (scene, line) => (cast ? base.say(scene, line) : 'The person says it on camera, lip-synced, ' + deliveryOf(scene) + ', looking straight into the lens like talking to a friend (the phone itself is never in frame), natural small head and hand movements while talking, the face changing with the words, never a fixed smile: "' + line + '"');
   const voOff = (scene, line) => (!cast && base.say ? base.say(scene, line) : 'Voice-over (off-screen, the same voice as the person, not lip-synced), the person shows the product with the mouth closed, said ' + deliveryOf(scene).replace(/,?\s*talking while doing it/, '') + ': "' + line + '"');
   return Object.assign({}, base, {
     talks: (scene) => talksIn(sp, scene),
@@ -364,7 +367,7 @@ function lookStage(angle, c, o) {
   if (!L) return null;
   const size = sizeOf(c);
   return Object.assign({ angle, cast: [], castLine: '', voices: null, moment: () => '' }, L, L.personFor ? L.personFor(o.talent) : {}, {
-    size, setting: L.settingFor && c ? keepShape(L.settingFor(c, size, mirrorKind(c), (place) => dressSet(place, o.roomKey || o.seed || '', o.roomN || 0)), c) : null,
+    size, setting: L.settingFor && c ? keepShape(L.settingFor(c, size, mirrorKind(c), (place) => (c._fromScript && onePlace(c.setting) ? onePlace(c.setting) : dressSet(place, o.roomKey || o.seed || '', o.roomN || 0))), c) : null,
     actionsFor: L.actionsFor ? (cc) => L.actionsFor(cc, size, mirrorKind(cc)) : null,
     speech: L.speech || null, say: L.say || null, neg: (L.neg || []).concat(STAGE_NEG.filter((n) => !(L.dropNeg && L.dropNeg.test(n))))
   });
@@ -373,7 +376,7 @@ function lookStage(angle, c, o) {
 function castStage(angle, c, o) {
   const v = voiceFor(c, o.voiceGender === 'male' || o.voiceGender === 'female' ? o.voiceGender : null) || { who: 'an Indonesian adult', gender: 'female', persona: 'pengguna', tone: 'warm and casual', pace: 'natural' };
   const dna = o.talent === 'dna';
-  const saved = 'the same person as in the attached character sheet (same face, hair or hijab, outfit; the sheet is only a reference, never shown)';
+  const saved = SHEET_PERSON;
   const userLook = dna ? saved : (v.who || 'an Indonesian adult') + ', everyday clothes';
   const userVoice = (v.who || 'an Indonesian adult') + ', ' + (v.gender === 'male' ? 'male' : 'female') + ' voice, ' + (v.tone || 'warm') + ', ' + (v.pace || 'natural') + ' pace';
   const other = v.gender === 'male' ? 'female' : 'male';

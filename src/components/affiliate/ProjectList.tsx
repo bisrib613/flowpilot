@@ -8,6 +8,7 @@ export default function ProjectList({ onOpen }: { onOpen: (id: string) => void }
   const [items, setItems] = useState<ProjectListItem[] | null>(null)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [removing, setRemoving] = useState<{ item: ProjectListItem; files: boolean } | null>(null)
 
   const refresh = useCallback(() => {
     listProjects()
@@ -42,8 +43,13 @@ export default function ProjectList({ onOpen }: { onOpen: (id: string) => void }
   })
   const remove = (item: ProjectListItem) => {
     if (runningProject() === item.id) { setError("Proyek ini sedang berjalan. Stop dulu, lalu hapus."); return }
-    if (!window.confirm(`Hapus proyek "${item.name}"? File hasil di folder tidak ikut terhapus.`)) return
-    void run(async () => { await deleteProject(item.id); forgetProject(item.id) })
+    setRemoving({ item, files: false })
+  }
+  const confirmRemove = () => {
+    if (!removing) return
+    const { item, files } = removing
+    setRemoving(null)
+    void run(async () => { await deleteProject(item.id, files); forgetProject(item.id) })
   }
 
   return (
@@ -72,6 +78,21 @@ export default function ProjectList({ onOpen }: { onOpen: (id: string) => void }
                 <button type="button" className="secondary" disabled={busy} onClick={() => void duplicate(item)}>Duplikat</button>
                 <button type="button" className="secondary" disabled={busy} onClick={() => remove(item)}>Hapus</button>
               </div>
+              {removing?.item.id === item.id && (
+                <div className="motion-file">
+                  <div>
+                    <strong>Hapus proyek "{item.name}"?</strong>
+                    <label className="motion-checkbox">
+                      <input type="checkbox" checked={removing.files} onChange={(e) => setRemoving({ item, files: e.target.checked })} />
+                      <span>Hapus juga file hasilnya (seluruh folder proyek, termasuk video)</span>
+                    </label>
+                  </div>
+                  <div className="affiliate-inline-actions">
+                    <button type="button" className="secondary" onClick={() => setRemoving(null)}>Batal</button>
+                    <button type="button" className="primary" disabled={busy} onClick={confirmRemove}>{removing.files ? "Hapus proyek dan file" : "Hapus proyek"}</button>
+                  </div>
+                </div>
+              )}
             </li>
           ))}
         </ul>

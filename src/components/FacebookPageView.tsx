@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
 import type { ProfileCloseMode } from "../services/workspace-policy"
 import type { Account } from "../types"
+import ExcludePages from "./ExcludePages"
 import ProfileSwitcher from "./ProfileSwitcher"
 
 type PageInfo = { id: string; name: string; expiresAt: number | null }
@@ -311,6 +312,7 @@ export default function FacebookPageView({
               </button>
             ))
           )}
+          <ExcludePages refresh={pages} />
         </aside>
         <section className="fb-page-main">
           {tokenOpen && (
