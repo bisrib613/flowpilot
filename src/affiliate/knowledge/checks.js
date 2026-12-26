@@ -242,6 +242,20 @@ export function motionFindings(scenes) {
   return out;
 }
 
+// Mirror Selfie: the hand on the garment, told apart from a hand on the hip or in the air
+const PART = '(neckline|collar|hem|sleeves?|cuffs?|waistband|fabric|knit|cloth|garment|top|blouse|shirt|dress|skirt|jacket|cardigan|sweater|trousers|pants|jeans|buttons?|zip(per)?|ruching|pleats?|seam)';
+const GRIP = [
+  new RegExp('\\b(smooth|tug|pinch|tuck|adjust|touch|strok|brush|fix|trac|pull|slid)(e|es|ed|ing|s|ging|ching|ches)?\\b(\\s+[\\w-]+){0,6}?\\s+' + PART + '\\b', 'i'),
+  new RegExp('\\b(hand|fingers?|fingertips|palm)\\b[^.;,]{0,60}?\\b(along|over|down|across|on|at|under|onto|against|beside)\\s+([\\w-]+\\s+){0,3}?' + PART + '\\b', 'i')
+];
+export const gripsGarment = (action) => { const a = String(action || '').replace(/\b(without|never|not|no)\b[^,.;]{0,50}/gi, ' '); return GRIP.some((re) => re.test(a)); };
+/** The scenes of a Mirror Selfie that put the hand on the garment where their beat does not. choreo: stage.js mirrorPlan. */
+export function choreoFindings(scenes, choreo) {
+  if (!choreo || !choreo.garment) return [];
+  return (scenes || []).map((s, i) => ({ n: i + 1, b: choreo.beats[i], a: s.action })).filter((x) => x.b && !x.b.grip && gripsGarment(x.a))
+    .map((x) => ({ n: x.n, field: 'aksi', rule: 'tangan memegang baju, padahal gerakan scene ini: ' + x.b.move, phrase: String(x.a).slice(0, 80) }));
+}
+
 export function repeatFindings(script, prev) {
   if (!prev) return [];
   const all = Array.isArray(prev) ? prev.filter(Boolean) : [prev];

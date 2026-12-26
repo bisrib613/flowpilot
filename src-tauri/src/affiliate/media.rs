@@ -231,14 +231,16 @@ pub async fn affiliate_choose_folder(current: Option<String>) -> Result<Option<S
     Ok(Some(path.to_string_lossy().into_owned()))
 }
 
-/// The one clip of a video becomes the video: moved out of the product's `recipe` folder into the product folder,
-/// not kept twice. Only that move is possible. Doing it again (the clip already is the video) changes nothing.
+/// The one clip of a video becomes the video: moved out of the product's `recipe` folder (or, in a project of an older
+/// Flowpilot, from beside it) into the product folder, not kept twice. Only that move is possible. Doing it again (the clip already is the video) changes nothing.
 pub(crate) fn move_out_of_recipe(from: &Path, to: &Path) -> Result<(), String> {
     if from == to && to.is_file() {
         return Ok(());
     }
-    let recipe = from.parent().filter(|d| d.file_name().is_some_and(|n| n == "recipe"));
-    if !from.is_absolute() || !from.is_file() || recipe.and_then(Path::parent) != to.parent() || to.extension() != from.extension() {
+    let here = from.parent();
+    let home = here.filter(|d| d.file_name().is_some_and(|n| n == "recipe")).and_then(Path::parent);
+    let inside = to.parent().is_some_and(|dir| here == Some(dir) || home == Some(dir));
+    if !from.is_absolute() || !from.is_file() || !inside || to.extension() != from.extension() {
         return Err("Klip tidak bisa dipindah ke folder produk".into());
     }
     std::fs::rename(from, to).map_err(|e| format!("Video tidak bisa disimpan: {e}"))
@@ -310,6 +312,9 @@ mod tests {
         assert!(move_out_of_recipe(&recipe.join("part-1.mp4"), &home.join("vo").join("video.mp4")).is_err());
         move_out_of_recipe(&recipe.join("part-1.mp4"), &video).unwrap();
         move_out_of_recipe(&video, &video).unwrap();
+        // an older project keeps its clip beside the video
+        std::fs::rename(&video, home.join("part-1.mp4")).unwrap();
+        move_out_of_recipe(&home.join("part-1.mp4"), &video).unwrap();
         assert!(video.is_file() && !recipe.join("part-1.mp4").exists());
         assert!(drop_render(&home).is_err());
         drop_render(&recipe).unwrap();

@@ -114,6 +114,34 @@ const PAGE_LIMIT = `(() => { const t = document.body ? document.body.innerText.s
   const m = t.match(/[^.\\n]*(usage limit|out of (free )?messages|message limit|reached (our|the|your) .{0,20}limit|usage cap|too many requests|try again (later|in)|batas (pesan|pemakaian)|you've reached)[^.\\n]*/i);
   return m ? m[0].trim().slice(0, 200) : ''; })()`
 
+/** Page code: the remove buttons of the pictures attached to the prompt box (not of anything else on the page). */
+const removeButtons = (ready: string) => `(() => { const box = ${ready}; if (!box) return [];
+  let root = box.closest('form, fieldset, input-area-v2, ms-prompt-box, ms-chunk-input');
+  if (!root) { root = box; for (let i = 0; i < 5 && root.parentElement && root.parentElement !== document.body; i++) root = root.parentElement; }
+  return [...root.querySelectorAll('button[aria-label]')].filter((b) => /^(remove|delete|hapus)(\\s+(this\\s+)?(file|image|photo|picture|attachment|media|gambar|foto|lampiran|berkas)\\b.*|\\s+.*\\.jpe?g.*|)$/i.test((b.getAttribute('aria-label') || '').trim())); })()`
+
+/** Leftover pictures of an earlier request are taken out, so the brain never judges another product's photo. */
+async function clearAttachments(pool: SessionPool, svc: BrowserService, ready: string, label: string): Promise<void> {
+  const left = await pool.eval<number>(svc, `for (let i = 0; i < 12; i++) { const b = ${removeButtons(ready)}; if (!b.length) return 0; b[0].click(); await new Promise((r) => setTimeout(r, 300)); } return ${removeButtons(ready)}.length;`, 20)
+  if (left) throw new Error(`${label}: ${left} gambar lama masih menempel di kotak chat, prompt tidak dikirim`)
+}
+
+/**
+ * Waits until exactly `want` pictures are attached. A page whose attachments have no readable remove button (0 the whole
+ * time) cannot be counted: false. More or fewer than wanted: an error, the prompt is not sent.
+ */
+async function countAttachments(pool: SessionPool, svc: BrowserService, ready: string, label: string, want: number): Promise<boolean> {
+  let n = 0
+  for (let i = 0; i < 20; i++) {
+    n = await pool.eval<number>(svc, `return ${removeButtons(ready)}.length;`)
+    if (n === want) return true
+    if (n > want || (n === 0 && i >= 5)) break
+    await sleep(1000)
+  }
+  if (n === 0) return false
+  throw new Error(`${label}: ${n} gambar terlampir, seharusnya ${want}. Prompt tidak dikirim`)
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export type WebAsk = { system?: string; user: string; images?: string[]; timeoutMs?: number; temp?: boolean; signal?: AbortSignal; log?: (s: string) => void }
@@ -139,6 +167,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
   }
 
   const images = (ask.images || []).slice(0, 4)
+  await clearAttachments(pool, svc, d.ready, d.label)
   if (images.length) {
     ask.log?.(`${d.label}: melampirkan ${images.length} gambar…`)
     const files = images.map((base64, i) => ({ base64, filename: `foto-${i + 1}.jpg` }))
@@ -186,6 +215,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
       if (!pasted) throw new Error(`${d.label}: foto tidak terlampir`)
     }
     await sleep(1800)
+    if (!(await countAttachments(pool, svc, d.ready, d.label, images.length))) ask.log?.(`${d.label}: jumlah lampiran tidak terbaca di halaman ini, otak yang mengecek jumlah gambarnya`)
   }
 
   ask.log?.(`${d.label}: mengetik dan mengirim prompt…`)

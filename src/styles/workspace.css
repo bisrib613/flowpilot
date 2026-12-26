@@ -82,16 +82,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .app { display: flex; height: 100dvh; min-height: 0; padding: 0; gap: 0; overflow: hidden; background: var(--canvas); }
-.app.full aside { display: none; }
-.app aside { display: flex; flex-direction: column; width: 228px; flex: 0 0 228px; padding: 20px 16px; gap: 4px; overflow: hidden; background: var(--canvas); }
+.app.full > aside { display: none; }
+.app > aside { display: flex; flex-direction: column; width: 228px; flex: 0 0 228px; padding: 20px 16px; gap: 4px; overflow: hidden; background: var(--canvas); }
 aside .brand { display: flex; align-items: center; min-height: 44px; flex: 0 0 auto; padding: 8px; margin-bottom: 12px; gap: 10px; color: var(--accent); font-size: 15px; font-weight: 600; }
 .brand-image { width: 24px; height: 24px; object-fit: contain; }
 aside .side-label { color: var(--muted); font-size: 12px; line-height: 16px; font-weight: 500; padding: 0 8px; margin-bottom: 4px; }
 .utility-nav { display: flex; flex-direction: column; gap: 4px; }
-aside button { display: flex; align-items: center; text-align: left; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-md); font-size: 14px; font-weight: 400; color: var(--muted); gap: 12px; background: transparent; }
-aside button:hover:not(:disabled) { background: var(--tab-idle); color: var(--text); }
-aside button:active:not(:disabled) { background: var(--tab-active); color: var(--text); }
-aside button.active { background: var(--surface); color: var(--text); font-weight: 600; border: 1px solid var(--control); }
+:where(.app) > aside button { display: flex; align-items: center; text-align: left; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-md); font-size: 14px; font-weight: 400; color: var(--muted); gap: 12px; background: transparent; }
+:where(.app) > aside button:hover:not(:disabled) { background: var(--tab-idle); color: var(--text); }
+:where(.app) > aside button:active:not(:disabled) { background: var(--tab-active); color: var(--text); }
+:where(.app) > aside button.active { background: var(--surface); color: var(--text); font-weight: 600; border: 1px solid var(--control); }
 .sidebar-icon { width: 18px; height: 18px; flex: 0 0 18px; }
 .sidebar-service-logo { width: 20px; height: 20px; flex: 0 0 20px; object-fit: contain; border-radius: var(--radius-xs); }
 .service-count { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -540,10 +540,10 @@ aside .side-bottom > .owner-label { margin: 0; color: var(--text); font-size: 14
 @media (max-width: 900px) { .bookmark-form { grid-template-columns: 1fr; } }
 @media (max-width: 820px) { .motion-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 800px) {
-  .app aside { width: 68px; flex-basis: 68px; padding: 20px 8px; }
+  .app > aside { width: 68px; flex-basis: 68px; padding: 20px 8px; }
   aside .brand { justify-content: center; padding: 8px; }
-  aside button { justify-content: center; padding: 6px 10px; }
-  aside .brand span, aside button span, aside .side-label, aside .service-count, aside .owner-label { display: none; }
+  :where(.app) > aside button { justify-content: center; padding: 6px 10px; }
+  aside .brand span, :where(.app) > aside button span, aside .side-label, aside .service-count, aside .owner-label { display: none; }
   .side-bottom { justify-content: center; padding: 6px; }
   .content > header, .flow-bar { padding-inline: 12px; }
   .account-shortcuts { padding-inline: 52px; }
@@ -1097,6 +1097,15 @@ aside .side-bottom > .owner-label { margin: 0; color: var(--text); font-size: 14
 /* Facebook Token profile: Page list + posts */
 .fb-page-view { flex: 1; min-height: 0; display: flex; gap: 12px; margin: 0 12px 12px; }
 .fb-page-list { flex: 0 0 220px; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: auto; }
+.fb-page-list > button { width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--radius-md); background: transparent; color: var(--muted); font-size: 14px; font-weight: 400; text-align: left; overflow-wrap: anywhere; }
+.fb-page-list > button:hover:not(:disabled) { background: var(--tab-idle); color: var(--text); }
+.fb-page-list > button.active { background: var(--tab-active); color: var(--text); font-weight: 600; }
+.exclude-pages { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.exclude-pages > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.exclude-pages span { color: var(--muted); font-size: 12px; }
+.exclude-pages > button { align-self: flex-start; }
+.fb-page-list .exclude-pages { margin-top: 8px; }
+.fb-page-list .exclude-pages > button { align-self: stretch; justify-content: center; }
 .fb-page-list h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 0 6px 4px; }
 .fb-page-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: auto; }
 .fb-page-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }

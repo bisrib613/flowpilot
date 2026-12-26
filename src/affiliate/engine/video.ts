@@ -171,12 +171,20 @@ export type EngineCtx = {
   tick: (line: string) => void
   stopped: () => boolean
   save: () => Promise<void>
+  /** the product folders this project has given out already (also of products removed since) */
+  folders?: () => string[]
 }
 
 const slug = (t: string) => String(t || "produk").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "produk"
 const folderName = (n: number, item: any) => String(n).padStart(2, "0") + "-" + slug(item.facts?.shortName || item.facts?.name || "produk") + (item.variant > 1 ? `-v${item.variant}` : "")
 /** The product's folder in the project; given once, so it stays the same when other products are removed. */
-export const productFolder = (n: number, item: any): string => (item.folder = item.folder || folderName(n, item))
+export function productFolder(n: number, item: any, taken: string[] = []): string {
+  if (item.folder) return item.folder
+  const name = folderName(n, item), used = new Set(taken.map((x) => x.toLowerCase()))
+  let free = name
+  for (let i = 2; used.has(free.toLowerCase()); i++) free = `${name}-${i}`
+  return (item.folder = free)
+}
 /** Everything a video is made from (photos, storyboard, clips, voices, fakta.json, naskah.json) is in here; the
  * product folder itself holds only the finished video and its caption. */
 export const RECIPE = "recipe"
@@ -195,17 +203,18 @@ export async function loadPhotos(item: any): Promise<void> {
   item.photoData = await Promise.all(item.photoFiles.map((path: string) => invoke<string>("affiliate_read_image", { path })))
 }
 
-/** The clean photos, the ones that show only the product first: a shop model in a photo is what Flow copies most. */
+/** The clean photos: the main one first (the photo the notes describe), then the ones that show only the product. */
 export function orderedPhotos(item: any): { list: any[]; fallback: boolean } {
   const r: any = CO.refPhotos(item.photos)
-  return { list: [...r.list.filter((p: any) => !p.person), ...r.list.filter((p: any) => p.person)], fallback: !!r.fallback }
+  const rank = (p: any) => (p.main ? 0 : p.person ? 2 : 1)
+  return { list: r.list.slice().sort((a: any, b: any) => rank(a) - rank(b)), fallback: !!r.fallback }
 }
 const photoDataOf = (item: any, max: number): string[] => orderedPhotos(item).list.slice(0, max).map((p: any) => (item.photoData || [])[(p.i || 1) - 1]).filter(Boolean)
 
 /** Photos + context + angle + format (batch.js understandItem). */
 export async function understand(ctx: EngineCtx, item: any, n: number, prev: any): Promise<void> {
   const s = ctx.settings
-  const folder = productFolder(n, item)
+  const folder = productFolder(n, item, ctx.folders?.())
   await loadPhotos(item)
   if (!item.photoFiles || !item.photoFiles.length) {
     ctx.step(item, "mengunduh foto produk")
@@ -222,6 +231,7 @@ export async function understand(ctx: EngineCtx, item: any, n: number, prev: any
       ctx.step(item, "membaca foto (stiker promo, label, warna)")
       const r: any = await V.readPhotos(s, item.photoData, ctx.log)
       for (const x of r.photos || []) { const p = item.photos[Number(x.i) - 1]; if (p) { p.clean = x.clean !== false; p.why = String(x.why || ""); p.person = x.person === true } }
+      item.photos.forEach((p: any, i: number) => { p.main = i + 1 === r.main && p.clean })
       item.notes = r.notes
     } catch (e) { ctx.log(`foto tidak bisa dibaca AI (${(e as Error).message}), semua foto dipakai`) }
   }
@@ -289,10 +299,10 @@ function scriptOptions(s: any, item: any, prevStyle: string | undefined, charact
   const silent = silentOf(s, item)
   const context = X.contextFor(item)
   return {
-    images: (s.readPhotos ? photoDataOf(item, 2) : []).concat(character ? [character] : []), character: !!character,
+    images: (s.readPhotos ? photoDataOf(item, 1) : []).concat(character ? [character] : []), character: !!character,
     silent, usedLines: silent || s.lineMemory === false ? [] : usedLines().slice(-30), sales: item.facts.sales,
-    // Mirror Selfie: moves for a scene the brain left without an action
-    moves: item.angle === "mirror" ? ST.mirrorMoves(context, item.facts.name, { seed: Math.random(), n: W.sceneCount(duration, { clipMax: full ? flowLimit(s) : clipMaxOf(s), perScene: item.chosenFormat === "scene" }) }) : null,
+    // Mirror Selfie: the moves of this video, drawn anew every time a script is written; nothing of it is remembered
+    choreo: item.angle === "mirror" ? ST.mirrorPlan(context, item.facts.name, { seed: Math.random(), face: s.talent === "dna", n: W.sceneCount(duration, { clipMax: full ? flowLimit(s) : clipMaxOf(s), perScene: item.chosenFormat === "scene" }) }) : null,
     affiliate: !!(s.captionAffiliate !== false && item.affiliate), ctaStyle: item.ctaStyle,
     duration, fitSeconds: duration, multiClip: !full,
     clipMax: full ? flowLimit(s) : clipMaxOf(s), perScene: item.chosenFormat === "scene",
@@ -347,13 +357,13 @@ export async function writeScripts(ctx: EngineCtx, items: any[], made: any[], pr
       if (r.error) { done(i, String((r.error as Error).message || r.error)); return }
       const hadScript = !!item.script
       item.script = r.script
-      productFolder(item.n || 1, item)
+      productFolder(item.n || 1, item, ctx.folders?.())
       item.report = r.report
       item.scriptState = r.state
       if (!r.script.silent && s.lineMemory !== false) rememberLines(r.script.scenes.map((x: any) => x.vo))
       item.scriptFor = scriptKey(s, item)
       // a script written again: the pictures, clips and voices of the old one are not used
-      if (hadScript && !item.video) { item.media = {}; item.flowProject = null; item.prompts = {} }
+      if (hadScript && !item.video) { item.media = {}; item.checks = {}; item.flowProject = null; item.prompts = {} }
       writeCaptions(s, item)
       item.approved = s.runMode === "full" && r.state === "ok"
       item.stage = r.state === "ok" ? "naskah" : "review"
@@ -493,16 +503,22 @@ async function checkedImage(ctx: EngineCtx, item: any, key: string, label: strin
     ctx.step(item, label + (attempt ? ` (ulang ${attempt})` : ""))
     const path = await flowGenerate(ctx, item, "image", prompt, refs, attempt ? `${filename}-${attempt}` : filename, outDir, undefined, undefined, minCredits, aspect)
     if (!s.visualCheck || !productUrl) return path
-    try {
+    let chk: any = null
+    // a check that does not run is tried once more, then the picture is used and marked as not checked
+    for (let k = 0; k < 2 && !chk; k++) try {
+      stopCheck(ctx)
+      ctx.step(item, `cek visual ${label.replace(/^membuat /, "")}${k ? " (ulang)" : ""}`)
       const made = await invoke<string>("affiliate_read_image", { path })
-      const chk: any = await V.compareScene(s, await downscaleUrl(productUrl, 768, 0.8), await downscaleUrl(made, sheet ? 1280 : 768, 0.8), ctx.log, { sheet, character })
-      item.checks[key] = chk
-      if (chk.verdict !== "gagal") return path
-      ctx.log(`${label}: cek visual gagal (${(chk.checks || []).filter((c: any) => !c.ok).map((c: any) => c.k + " " + c.note).join(", ")})`)
+      chk = await V.compareScene(s, await downscaleUrl(productUrl, 768, 0.8), await downscaleUrl(made, sheet ? 1280 : 768, 0.8), ctx.log, { sheet, character })
     } catch (e) {
-      ctx.log(`cek visual tidak jalan (${(e as Error).message}), gambar dipakai`)
-      return path
+      if (ctx.stopped()) throw e
+      const why = String((e as Error).message || e)
+      ctx.log(`cek visual tidak jalan (${why})${k ? ", gambar dipakai dengan tanda belum dicek" : ", dicoba sekali lagi"}`)
+      if (k) { item.checks[key] = { verdict: "belum", checks: [], why }; return path }
     }
+    item.checks[key] = chk
+    if (chk.verdict !== "gagal") return path
+    ctx.log(`${label}: cek visual gagal (${(chk.checks || []).filter((c: any) => !c.ok).map((c: any) => c.k + " " + c.note).join(", ")})`)
   }
   throw new Error(`${label}: produk atau orang di gambar tetap berbeda setelah ${tries + 1} kali. Cek gambarnya, lalu matikan cek visual atau ulangi.`)
 }
@@ -510,19 +526,20 @@ async function checkedImage(ctx: EngineCtx, item: any, key: string, label: strin
 /** batch.js directOf: Nexabot straight from the product photos (no storyboard sheets or scene images). */
 export const directOf = (s: any, item?: any) => !!(s && s.genEngine === "nexabot" && !s.noDirect && (s.nexabotDirect || (item ? item.chosenFormat === "scene" : s.format === "scene")))
 
-/** batch.js productRefs: the clean product photos (max 2, Nexabot direct 4); none when every photo has promo stickers. */
-function productRefs(item: any, max: number): string[] {
+/** The main product photo: one photo, one colour, the same one the script and the visual check use; none when every
+ * photo has promo stickers. */
+function productRefs(item: any): string[] {
   const r = orderedPhotos(item)
   if (r.fallback) return []
-  return r.list.slice(0, max).map((ph: any) => (item.photoFiles || [])[(ph.i || 1) - 1]).filter(Boolean)
+  return r.list.slice(0, 1).map((ph: any) => (item.photoFiles || [])[(ph.i || 1) - 1]).filter(Boolean)
 }
 
 /** batch.js flowKit: product refs, the saved character (Talent "Orang"), the podcast asker's sheet. */
 async function flowKit(ctx: EngineCtx, item: any, n: number): Promise<{ refs: string[]; person: string | null; cast: string[]; outDir: string; folder: string }> {
   const s = ctx.settings
-  const folder = productFolder(n, item)
+  const folder = productFolder(n, item, ctx.folders?.())
   const outDir = `${ctx.root}\\${folder}\\${RECIPE}`
-  const refs = productRefs(item, directOf(s, item) ? 4 : 2)
+  const refs = productRefs(item)
   if (!refs.length) throw new Error(CO.refPhotos(item.photos).fallback ? "Semua foto produk berstiker promo, jadi tidak dikirim ke Flow. Pakai link dengan foto bersih." : "Tidak ada foto produk untuk referensi")
   let person: string | null = null
   if (s.talent === "dna") {
@@ -751,7 +768,7 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string, ho
         const hook = hookSlot && x.n === 1 ? item.script.hooks[hookSlot - 200] : null
         const screen = hookCaption(s, x, endOn, hook ? hook.screen : undefined)
         const line = hook ? hook.vo : x.vo
-        if (!v && x.fn === "reveal" && s.realPhotoReveal && voSourceOf(s) !== "flow") { out.push({ n: x.n, photo: (await photoAt(1)) || photo0, vo: await voOf("scene " + slot, line), screen, subtitleText: line, planned: 3 }); continue }
+        if (!v && x.fn === "reveal" && s.realPhotoReveal && voSourceOf(s) !== "flow") { out.push({ n: x.n, photo: photo0, vo: await voOf("scene " + slot, line), screen, subtitleText: line, planned: 3 }); continue }
         if (!v) throw new Error(`Video scene ${slot} belum ada`)
         out.push({ n: x.n, video: v, vo: await voOf("scene " + slot, line), screen, subtitleText: line, planned: voSourceOf(s) === "flow" ? 0 : (p.list.find((y: any) => y.slot === slot) || {}).clip || 4 })
       }

@@ -31,7 +31,7 @@ export default function ExcludePages({ refresh, disabled, onChange }: { refresh?
   if (!pages.length) return null
   const out = pages.filter((p) => excluded.includes(p.id)).length
   return (
-    <div className="motion-file">
+    <div className="exclude-pages">
       <div>
         <strong>Exclude Pages</strong>
         <span>{pages.length - out} active, {out} excluded</span>
@@ -42,7 +42,8 @@ export default function ExcludePages({ refresh, disabled, onChange }: { refresh?
           profiles={pages}
           excluded={excluded}
           texts={TEXTS}
-          save={saveExcludedPages}
+          // a Page that is not connected right now is not in the list: its exclusion is kept
+          save={(ids) => saveExcludedPages([...excluded.filter((id) => !pages.some((p) => p.id === id)), ...ids])}
           returnFocus={button as React.RefObject<HTMLElement>}
           onClose={() => setOpen(false)}
           onSaved={(ids) => { setExcluded(ids); setOpen(false); onChange?.() }}

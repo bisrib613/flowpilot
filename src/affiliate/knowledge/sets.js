@@ -97,11 +97,18 @@ export const ROOM_LIGHT = 'soft even light that fits this place, natural colours
 const LIGHT_PART = /\b(window|windscreen|lamp|tube light|fairy light|warm light|room light|sunny|daylight|glass (sliding )?door)\b/i;
 const plainRoom = (room) => room.split(', ').filter((x) => !LIGHT_PART.test(x)).join(', ');
 
-/**
- * What the brain has to know to choose the place of a video itself. The examples come from real phone photos of the
- * kind the user wants: ordinary rooms with somebody's things in them, light that is simply there.
- */
-export const PLACE_RULE = 'THE PLACE ("setting"): you choose the place of this video and its light; one line in English, at most 40 words, one concrete place (never a list of options). It is an ordinary Indonesian home or place where THIS product is really used: what stands behind the person or the product (a wall, a door, a wardrobe), the floor or the surface, and two or three things somebody who lives there left there. As much detail as in these real phone photos, never copied: "a brown wooden wardrobe with a small bag hanging on its handle, the corner of a bed with a flowered sheet, cream floor tiles"; "a plain wooden door at the end of a narrow tiled hallway, a bare white wall beside it"; "a built-in desk with stacked books and two sheets of paper on the wall, a made bed with a dark checked cover". The light is soft and even, as it simply is in that place, with natural colours; its source stays outside the picture. A window, a lamp or the sun is never needed and never something the eye goes to (only a product that is itself a light, or is used outdoors, keeps its own light). Never a studio, a showroom or an empty white room. The place fits the product and the story and stays the same in every scene; the scene actions never name another room.';
+/** What the brain has to know to choose the place of a video itself (the user's own text). No example rooms: they get copied. */
+export const PLACE_RULE = 'THE PLACE ("setting"): choose one corner of an ordinary, modest home that is used every day, and describe it in one line of English, at most 60 words. You decide the kind of room, its layout and its materials from this product and this video; keep it uncluttered. Colours: soft, slightly warm neutrals (cream, beige, taupe or pale grey) with a little ordinary accent colour. Name the wall, the floor and the one simple background behind the subject, with their real surfaces. The light is soft indoor light, even, without hard shadows; no light source and no bright window in the picture (a window behind a closed curtain is fine). The place is the same in every scene; the scene actions never name another room. A product that is really used outdoors keeps its own place, and a product that is itself a light keeps its own light.';
+/** Added for a Mirror Selfie (script.js). */
+export const MIRROR_PLACE = 'The large mirror stands or hangs where a home really has one.';
+
+/** The same look of a room for the picture and video AI, in full: the brain's one line cannot carry the surfaces. */
+export const ROOM_LOOK = 'The room is a modest home corner in daily use, uncluttered, in soft slightly warm neutrals with a little ordinary accent colour. Small details are real: grout lines, joints between surfaces and furniture, the slight sheen of ceramic or stone-pattern tile. Soft, even indoor light, no hard shadows, no glaring light source or bright window in frame. Natural colours of an ordinary phone photo, the background clear; fine indoor noise is allowed. The same room in every shot of this video.';
+export const MIRROR_LOOK = 'The reflection always matches the room in front of the mirror; the view is straight and tidy, with the simple background behind the subject.';
+const OUTSIDE = /\b(outdoors?|street|sidewalk|road|beach|park|garden|yard|field|forest|camping|terrace|porch|carport|garage|motorbike|inside a (parked )?car|car interior|halaman|teras|jalan|pantai|taman)\b/i;
+const A_LIGHT = /\b(lamp|lampu|light bulb|night light|fairy lights?|flashlight|senter|lantern|projector|proyektor)\b/i;
+/** Whether the room look holds for a product context: not outdoors, not a product that is itself a light. */
+export const isRoom = (c) => !(c && (OUTSIDE.test(c.setting || '') || A_LIGHT.test([c.type, c.kind].filter(Boolean).join(' ')) || OWN_LIGHT.test(c.setting || '')));
 
 const KIND = [
   ['car', /\b(inside a (parked )?car|car interior|dashboard|jok mobil|dalam mobil)\b/i],
@@ -142,6 +149,3 @@ export function dressSet(setting, key, n) {
 
 /** The key and the number of a video: its product (variants share the root id) and its variant number. */
 export const roomKeyOf = (item) => ({ key: (item && (item.variantOf || item.id)) || '', n: (item && item.variant) || 0 });
-
-/** The stock AI room, said once in the negatives of every image and clip. */
-export const STOCK_ROOM_NEG = 'a generic stock-photo room (bare white walls, a lone potted plant, an empty light-wood table, nothing lived-in)';

@@ -6,7 +6,7 @@ import { stageContext, SHEET_PERSON } from './stage.js';
 import { ANGLE_INFO } from './angles.js';
 import { speakable, deliveryOf, speechStyle, speechNeg } from './speech.js';
 import { absentLine } from './partlock.js';
-import { STOCK_ROOM_NEG, ROOM_LIGHT } from './sets.js';
+import { ROOM_LIGHT, ROOM_LOOK, MIRROR_LOOK, isRoom } from './sets.js';
 
 // stage.js pieces (opts.stage): a cast (people talking on camera), a look (set, camera, sound) or none (the usual prompt)
 const hasCast = (st) => !!(st && st.cast && st.cast.length);
@@ -23,9 +23,9 @@ const directWho = (st, scene, o) => {
   return '';
 };
 const pick = (st, k, dflt) => (st && st[k] ? st[k] : dflt);
-// every picture: the stock AI room is a negative, and a look without its own negatives keeps camera gear out of frame
+// a look without its own negatives keeps camera gear out of frame
 const GEAR_NEG = 'a camera, tripod, phone stand, ring light or filming phone visible in frame';
-const stNeg = (st) => (st && st.neg ? st.neg : [GEAR_NEG]).concat(st && st.lock ? [] : [STOCK_ROOM_NEG]);
+const stNeg = (st) => (st && st.neg ? st.neg : [GEAR_NEG]);
 const withExtra = (neg, extra) => (extra.length ? neg.replace(/\.\s*$/, '') + ', ' + extra.join(', ') + '.' : neg);
 const voiceNeg = (st, lang) => (st && st.speechNeg ? st.speechNeg : speechNeg(lang));
 const talkStyle = (st, lang) => (st && st.speech ? st.speech(lang) : speechStyle(lang));
@@ -39,8 +39,13 @@ const silentAudio = (st, narration) => (st && st.ambience ? st.ambience + ', no 
  * own videos came out as a model in a white showroom standing beside the product, which reads as AI at once.
  * Not for the stage types (podcast, seminar, street interview), which bring their own set.
  */
-export const REAL_LOOK = 'Real look: filmed on a phone by an ordinary shopper in a lived-in home, not an ad. The room has what such a room really has (a kitchen: tiles, a stove, a rice cooker; a bedroom: a bed, a clothes rack, a door; a desk: a keyboard, a small plant), tidy and lived in, never staged clutter; ordinary things behind (a wall AC unit, a light switch, a wardrobe, a shelf of random things, a curtain), the background a little soft but recognisable; the light is simply there, soft and even, its source outside the frame, nothing glaring or flaring in the picture, normal phone colours with slight grain. Close to the lens: the product held toward the camera or used in hand. A person moves naturally, unposed, and the face changes with the words (brows, a glance away, a half smile), never one fixed smile. Never a studio, a showroom, a white seamless backdrop, a matching colour palette, a magazine model pose, hands clasped in front, or a person standing beside the product presenting it.';
-const realLook = (st) => (st && st.setting ? '' : REAL_LOOK);
+export const REAL_LOOK = 'Real look: filmed on a phone by an ordinary shopper, not an ad. Close to the lens: the product held toward the camera or used in hand. A person moves naturally, unposed, and the face changes with the words (brows, a glance away, a half smile), never one fixed smile. Never a studio, a showroom, a white seamless backdrop, a magazine model pose, hands clasped in front, or a person standing beside the product presenting it.';
+/** The room for every look at home (a stage with its own set or its own light keeps that), the people for a look without a set. */
+const realLook = (st, c) => {
+  if (st && st.lock) return '';
+  const room = isRoom(c) && !(st && st.light && !st.light.startsWith(ROOM_LIGHT)) ? ROOM_LOOK + (st && st.angle === 'mirror' ? ' ' + MIRROR_LOOK : '') : '';
+  return [st && st.setting ? '' : REAL_LOOK, room].filter(Boolean).join(' ');
+};
 export const CLEAN_FRAME = 'Clean frame: no text, no captions, no title, no words written anywhere in the picture (nothing from this prompt is ever written on screen; only the real print on the product itself), no app interface, no social media logo, no watermark, no price tag, no sale sticker.';
 
 /** Risky actions → the safe version of the same idea (doc 3.4). */
@@ -83,7 +88,8 @@ function lockHead(facts, notes) {
   const look = [n.shape, n.colors && 'colors: ' + clean(n.colors), n.material && 'material: ' + clean(n.material), count, n.label ? 'label text "' + n.label + '"' : '', n.scale && 'size: ' + clean(n.scale), n.details && 'parts: ' + clean(n.details)].filter(Boolean).join(', ');
   const size = realSize(facts);
   const absent = absentLine(facts, n);
-  return 'PRODUCT LOCK: ' + facts.shortName + (facts.variant ? ' (' + facts.variant + ')' : '') + (look ? ': ' + look : '') + (size ? '; real size ' + size : '') + '.' + (absent ? ' ' + absent : '');
+  // the colour is the one of the main photo; the shop's first variant may be another one
+  return 'PRODUCT LOCK: ' + facts.shortName + (facts.variant && !n.colors ? ' (' + facts.variant + ')' : '') + (look ? ': ' + look : '') + (size ? '; real size ' + size : '') + '.' + (absent ? ' ' + absent : '');
 }
 const LOCK_RULE = 'The attached product photo is the exact product: same shape, proportions, colors, material, cap and packaging, logo and label text, and the same parts and closure (zipper or not, buttons or snaps, pockets, hood, sleeves, straps) exactly as the photo shows. Never redesign, recolor, rename, add text, add accessories, add a part the photo does not show or change the count. One variant only. The photo is a reference for the product ONLY: somebody wearing or holding it there is a shop model, never the person of this video; nothing of that model is used (face, hair, head covering, body, other clothes, pose) and nothing of the photo\'s background.';
 export function productLock(facts, notes) {
@@ -157,7 +163,7 @@ export function imagePrompt(facts, scene, opts) {
       camera: shotOf(st, scene) + ' shot, ' + pick(st, 'camera', 'real everyday-video look, shallow depth'),
       lighting: light,
       style: pick(st, 'style', 'photorealistic everyday photo, not an illustration'),
-      constraints: [CLEAN_FRAME, realLook(st)].filter(Boolean).concat(sizeRule(c)),
+      constraints: [CLEAN_FRAME, realLook(st, c)].filter(Boolean).concat(sizeRule(c)),
       negative: negList(NEG_IMG).concat(neverOf(c), faceNeg(c, o.talent), stNeg(st))
     });
   }
@@ -169,7 +175,7 @@ export function imagePrompt(facts, scene, opts) {
     o.setLock || '',
     contextLine(c),
     CLEAN_FRAME,
-    realLook(st),
+    realLook(st, c),
     withExtra(withFace(withNever(NEG_IMG, c), c, o.talent), stNeg(st))
   ].filter(Boolean).join('\n');
 }
@@ -269,7 +275,7 @@ export function videoPrompt(facts, scene, opts) {
         shots: [{ time: '0:00-' + fmt(secs), action: 'One continuous action only: ' + directWho(st, scene, o) + withHookGo(g.fields[0] || 'the product shown close up in frame', scene), camera: camMove(st), voice: line ? said(line) : 'none' }],
         audio: line ? talkStyle(st, o.language) + '; ' + voices(c) + '; ' + ambienceOf(st) + ', ' + musicOf(st) : silentAudio(st),
         physics: PHYSICS,
-        constraints: [CLEAN_FRAME, realLook(st)].filter(Boolean).concat(sizeRule(c)),
+        constraints: [CLEAN_FRAME, realLook(st, c)].filter(Boolean).concat(sizeRule(c)),
         negative: NEG.concat(neverOf(c), faceNeg(c, o.talent), stNeg(st), line ? voiceNeg(st, o.language) : [])
       }),
       removed: [...new Set(removed.concat(g.removed))].concat(risky)
@@ -287,7 +293,7 @@ export function videoPrompt(facts, scene, opts) {
     line ? 'Audio: ' + talkStyle(st, o.language) + '; ' + voices(c) + '; ' + ambienceOf(st) + ', ' + musicOf(st) + '.' : 'Audio: ' + silentAudio(st) + '.',
     contextLine(c),
     CLEAN_FRAME,
-    realLook(st),
+    realLook(st, c),
     neverOf(c).length || line || stNeg(st).length ? 'Negative: ' + neverOf(c).concat(faceNeg(c, o.talent), stNeg(st), line ? voiceNeg(st, o.language) : []).join(', ') + '.' : ''
   ].filter(Boolean).join('\n');
   const g = guardVideoPrompt(prompt, { staticCamera: !!(st && st.staticCam) });
@@ -494,7 +500,7 @@ export function sheetPrompt(facts, scenes, opts) {
       lighting: light + ', the same in every card',
       same_set: o.setLock ? o.setLock.replace(/ IN EVERY SHOT/, ' IN EVERY CARD') : null,
       style: 'Panel photos are real photos, not illustrations. Every visible word is printed exactly as written here, in its original language, never translated or rephrased; keep the texts short and spelled correctly.',
-      constraints: [CLEAN_PANELS, 'No logo, watermark or social handle anywhere on the sheet.', realLook(st)].filter(Boolean).concat(sizeRule(c)),
+      constraints: [CLEAN_PANELS, 'No logo, watermark or social handle anywhere on the sheet.', realLook(st, c)].filter(Boolean).concat(sizeRule(c)),
       negative: negList(NEG_SHEET).concat(neverOf(c), faceNeg(c, o.talent), stNeg(st))
     });
   }
@@ -515,7 +521,7 @@ export function sheetPrompt(facts, scenes, opts) {
     o.setLock ? o.setLock.replace(/ IN EVERY SHOT/, ' IN EVERY CARD') : '',
     contextLine(c),
     CLEAN_PANELS,
-    realLook(st),
+    realLook(st, c),
     withExtra(withFace(withNever(NEG_SHEET, c), c, o.talent), stNeg(st))
   ].filter(Boolean).join('\n');
 }
@@ -574,7 +580,7 @@ export function partVideoPrompt(facts, scenes, opts) {
         timing: 'Each shot holds its one action until its time ends; the last shot keeps its action going or holds on the finished result until the clip ends, never a frozen still product.' + (talk ? ' Every voice line is said exactly once, clearly; after the last line nobody speaks until the clip ends (never the last line again).' : ''),
         audio: talk ? talkStyle(st, o.language) + '; ' + (st && st.voices ? st.voices : voiceOf(c, o)) + '; each line said in its own mood, a short natural pause at each cut; ' + ambienceOf(st) + ', ' + musicOf(st) : silentAudio(st, true),
         physics: PHYSICS_SHOTS,
-        constraints: [CLEAN_FRAME, realLook(st)].filter(Boolean).concat(sizeRule(c)),
+        constraints: [CLEAN_FRAME, realLook(st, c)].filter(Boolean).concat(sizeRule(c)),
         negative: ['storyboard layout', 'split screen', 'panels', 'text overlay', 'subtitles', 'captions', 'speech bubbles', 'watermark', 'redesigned product', 'product morphing'].concat(NEG.filter((n) => !/^morphing$/.test(n)), neverOf(c), faceNeg(c, o.talent), stNeg(st), talk ? voiceNeg(st, o.language) : [])
       }),
       removed: [...new Set(removed)],
@@ -601,11 +607,11 @@ export function partVideoPrompt(facts, scenes, opts) {
     shots.join('\n'),
     'Timing: each shot holds its one action until its time ends; the last shot keeps its action going or holds on the finished result until the clip ends, never a frozen still product.' + (spoken ? ' Every voice line is said exactly once, clearly; after the last line nobody speaks until the clip ends (never the last line again).' : ''),
     spoken ? 'Audio: ' + talkStyle(st, o.language) + '; ' + (st && st.voices ? st.voices : voiceOf(c, o)) + '; each line said in its own mood, a short natural pause at each cut; ' + ambienceOf(st) + ', ' + musicOf(st) + '. Voice negative: ' + voiceNeg(st, o.language).join(', ') + '.' : 'Audio: ' + silentAudio(st, true) + '.',
-    'Product lock: ' + facts.shortName + (facts.variant ? ' (' + facts.variant + ')' : '') + ' — the same shape, color, label and size in every shot.',
+    'Product lock: ' + facts.shortName + (facts.variant && !(o.notes && o.notes.colors) ? ' (' + facts.variant + ')' : '') + ' — the same shape, color, label and size in every shot.',
     contextLine(c),
     withExtra(withFace(withNever('Negative: storyboard layout, split screen, panels, text overlay, subtitles, captions, speech bubbles, watermark, redesigned product, extra fingers, product morphing.', c), c, o.talent), stNeg(st)),
     CLEAN_FRAME,
-    realLook(st)
+    realLook(st, c)
   ].filter(Boolean).join('\n');
   return Object.assign(guardVideoPrompt(prompt, { shots: true, staticCamera: !!(st && st.staticCam) }), { clip });
 }

@@ -1,15 +1,15 @@
 // The script stage: the text AI fills a JSON story for one product; the extension checks every line (checks.js) and
 // asks for a rewrite of only the lines that failed, with the reason. Two failed rewrites leave the scene for the user.
 import { factsText } from './facts.js';
-import { checkScript, usedLineFindings, contradictFindings, downTalk, nearOf, sizeAdvice, motionFindings } from './checks.js';
+import { checkScript, usedLineFindings, contradictFindings, downTalk, nearOf, sizeAdvice, motionFindings, choreoFindings } from './checks.js';
 import { salesPrompt } from './sales.js';
 import { spokenCta, ctaScreen, CTA_ORDER } from './caption.js';
 import { contextText } from './context.js';
 import { timeline, speechSeconds, splitSeconds, scenesPerClip, MIN_CLIP, WORDS_PER_SECOND } from './flowprompts.js';
-import { isSpoken, speakerFor } from './stage.js';
+import { isSpoken, speakerFor, mirrorAction } from './stage.js';
 import { angleScript, angleTalent, isRotating, ANGLE_INFO } from './angles.js';
 import { stripTags } from './voices.js';
-import { PLACE_RULE } from './sets.js';
+import { PLACE_RULE, MIRROR_PLACE } from './sets.js';
 
 export const FUNCS = ['hook', 'konteks', 'reveal', 'bukti', 'poin', 'ragu', 'kesan', 'cta'];  // konteks/kesan: older scripts only
 
@@ -301,7 +301,7 @@ const MOTION_HOOKS = ['muncul ke lensa', 'langsung dipakai', 'dekat ke tekstur',
 const MOTION_FOCUS = {
   asmr: 'ASMR: hands only, slow and close; every move makes one clear sound of the product or its pack (the cutter along the tape, the plastic peeled, the lid clicked, the cap twisted, the product set down on the table). Name the sound in the action.',
   spill: 'Spill singkat: one hand, one short loop close to the lens against a plain wall: the product raised into frame, turned to show the side, the back or the label, the front back to the lens. Small steady moves, never a cut to another place.',
-  mirror: 'Mirror Selfie: one pose per scene in the mirror, written by you (see "poses"); the whole outfit stays in frame, the phone in one hand.',
+  mirror: 'Mirror Selfie: one pose per scene in the mirror, the moves of "choreo"; the whole outfit stays in frame, the phone in one hand.',
   tryon: 'Try-on: the person in front of the phone (not a mirror) shows how it fits: held up to the lens, put on in the same spot, then moves the clothes are made for (a slow turn, sitting down, reaching up, two steps toward the camera) and one part pulled toward the lens.',
   flatlay: 'Flat lay: hands only from straight above on a bed or the floor: the item unfolded, smoothed flat, then one part per scene shown by the hands (the collar folded back, the zip pulled, the hem lifted, the tag flipped), and folded at the end.',
   def: 'Every scene is one move of the hands or the body that shows the product working, fitting or opening.'
@@ -311,7 +311,7 @@ export function silentSystemPrompt(lang) {
   const L = LANGS[lang] || LANGS.Indonesia;
   return [
     'You plan short affiliate videos for TikTok Shop, Shopee Video, Reels and Shorts that have NO VOICE: no voice-over, nobody talks, only music (ASMR: only the sounds of the product). Output JSON only. The video sells by MOVEMENT and screen text alone, so think like a movement director, not a copywriter. Every "vo" is "" (the closing too).',
-    'MOVEMENT FIRST ("motion" in the user message says what carries this format): every scene action is ONE continuous move a single real shot can show: who moves what, from where to where, how fast (slow, a quick snap, a steady glide), and what of the product it shows at the end of the move (a part, the fabric, the fit, the label, what is in the pack, from FACTS and the photos). Also fill "move": the move in 2-5 words. Never a still pose alone ("holding the product", "standing"), never talking, moving lips or looking as if speaking, never a time jump, a transformation inside one shot or a second action ("lalu", "kemudian").',
+    'MOVEMENT FIRST ("motion" in the user message says what carries this format): every scene action is ONE continuous move a single real shot can show: who moves what, from where to where, how fast (slow, a quick snap, a steady glide), and what of the product it shows at the end of the move (a part, the fabric, the fit, the label, what is in the pack, from FACTS and the photos). Also fill "move": the move in 2-5 words. Never a still pose alone ("holding the product", "standing"), never talking, moving lips or looking as if speaking, never a time jump, a transformation inside one shot or a second action ("lalu", "kemudian"). When the user message has "choreo", the moves are already chosen there: write those, and what the product shows comes from the move itself, not from a hand on the product.',
     'FLOW: the end of one move leads into the next (a turn that ends side-on, the next shot starts side-on); the moves follow the beats and their step order. No move twice in a video, no move from "earlierShots". Scene 1 shows the product from its first frame and something moves in its first half second: that first move is the hook (pick hookType from hookTypes).',
     'SCREEN TEXT carries the message for a muted viewer: 2-4 words per scene in ' + lang + ', a concrete thing (a size, the material, a number, a part, a short reaction), never the name of the format or the step, never the same words twice. "hook" = the screen text of scene 1. "hooks" = other first moves for A/B tests, each {"type","vo":"","screen"}.',
     'FACTS ONLY: every size, material or function shown or written comes from FACTS; never invent results. PRICE AND PROMO only with a SALES block. Never run the product down. PRODUCT CONTEXT (when given): only its allowed actions, in its setting, at its real size, nothing from its "never show" list.',
@@ -346,15 +346,26 @@ export function leadOf(o) {
   return 'gambar: plan the shots first in the order of real use, then say what each shot shows';
 }
 
-/** Mirror Selfie: what the brain has to know to write the pose of every scene (the hook included) itself. */
-export function posesBrief(o) {
+/** Mirror Selfie: the beats drawn for this video (stage.js mirrorPlan) and how the brain writes them down. */
+export function choreoBrief(o) {
+  const beats = o.choreo.beats;
+  const needs = [['bed', /\bbed\b/], ['wardrobe', /wardrobe/], ['pillow', /pillow/]].filter(([, re]) => beats.some((b) => re.test(b.move))).map((x) => x[0]);
   return {
-    rule: 'You write the action of every scene: ONE physical action that shows THIS item, planned from what it really is (its cut, fabric, parts, how it is worn). An expression or a free-hand gesture appears only when it belongs to that same action; never an extra one added to it, and never a generic pose with no link to the item (a finger snap, a peace sign, heart hands).',
-    hook: 'Scene 1 is the hook: the item is worn and seen from the first frame, already moving, and that action itself shows the hookType you picked (the problem, the result, or something that makes the viewer want the next shot). ' + (o && o.silent ? 'Nobody talks, so the action and the screen text carry the hook together.' : 'The first vo line is about what this action shows.'),
-    limits: 'One hand always holds the phone at the same height, so only the other hand is free. ' + (o && o.talent === 'dna' ? 'The face shows.' : 'The face stays hidden behind the phone, so no action depends on the face.') + ' The person stays in front of the mirror and keeps the same outfit.',
-    look: 'As in real mirror photos people take at home: head to shoes or head to knees in frame, the phone at face height (' + (o && o.talent === 'dna' ? 'just beside the face' : 'in front of the face') + '), the weight on one leg, the free arm loose, a hand in a pocket or on the item; relaxed and a little careless, never a model pose.'
+    beats: beats.map((b, i) => ({ scene: i + 1, move: b.move, expression: b.expression, ...(b.gesture ? { gesture: b.gesture } : {}) })),
+    spare: o.choreo.spare,
+    ...(needs.length ? { place: 'The setting has what a beat uses: ' + needs.join(', ') + '.' } : {})
   };
 }
+const CHOREO_RULE = (dna) => [
+  'The body work of this video is already cast; you write it down for THIS item.',
+  '1. MAIN MOVE. "action" of scene n is the move of beat n, in one sentence of 20 to 35 words. Keep that move: same body part, same direction. Do not replace it with touching the garment.',
+  '2. BODY FIRST. Say which leg carries the weight and which way the hips and shoulders face, then the move, then where the body ends. The next scene starts from that end position.',
+  '3. HANDS. One hand holds the phone for the whole video. The other hand does only what the beat says; when the beat gives it nothing to do, the arm hangs loose at the side.',
+  dna ? "4. FACE. The beat's expression builds up during the move; it is not held from the first frame to the last." : "4. EXPRESSION. The face is hidden behind the phone: the beat's expression is body language that comes in during the move, never a face.",
+  '5. ITEM. Name the one real part of the item that this move makes visible, taken from the photos or FACTS. The move shows it by itself; no hand points at it.',
+  '6. SPARE. Use the spare move only when the item does not have the part the beat needs (a sleeve, a collar, a hem that can be tucked).',
+  '7. NOTHING EXTRA. No second move, gesture or touch of the garment that is not in the beat.'
+].join('\n');
 
 /** The sudut (what a video is about) the brain picks from. */
 const sudutList = (list) => (list || []).map((f) => ({ name: f[1], about: f[2] }));
@@ -377,7 +388,7 @@ export function videosBrief(list) {
     sudut: sudutList(first.sudut),
     sudutRule: 'Give every video its own sudut from the list, only one the FACTS support and that fits the angle; its hook and shots come from it.',
     ...(made.length ? { alreadyMade: made.map((p) => ({ hook: p.hook, hookType: p.hookType, sudut: p.focus || '', shots: p.shots || [] })), alreadyMadeRule: 'These videos of the product exist already: the new ones differ from them the same way.' } : {}),
-    each: list.map((o, i) => ({ video: i + 1, thisVideo: storyBrief(o), steps: stepBrief(o), closing: o.silent ? null : closingBrief(o) })),
+    each: list.map((o, i) => ({ video: i + 1, thisVideo: storyBrief(o), steps: stepBrief(o), ...(o.choreo ? { choreo: choreoBrief(o) } : {}), closing: o.silent ? null : closingBrief(o) })),
     return: 'Instead of one object return {"videos":[…]} with exactly ' + list.length + ' entries in the order of "each". Every entry is the WHOLE object of the Return shape, complete, plus "sudut" (the name you picked) as its first field.'
   };
 }
@@ -412,7 +423,7 @@ export function userPrompt(facts, opts) {
     form: formOf(o),
     shots: o.context && !o.silent ? shotsOf(o.context.category) : null,
     // no voice: what carries this format and the rule of the moves (the talk fields below are left out)
-    motion: o.silent ? { focus: MOTION_FOCUS[o.angle] || MOTION_FOCUS.def, rule: 'Each scene: one move, its speed, and what of the product shows at the end of it; the next scene starts where this move ended. No two scenes with the same move. Screen text 2-4 words.' } : null,
+    motion: o.silent ? { focus: MOTION_FOCUS[o.angle] || MOTION_FOCUS.def, rule: o.choreo ? 'Each scene is its beat of "choreo", at everyday speed, within its beat time. Screen text 2-4 words.' : 'Each scene: one move, its speed, and what of the product shows at the end of it; the next scene starts where this move ended. No two scenes with the same move. Screen text 2-4 words.' } : null,
     beats: beatsFor(o.duration, o.angle, o.plan, o.grwm && o.grwm.step, clipOf(o)).map((b, i) => Object.assign({ scene: i + 1, fn: b.fn, time: b.time, goal: b.goal }, b.step && !o.many ? { step: b.step } : {}, o.many && b.step ? { goal: 'the shot of this number in "steps" of the video' } : {})),
     // the video length the lines must fit when said unhurried (the closing line is added by the extension)
     length: o.silent ? { seconds: Number(o.duration) || 15, rule: 'No words at all: each beat time is the length of its move.' } : o.fitSeconds && !o.multiClip ? Object.assign(lengthOf(o.duration), { clip: o.fitSeconds, rule: 'Storyboard full: the whole video is ONE Flow clip of ' + o.fitSeconds + ' seconds, your closing included. The talk runs at about 3 words a second: at most ' + lengthOf(o.fitSeconds).maxWordsAllVo + ' and at least ' + lengthOf(o.fitSeconds).minWordsAllVo + ' words in all your vo lines together (a clip that runs on after the last line gets that line said twice): spoken sentences that may run on from one shot into the next (never a headline). Fewer ideas, not fewer verbs. Longer lines are measured and sent back to be shortened.' }) : lengthOf(o.duration),
@@ -427,7 +438,7 @@ export function userPrompt(facts, opts) {
       : o.speech === 'mix' ? 'The saved person says the hook, kesan, ragu and cta lines on camera, face shown, looking into the lens; write those actions as the person talking to the camera with the product. The other scenes are voice-over over product shots: the person shows the product without talking.'
         : o.speech === 'vo' && o.talent === 'dna' ? 'Voice-over only: the saved person may be seen using the product but never talks to the camera; no line is written as said on camera.' : null,
     hooksWanted: Math.max(2, Number(o.hooks) || 0),
-    ...(o.angle === 'mirror' ? { poses: posesBrief(o) } : {}),
+    ...(o.choreo ? { choreo: { ...(o.many ? {} : choreoBrief(o)), rule: CHOREO_RULE(o.talent === 'dna') + (o.many ? '\nThe beats of every video are in videos.each.' : ''), mirror: MIRROR_PLACE } } : {}),
     // one video: a few sudut to choose from, so the same product written again starts from another idea
     ...(o.sudut && o.sudut.length && !o.many ? { sudut: { choices: sudutList(o.sudut), rule: 'Pick the ONE sudut the FACTS support best and that fits the angle; the hook and the shots come from it. When none fits, use your own.' } } : {}),
     // the closing is written by the brain in the speaker's words: what to point to and where the link is
@@ -439,7 +450,7 @@ export function userPrompt(facts, opts) {
     hookTypes: o.silent ? MOTION_HOOKS : HOOK_TYPES,
     // who leads this video: the picture (shots first, the voice names what is on screen) or the words (an opinion said to the camera)
     LEAD: o.silent ? null : leadOf(o),
-    PHOTOS: o.images && o.images.length ? 'The attached photos are the real product: plan the shots from what it really looks like (its parts, buttons, lid, label, colours, what is in the pack); never show or name a part it does not have. Take only the product from them: a person wearing it there, their other clothes and the background are not part of it.' : null,
+    PHOTOS: o.images && o.images.length ? 'The attached photos are the real product: plan the shots from what it really looks like (its parts, buttons, lid, label, colours, what is in the pack); never show or name a part it does not have. The colour in the photo is the colour of this video, also when FACTS list other variants. Take only the product from them: a person wearing it there, their other clothes and the background are not part of it.' : null,
     ...(o.many ? { videos: videosBrief(o.many) } : {})
   };
 }
@@ -492,7 +503,7 @@ export function normaliseScript(raw, facts, opts) {
   // ASMR: no voice at all, only the sounds of the product
   if (o.angle === 'asmr') scenes.forEach((s) => { s.vo = ''; delete s.expr; });
   const last = scenes[scenes.length - 1];
-  if (last.fn !== 'cta') scenes.push(Object.assign({ n: scenes.length + 1, fn: 'cta', vo: '', screen: '', action: o.moves && o.moves.length ? '' : endShotOf(o.angle, o.plan), ...(steps.length ? { step: steps[steps.length - 1].step } : {}), shot: 'medium', showsProduct: true, hands: false }, isSpoken(o.angle) ? { speaker: speakerFor(o.angle, { fn: 'cta' }) } : {}));
+  if (last.fn !== 'cta') scenes.push(Object.assign({ n: scenes.length + 1, fn: 'cta', vo: '', screen: '', action: o.choreo ? '' : endShotOf(o.angle, o.plan), ...(steps.length ? { step: steps[steps.length - 1].step } : {}), shot: 'medium', showsProduct: true, hands: false }, isSpoken(o.angle) ? { speaker: speakerFor(o.angle, { fn: 'cta' }) } : {}));
   const cta = scenes[scenes.length - 1];
   const question = String((raw && raw.question) || '').trim();
   // the ending follows the batch rotation (doc: not every video ends on "cek keranjang")
@@ -502,12 +513,12 @@ export function normaliseScript(raw, facts, opts) {
   const table = closingLines(style, question, o);
   Object.assign(cta, { vo: own || table.vo, screen: table.screen, ownClosing: !!own });
   if (o.silent) scenes.forEach((x) => { x.vo = ''; delete x.expr; });
-  // Mirror Selfie: the brain's own poses; a scene it left empty gets a move that fits the item
-  if (o.moves && o.moves.length) scenes.forEach((x, i) => { if (!x.action) x.action = o.moves[i % o.moves.length]; });
+  // Mirror Selfie: a scene the brain left empty gets its beat as it was drawn
+  if (o.choreo) scenes.forEach((x, i) => { const b = o.choreo.beats[i]; if (!x.action && b) x.action = mirrorAction(b); });
   if (!cta.action) cta.action = 'the product rests in frame, hands still';
   scenes.forEach((s, i) => { s.n = i + 1; });
   const t = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-  const setting = t(raw && raw.setting).slice(0, 320).replace(/[\s.]+$/, '');
+  const setting = t(raw && raw.setting).slice(0, 480).replace(/[\s.]+$/, '');
   return {
     ...keepOn,
     ...(raw && raw.sudut ? { sudut: String(raw.sudut).trim().slice(0, 80) } : {}),
@@ -582,13 +593,16 @@ export function analysisOf(a) {
 }
 
 /** The rewrite request: only the failing lines, each with its findings. */
-export function rewritePrompt(script, report) {
+export function rewritePrompt(script, report, opts) {
+  const choreo = opts && opts.choreo;
+  // Mirror Selfie: a scene goes back with its beat, not with the rule for free moves
+  const beatOf = (n) => (choreo && choreo.beats[n - 1] ? { beat: { move: choreo.beats[n - 1].move, expression: choreo.beats[n - 1].expression, ...(choreo.beats[n - 1].gesture ? { gesture: choreo.beats[n - 1].gesture } : {}) } } : {});
   const again = report.whole.some((f) => /sama dengan video/.test(f.rule));
   // a finding in the scene action (it contradicts the product context) sends the action too, to be rewritten
   const act = report.byScene.some((x) => x.findings.some((f) => f.field === 'aksi'));
-  const bad = report.byScene.filter((x) => x.findings.length || (again && x.n === 1)).map((x) => ({ scene: x.n, vo: script.scenes[x.n - 1].vo, screen: script.scenes[x.n - 1].screen, ...(x.findings.some((f) => f.field === 'aksi') ? { action: script.scenes[x.n - 1].action } : {}), problems: x.findings.map((f) => (f.field === 'aksi' ? 'action: ' : '') + f.rule + (f.phrase ? ': "' + f.phrase + '"' : '')).concat(again && x.n === 1 ? ['opening repeats an earlier video: write a new opening'] : []) }));
+  const bad = report.byScene.filter((x) => x.findings.length || (again && x.n === 1)).map((x) => ({ scene: x.n, vo: script.scenes[x.n - 1].vo, screen: script.scenes[x.n - 1].screen, ...(x.findings.some((f) => f.field === 'aksi') ? { action: script.scenes[x.n - 1].action, ...beatOf(x.n) } : {}), problems: x.findings.map((f) => (f.field === 'aksi' ? 'action: ' : '') + f.rule + (f.phrase ? ': "' + f.phrase + '"' : '')).concat(again && x.n === 1 ? ['opening repeats an earlier video: write a new opening'] : []) }));
   const frag = report.byScene.some((x) => x.findings.some((f) => /judul|daftar kata|kalimat kembar|daftar sifat|pola spesifikasi|kalimat potongan/.test(f.rule)));
-  if (script.silent) return { task: 'This video has NO VOICE: rewrite ONLY these scenes so every problem is gone. Each action becomes one continuous move (from where to where, how fast, what of the product shows at the end), nobody talks, no move used twice. vo stays "". Same JSON shape: {"scenes":[{"scene":n,"action":"","screen":""}]}', scenes: report.byScene.filter((x) => x.findings.length).map((x) => ({ scene: x.n, action: script.scenes[x.n - 1].action, screen: script.scenes[x.n - 1].screen, problems: x.findings.map((f) => f.rule + (f.phrase ? ': ' + f.phrase : '')) })), allActions: script.scenes.map((x) => x.action) };
+  if (script.silent) return { task: 'This video has NO VOICE: rewrite ONLY these scenes so every problem is gone. ' + (choreo ? 'Each action is its "beat", written down by this rule, nobody talks.\n' + CHOREO_RULE(opts.talent === 'dna') + '\n' : 'Each action becomes one continuous move (from where to where, how fast, what of the product shows at the end), nobody talks, no move used twice. ') + ' vo stays "". Same JSON shape: {"scenes":[{"scene":n,"action":"","screen":""}]}', scenes: report.byScene.filter((x) => x.findings.length).map((x) => ({ scene: x.n, action: script.scenes[x.n - 1].action, ...beatOf(x.n), screen: script.scenes[x.n - 1].screen, problems: x.findings.map((f) => f.rule + (f.phrase ? ': ' + f.phrase : '')) })), allActions: script.scenes.map((x) => x.action) };
   return Object.assign({ task: 'Rewrite ONLY these scenes so every problem is gone. Keep the meaning, keep facts only, same JSON shape. A line that runs the product down (menjelekkan produk) becomes the buyer doubt answered with a fact, on the product\'s side; when "whole" names menjelekkan produk (kekurangan), rewrite weakness the same way. Each line says what its scene shows (the step, the detail, the fact the shot proves) in the voice of the script: an honest reaction, what they expected vs how it is, the moment of use; never a product description, the shop\'s wording, or a result or event the facts do not give.', scenes: bad, ...(frag ? { headline_fix: 'A line sent back as a headline, a word list or a template is rewritten as ONE spoken sentence about what its shot shows, with a verb: e.g. "Lima susun, kokoh." → "Lima susun, aku taruh sepatu sekeluarga di sini." (shape only, never these words); never add an invented moment, a past day or a family member. It may be up to 4 words longer than before; to stay in time say one idea less elsewhere, never cut the verb.' } : {}), whole: report.whole.map((f) => f.rule + (f.phrase ? ': ' + f.phrase : '')), return: (again ? '{"hookType":"",' : '{') + '"scenes":[{"scene":1,"vo":"","screen":""' + (act ? ',"action":""' : '') + '}],"weakness":""}' }, again ? { hookTypeNow: script.hookType, hookTypes: HOOK_TYPES } : {});
 }
 
@@ -596,7 +610,8 @@ export function applyRewrite(script, raw) {
   for (const r of (raw && raw.scenes) || []) {
     const s = script.scenes[Number(r.scene) - 1];
     if (!s) continue;
-    if (s.fn === 'cta') { const v = r.vo && ownClosing(r.vo, script.ctaStyle || 'link', { language: script.language, affiliate: /caption/i.test(s.screen || '') }); if (v) s.vo = v; continue; }
+    // the last pose of a Mirror Selfie is a beat like the others
+    if (s.fn === 'cta') { if (r.action && script.angle === 'mirror') s.action = String(r.action).trim(); const v = r.vo && ownClosing(r.vo, script.ctaStyle || 'link', { language: script.language, affiliate: /caption/i.test(s.screen || '') }); if (v) s.vo = v; continue; }
     if (r.vo && !script.silent) s.vo = String(r.vo).trim();
     if (r.screen) s.screen = notFormatName(r.screen);
     if (r.action) s.action = String(r.action).trim();
@@ -681,7 +696,7 @@ async function fitClip(ask, script, report, facts, opts) {
     const before = JSON.parse(JSON.stringify(script));
     const why = (x) => ({ field: 'vo', rule: 'terlalu panjang untuk klip ' + clip + ' dtk (naskah ±' + plan.seconds + ' dtk): pendekkan jadi maks ' + x.target + ' kata, tetap satu kalimat utuh yang diucapkan orang (buang satu ide, bukan kata kerjanya; jangan jadi judul atau daftar kata)', phrase: '' });
     const asked = { byScene: report.byScene.map((b) => { const x = plan.scenes.find((y) => y.n === b.n); return x ? Object.assign({}, b, { findings: b.findings.concat(why(x)) }) : b; }), whole: report.whole };
-    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked));
+    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked, opts));
     const next = applyRewrite(script, fix);
     const rep = checkWith(next, facts, opts);
     // kept only when it breaks nothing new: a shortened script that turned lines into word lists stays out
@@ -712,7 +727,7 @@ async function fillOnce(ask, script, report, facts, opts) {
   if (!plan || !plan.scenes.length) return { script, report };
   const why = (x) => ({ field: 'vo', rule: 'terlalu pendek untuk klip ' + clip + ' dtk (bicara ±' + plan.talk + ' dtk, sisanya kosong dan AI video akan mengulang kalimat): panjangkan jadi sekitar ' + x.target + ' kata dengan hal lain yang terlihat di gambar scene ini (bagian produk, langkahnya, hasilnya) atau satu fakta dari FACTS; tanpa cerita karangan, bukan kata pengisi, bukan mengulang kalimat lain', phrase: '' });
   const asked = { byScene: report.byScene.map((b) => { const x = plan.scenes.find((y) => y.n === b.n); return x ? Object.assign({}, b, { findings: b.findings.concat(why(x)) }) : b; }), whole: report.whole };
-  const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked));
+  const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked, opts));
   // applyRewrite changes the script it gets: a copy, so a lengthened script that fails is dropped whole
   const next = applyRewrite(JSON.parse(JSON.stringify(script)), fix);
   // the rewrite may touch the hook all the same: it is put back as it was written
@@ -731,8 +746,9 @@ function checkWith(script, facts, opts) {
     r.byScene.forEach((x) => { x.findings = x.findings.filter((f) => f.field === 'aksi' || /teks layar|layar/.test(f.rule)); });
     r.whole = r.whole.filter((f) => !/ritme|kalimat|kata|jawaban keraguan/.test(f.rule));
     // what a silent video is judged on: its moves (no talking, no still shot, no move twice)
-    motionFindings(script.scenes, script.angle || opts.angle).forEach((f) => { if (r.byScene[f.n - 1]) r.byScene[f.n - 1].findings.push(f); });
+    motionFindings(script.scenes, script.angle || opts.angle).forEach((f) => { if (opts.choreo && !/bicara/.test(f.rule)) return; if (r.byScene[f.n - 1]) r.byScene[f.n - 1].findings.push(f); });
   } else usedLineFindings(script.scenes, opts.usedLines).forEach((f) => r.byScene[f.n - 1].findings.push(f));
+  choreoFindings(script.scenes, opts.choreo).forEach((f) => { if (r.byScene[f.n - 1]) r.byScene[f.n - 1].findings.push(f); });
   r.ok = r.byScene.every((x) => !x.findings.length) && !r.whole.length;
   return r;
 }
@@ -791,9 +807,15 @@ async function finishScript(ask, raw, facts, opts) {
   let report = checkWith(script, facts, opts);
   const onlyShape = (r) => !r.ok && !r.whole.length && r.byScene.every((x) => x.findings.every((f) => /judul|daftar kata|kalimat kembar|daftar sifat|pola spesifikasi|kalimat potongan/.test(f.rule)));
   for (let i = 0; i < 2 + (onlyShape(report) ? 1 : 0) && !report.ok; i++) {
-    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, report));
+    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, report, opts));
     script = applyRewrite(script, fix);
     report = checkWith(script, facts, opts);
+  }
+  // Mirror Selfie: an action still wrong after the rewrites becomes its beat as it was drawn; the video goes on
+  if (opts.choreo && !report.ok) {
+    const wrong = report.byScene.filter((x) => x.findings.some((f) => f.field === 'aksi') && opts.choreo.beats[x.n - 1]);
+    wrong.forEach((x) => { script.scenes[x.n - 1].action = mirrorAction(opts.choreo.beats[x.n - 1]); });
+    if (wrong.length) report = checkWith(script, facts, opts);
   }
   // Storyboard full (opts.fitSeconds = the one clip): measured after the brain answers, shortened once when too long
   if (opts.fitSeconds && !opts.silent) ({ script, report } = await fitClip(ask, script, report, facts, opts));

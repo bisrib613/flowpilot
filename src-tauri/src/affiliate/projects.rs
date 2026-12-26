@@ -19,6 +19,8 @@ const PROJECTS_DIR: &str = "projects";
 const FOLDERS_FILE: &str = "project-folders.json";
 /// The project's own log, in the project folder: settings, status and paths.
 const LOG_FILE: &str = "proyek.json";
+/// Ids of the projects whose folder Flowpilot made.
+const MADE_FILE: &str = "project-folders-made.json";
 /// Upper bound for one saved file, so a runaway state never fills the disk.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 
@@ -66,6 +68,29 @@ fn write_folders(root: &Path, folders: &Folders) -> Result<(), String> {
     write_if_changed(&root.join(FOLDERS_FILE), &value).map(|_| ())
 }
 
+/// The projects whose folder was empty when Flowpilot took it: everything in it is the project's own.
+fn read_made(root: &Path) -> Result<Vec<String>, String> {
+    match read_json(&root.join(MADE_FILE))? {
+        Some(v) => serde_json::from_value(v).map_err(|_| "Daftar folder proyek rusak".to_string()),
+        None => Ok(Vec::new()),
+    }
+}
+
+fn write_made(root: &Path, made: &[String]) -> Result<(), String> {
+    let value = serde_json::to_value(made).map_err(|e| e.to_string())?;
+    write_if_changed(&root.join(MADE_FILE), &value).map(|_| ())
+}
+
+/// The product folders a project's log names: plain names of folders right inside the project folder.
+fn product_folders(log: &Value) -> Vec<String> {
+    let used = log.get("usedFolders").and_then(Value::as_array).into_iter().flatten();
+    let given = log.get("products").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.get("result")?.get("folder"));
+    let mut names: Vec<String> = used.chain(given).filter_map(Value::as_str).filter(|n| folder_name(n) == **n && !n.starts_with('.')).map(String::from).collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// A project name as a folder name.
 pub(crate) fn folder_name(name: &str) -> String {
     let clean: String = name.chars().map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { ' ' } else { c }).collect();
@@ -75,13 +100,13 @@ pub(crate) fn folder_name(name: &str) -> String {
     if short.is_empty() { "Proyek".into() } else { short.into() }
 }
 
-/// The folder of a new project under `base`: its name, or "name (2)" when another project lives there. A folder with
-/// files but no log (made by an older Flowpilot, or by the user) is used as it is.
+/// The folder of a new project under `base`: its name, or "name (2)" when that one belongs to another project or holds
+/// any file already (of an older Flowpilot, or of the user). Only an empty or a new folder is taken.
 fn free_folder(base: &Path, name: &str, id: &str, folders: &Folders) -> PathBuf {
     let name = folder_name(name);
     let taken = |dir: &Path| {
         folders.iter().any(|(other, d)| other != id && d.to_string_lossy().eq_ignore_ascii_case(&dir.to_string_lossy()))
-            || dir.join(LOG_FILE).exists()
+            || (dir.exists() && !fs::read_dir(dir).is_ok_and(|mut files| files.next().is_none()))
     };
     let mut dir = base.join(&name);
     let mut n = 2;
@@ -112,6 +137,11 @@ fn project_dir(root: &Path, id: &str, name: &str, base: impl FnOnce() -> Result<
     fs::create_dir_all(&dir).map_err(|e| format!("Folder proyek tidak bisa dibuat: {e}"))?;
     folders.insert(id.to_string(), dir.clone());
     write_folders(root, &folders)?;
+    let mut made = read_made(root)?;
+    if !made.iter().any(|x| x == id) {
+        made.push(id.to_string());
+        write_made(root, &made)?;
+    }
     Ok(dir)
 }
 
@@ -329,8 +359,8 @@ pub fn affiliate_project_delete<R: Runtime>(app: AppHandle<R>, id: String, files
     delete_project(&root(&app)?, &id, files.unwrap_or(false))
 }
 
-/// Forgets a project. Its folder stays unless `files`; then the whole folder goes, and only a folder that holds this
-/// very project's log.
+/// Forgets a project. Its folder stays unless `files`: then a folder Flowpilot made goes whole. A folder that had files
+/// before the project came (possible in an older Flowpilot) only loses the project's product folders and its log.
 fn delete_project(root: &Path, id: &str, files: bool) -> Result<(), String> {
     let gone = |r: std::io::Result<()>| match r {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -339,11 +369,27 @@ fn delete_project(root: &Path, id: &str, files: bool) -> Result<(), String> {
     let mut folders = read_folders(root)?;
     if let Some(dir) = folders.get(id).cloned() {
         let log = dir.join(LOG_FILE);
-        let own = read_json(&log).ok().flatten().is_some_and(|p| p.get("id").and_then(Value::as_str) == Some(id));
-        if own && files && dir.parent().is_some_and(|p| p.parent().is_some()) {
+        let project = read_json(&log).ok().flatten().filter(|p| p.get("id").and_then(Value::as_str) == Some(id));
+        let own = project.is_some();
+        let mut made = read_made(root)?;
+        let mine = made.iter().any(|x| x == id);
+        if own && files && mine && dir.parent().is_some_and(|p| p.parent().is_some()) {
             gone(fs::remove_dir_all(&dir)).map_err(|e| format!("Folder proyek tidak bisa dihapus: {e}"))?;
-        } else if own {
+        } else if let Some(project) = project {
+            if files {
+                for name in product_folders(&project) {
+                    gone(fs::remove_dir_all(dir.join(name))).map_err(|e| format!("Folder produk tidak bisa dihapus: {e}"))?;
+                }
+            }
             gone(fs::remove_file(&log))?;
+            if files {
+                // only an empty folder goes
+                let _ = fs::remove_dir(&dir);
+            }
+        }
+        if mine {
+            made.retain(|x| x != id);
+            write_made(root, &made)?;
         }
         folders.remove(id);
         write_folders(root, &folders)?;
@@ -394,6 +440,16 @@ mod tests {
         write_project(&root, "c", &dir, &json!({"id": "c"}), &[]).unwrap();
         delete_project(&root, "c", true).unwrap();
         assert!(!dir.exists() && base.is_dir());
+        // a folder with somebody's files is never taken over; one taken by an older Flowpilot keeps what is not the project's
+        fs::create_dir_all(base.join("Foto")).unwrap();
+        fs::write(base.join("Foto/liburan.jpg"), b"x").unwrap();
+        assert_eq!(project_dir(&root, "d", "Foto", || Ok(base.clone())).unwrap(), base.join("Foto (2)"));
+        let old = base.join("Foto");
+        write_folders(&root, &Folders::from([("e".to_string(), old.clone())])).unwrap();
+        fs::create_dir_all(old.join("01-rak/recipe")).unwrap();
+        write_project(&root, "e", &old, &json!({"id": "e", "usedFolders": ["..", "01-rak"]}), &[]).unwrap();
+        delete_project(&root, "e", true).unwrap();
+        assert!(old.join("liburan.jpg").is_file() && !old.join("01-rak").exists() && !old.join(LOG_FILE).exists());
         assert_eq!(folder_name("  Proyek: 25 Des 15.30. "), "Proyek 25 Des 15.30");
         fs::remove_dir_all(&tmp).unwrap();
     }

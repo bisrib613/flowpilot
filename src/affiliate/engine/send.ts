@@ -45,9 +45,10 @@ export function scheduleProblem(choice: PostingChoice, dests: Dest[]): string {
 const done = (s?: SendState) => !!s && s.state !== "gagal"
 const shares = (choice: PostingChoice, dests: Dest[]) => choice.split !== "all" && dests.filter((d) => d.kind === "page").length > 1
 
-/** The destinations a post still needs. Bagi rata: a post that is on one Facebook Page needs no other Page. */
-export function openDests(item: Pick<SendItem, "sent" | "can">, dests: Dest[], choice: PostingChoice): Dest[] {
-  const onPage = shares(choice, dests) && Object.entries(item.sent || {}).some(([k, s]) => k.startsWith("fb:") && done(s))
+/** The destinations a post still needs. Bagi rata: a post that is on one Facebook Page needs no other Page. `chosen`: the
+ * destinations the user picked, when some of them dropped out of this run (their schedule could not be read). */
+export function openDests(item: Pick<SendItem, "sent" | "can">, dests: Dest[], choice: PostingChoice, chosen: Dest[] = dests): Dest[] {
+  const onPage = shares(choice, chosen) && Object.entries(item.sent || {}).some(([k, s]) => k.startsWith("fb:") && done(s))
   return dests.filter((d) => item.can(d) && !done(item.sent?.[d.key]) && !(d.kind === "page" && onPage))
 }
 
@@ -124,7 +125,7 @@ export async function sendAll(ctx: RunCtx, o: {
   }
   // a post that failed is not tried again on the same destination in this run; the next click does
   const failed = new Set<string>()
-  const openOf = (group: Dest[]) => o.items().map((item) => ({ item, dests: openDests(item, dests, choice).filter((d) => group.includes(d) && !failed.has(item.key + "|" + d.key)) })).filter((x) => x.dests.length)
+  const openOf = (group: Dest[]) => o.items().map((item) => ({ item, dests: openDests(item, dests, choice, o.dests).filter((d) => group.includes(d) && !failed.has(item.key + "|" + d.key)) })).filter((x) => x.dests.length)
   const slotOf = (d: Dest): number | null => {
     const l = limitOf(d), now = Date.now()
     return nextSlot(ruleOf(d, choice), taken.get(d.key) || [], Math.max(now + l.ahead * MIN, dayStart(choice.day, now)), now + l.days * DAY)
@@ -137,10 +138,11 @@ export async function sendAll(ctx: RunCtx, o: {
     const state = await sendOne(rt.pool, dest, { projectId: ctx.id, ...item.media(dest) }, item.text(dest), choice.mode, at, (line) => ctx.step(`${dest.label} · ${item.label} · ${line}`), choice)
     if (state.state === "gagal") {
       // (nor on another Page when the videos are shared out: the post may be there all the same)
-      const same = dest.kind === "page" && shares(choice, dests) ? dests.filter((d) => d.kind === "page") : [dest]
+      const same = dest.kind === "page" && shares(choice, o.dests) ? dests.filter((d) => d.kind === "page") : [dest]
       same.forEach((d) => failed.add(item.key + "|" + d.key))
       ctx.log(`${item.label} → ${dest.label} gagal: ${state.error}${state.fix ? " · " + state.fix : ""}`)
     } else {
+      if (state.note) ctx.log(`${item.label} → ${dest.label}: ${state.note}`)
       sentNow.set(dest.key, (sentNow.get(dest.key) || 0) + 1)
       if (at) taken.set(dest.key, [...(taken.get(dest.key) || []), at])
     }

@@ -3,18 +3,18 @@
 // a clip (doc 3.1, 3.3).
 import { askJSON } from './brain.js';
 
-const NOTES_SYSTEM = 'You inspect product photos from an online shop. Answer JSON only. For each photo say whether it is usable as a clean reference (person: true when somebody wears or holds the product in it): clean is false when it has a price tag, discount badge, sale sticker, shop logo overlay, big promo text or is a collage. Describe the product itself (not the background) from the clearest photo, in short English phrases: shape, exact colors, material look, how many items (never the person wearing or holding it, their hair, head covering or other clothes), the exact readable label text (or ""), size compared with a hand. details: the parts you can SEE and how it closes or fastens (e.g. "snap buttons down the front, hood with drawstring, no pockets"). absent: parts that products of this kind often have but THIS one does not, judged only from the photos (e.g. a raincoat closed with snap buttons: "zipper"; a poncho: "sleeves"); "" when you cannot tell. Never guess a part you cannot see.';
+const NOTES_SYSTEM = 'You inspect product photos from an online shop. Answer JSON only. For each photo say whether it is usable as a clean reference (person: true when somebody wears or holds the product in it): clean is false when it has a price tag, discount badge, sale sticker, shop logo overlay, big promo text or is a collage. Pick ONE photo as main: clean, the whole product clear in it, one colour only, without a person when there is such a photo; it is the only photo the video is made from. Describe the product itself (not the background) from that main photo, never from another colour in the other photos, in short English phrases: shape, exact colors, material look, how many items (never the person wearing or holding it, their hair, head covering or other clothes), the exact readable label text (or ""), size compared with a hand. details: the parts you can SEE and how it closes or fastens (e.g. "snap buttons down the front, hood with drawstring, no pockets"). absent: parts that products of this kind often have but THIS one does not, judged only from the photos (e.g. a raincoat closed with snap buttons: "zipper"; a poncho: "sleeves"); "" when you cannot tell. Never guess a part you cannot see.';
 
-/** photos: [dataUrl] (max 4) → { photos: [{ i, clean, why }], notes: { shape, colors, material, count, label, scale, details, absent } } */
+/** photos: [dataUrl] (max 4) → { main, photos: [{ i, clean, why }], notes: { shape, colors, material, count, label, scale, details, absent } } */
 export async function readPhotos(settings, photos, log) {
   const r = await askJSON(settings, {
     system: NOTES_SYSTEM,
-    user: { photos: photos.length, return: '{"photos":[{"i":1,"clean":true,"person":false,"why":""}],"notes":{"shape":"","colors":"","material":"","count":"","label":"","scale":"","details":"","absent":""}}' },
+    user: { photos: photos.length, return: '{"main":1,"photos":[{"i":1,"clean":true,"person":false,"why":""}],"notes":{"shape":"","colors":"","material":"","count":"","label":"","scale":"","details":"","absent":""}}' },
     images: photos.slice(0, 4), maxTokens: 900, log
   });
   const d = r.data || {};
   if (d.error === 'missing_images') throw new Error('otak teks hanya melihat ' + (Number(d.seen) || 0) + ' dari ' + Math.min(4, photos.length) + ' foto');
-  return { photos: Array.isArray(d.photos) ? d.photos : [], notes: d.notes || {} };
+  return { main: Number(d.main) || 0, photos: Array.isArray(d.photos) ? d.photos : [], notes: d.notes || {} };
 }
 
 const CMP_SYSTEM = 'You compare two images. Image 1 = the real product photo from the shop. Image 2 = a generated scene that must show the SAME product. Judge only the product, not the background or hands. A part on the product in image 2 that image 1 does not have (a zipper, buttons, pockets, a hood, sleeves, straps), or a part of image 1 missing in image 2, makes it a different product. Answer JSON only.';

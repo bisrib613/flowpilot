@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom"
 import { useEffect, useRef, useState } from "react"
 import { saveExcludedBulkProfiles } from "../services/bulk-job"
 import { useDialogFocus } from "./useDialogFocus"
@@ -56,7 +57,8 @@ export default function ExcludeProfilesDialog({ profiles, excluded, onClose, onS
     }
   }
 
-  return (
+  // drawn on the page itself: inside a narrow scrolling column the dialog would be cut off
+  return createPortal(
     <div className="overlay dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget && !saving) onClose() }}>
       <div className="dialog bulk-share-dialog" role="dialog" aria-modal="true" aria-labelledby="exclude-profiles-title">
         <h2 id="exclude-profiles-title">{texts.title}</h2>
@@ -88,6 +90,7 @@ export default function ExcludeProfilesDialog({ profiles, excluded, onClose, onS
           <button type="button" className="primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving..." : "Save"}</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

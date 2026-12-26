@@ -340,6 +340,7 @@ export default function VideoProject({ project, change, head }: Props) {
                       {chip("Naskah", it.script ? (it.approved ? "ok" : "part") : "no")}
                       {pr.images[1] > 0 && chip("Gambar", pr.images[0] === pr.images[1] ? "ok" : pr.images[0] ? "part" : "no", `${pr.images[0]}/${pr.images[1]}`)}
                       {pr.videos[1] > 0 && chip("Video", pr.videos[0] === pr.videos[1] ? "ok" : pr.videos[0] ? "part" : "no", `${pr.videos[0]}/${pr.videos[1]}`)}
+                      {Object.values(it.checks || {}).some((c: any) => c?.verdict === "belum") && chip("Cek visual", "part", "belum dicek")}
                       {chip("Render", it.video ? "ok" : "no")}
                     </div>
                     {(it.error || p.error || (busy && it.status && it.status !== "dijeda")) && (

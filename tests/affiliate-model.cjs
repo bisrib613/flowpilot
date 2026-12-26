@@ -112,20 +112,22 @@ test("a product is split into its videos, keeps deletions and starts fresh when 
   assert.notEqual(P.mergeProducts([], [row])[0].seed, first[0].seed)
 })
 
-test("several videos come from one request, the poses are the brain's own", async () => {
+test("several videos come from one request, each with its own drawn moves", async () => {
   const lib = (name) => import(require("node:url").pathToFileURL(path.join(root, "src/affiliate/knowledge", name)).href)
   const W = await lib("script.js")
   const F = await lib("facts.js")
   const facts = F.buildFacts({ url: "https://shopee.co.id/a-i.1.2", name: "Jaket Varsity Pria", description: "Bahan fleece", specs: [["Bahan", "Fleece"]], variants: [], images: [], features: [] })
+  const beats = ["turns a quarter", "pulls the collar up", "leans one shoulder"].map((move, i) => ({ move, expression: "a smile", grip: i === 1 }))
   const types = ["masalah", "hasil di layar", "ajak lihat"]
   const answer = (k) => ({ sudut: "S" + k, hookType: types[k], scenes: ["hook", "reveal", "cta"].map((fn, i) => ({ fn, action: i === 1 ? "" : `pose ${k}-${i}`, vo: "", screen: `teks ${k} ${"abc"[i]}` })), caption: {}, hooks: [] })
-  const opts = { angle: "mirror", silent: true, duration: 10, language: "Indonesia", ctaStyle: "link", moves: ["pulls the collar up"], sudut: [["a", "A", "about a"]] }
+  const opts = { angle: "mirror", silent: true, duration: 10, language: "Indonesia", ctaStyle: "link", choreo: { garment: true, gripMax: 1, beats, spare: "one easy step" }, sudut: [["a", "A", "about a"]] }
   const asked = []
   const got = []
   await W.writeScripts(async (_system, user, _images, count) => { asked.push([user, count]); return user.videos ? { videos: [answer(0), answer(1)] } : user.scenes ? {} : answer(2) }, facts, [opts, opts, opts], (i, r) => { got[i] = r })
   assert.equal(asked[0][1], 3)
   assert.equal(asked[0][0].videos.each.length, 3)
-  assert.ok(asked[0][0].poses && !asked[0][0].sudut)
+  assert.ok(asked[0][0].choreo.rule && !asked[0][0].choreo.beats && !asked[0][0].sudut)
+  assert.deepEqual(asked[0][0].videos.each[1].choreo.beats.map((b) => b.move), beats.map((b) => b.move))
   // the third was missing from the answer: only that one is asked alone
   assert.equal(asked.filter(([u]) => !u.videos && !u.scenes).length, 1)
   // an answer cut off halfway: every video is written alone; a stop goes through
@@ -134,7 +136,27 @@ test("several videos come from one request, the poses are the brain's own", asyn
   await W.writeScripts(async (_s, user) => { if (user.videos) throw new Error("Claude: jawaban bukan JSON yang valid"); return user.scenes ? {} : answer(alone++) }, facts, [opts, opts], (i, r) => { cut[i] = r })
   assert.ok(alone === 2 && cut.every((r) => r.script))
   await assert.rejects(W.writeScripts(async () => { throw new Error("Dihentikan") }, facts, [opts, opts], () => {}), /Dihentikan/)
-  assert.deepEqual(got.map((r) => r.script.scenes.map((s) => s.action)), [0, 1, 2].map((k) => [`pose ${k}-0`, "pulls the collar up", `pose ${k}-2`]))
+  assert.deepEqual(got.map((r) => r.script.scenes.map((s) => s.action)), [0, 1, 2].map((k) => [`pose ${k}-0`, "pulls the collar up, a smile", `pose ${k}-2`]))
+})
+
+test("Mirror Selfie moves: a body move always, one free hand, a wrong hand goes back to the brain", async () => {
+  const [ST, C, W, F] = await Promise.all(["stage.js", "checks.js", "script.js", "facts.js"].map(knowledge))
+  for (const name of ["gamis", "celana kulot", "jaket", "atasan crop", "piyama", "sepatu", "tas", "topi", "kalung", "pashmina", "baju"]) for (let seed = 0; seed < 60; seed++) for (const n of [3, 5, 7]) {
+    const p = ST.mirrorPlan(null, name, { seed, n, face: seed % 2 === 0 })
+    assert.equal(new Set(p.beats.map((b) => b.move)).size, n)
+    assert.ok(p.beats.filter((b) => b.gesture).length <= 1 && p.beats.filter((b) => b.grip).length <= p.gripMax)
+    assert.ok(!/hair|out of the frame/.test(JSON.stringify(p)))
+    if (p.garment) for (const b of p.beats) assert.ok(b.grip || !C.gripsGarment(ST.mirrorAction(b)), b.move)
+  }
+  assert.ok(C.gripsGarment("her free hand glides slowly along the hem") && C.gripsGarment("pinches the blouse hem at one side"))
+  assert.ok(!C.gripsGarment("she leans her shoulder toward the mirror, the free hand on the waist, the neckline in view"))
+  const facts = F.buildFacts({ url: "https://shopee.co.id/a-i.1.2", name: "Atasan Crop", description: "Bahan knit", specs: [["Bahan", "Knit"]], variants: [], images: [], features: [] })
+  const choreo = { garment: true, gripMax: 1, spare: "", beats: ["turns a quarter", "leans one shoulder", "takes one step"].map((move) => ({ move, expression: "a smile", grip: false })) }
+  let asked = 0
+  const wrong = async () => { asked++; return { scenes: ["hook", "poin", "cta"].map((fn, i) => ({ scene: i + 1, fn, action: "her hand smooths the hem", screen: "teks " + "abc"[i] })) } }
+  const r = await W.writeScript(wrong, facts, { angle: "mirror", silent: true, duration: 10, language: "Indonesia", choreo })
+  assert.equal(asked, 3)
+  assert.deepEqual([r.state, ...r.script.scenes.map((s) => s.action)], ["ok", "turns a quarter, a smile", "leans one shoulder, a smile", "takes one step, a smile"])
 })
 
 test("Shopee links: short ones are recognised, product addresses are cleaned", async () => {
@@ -194,7 +216,8 @@ test("the place comes from the brain, a shop model never into the video", async 
     const video = P.partVideoPrompt(facts, script.scenes, { max: 10, clip: 10, ...o }).prompt
     assert.ok(sheet.includes("narrow tiled hallway") && sheet.includes("10 DETIK") && sheet.includes("landscape 16:9"), angle)
     assert.ok(/shop model/.test(sheet) && /shop model/.test(video))
-    for (const text of [sheet, video]) assert.ok(!/hijab/i.test(text) && !/daylight|(from|beside|by) a window|window light/i.test(text), angle)
+    for (const text of [sheet, video]) assert.ok(/grout lines/.test(text) && /reflection always matches/.test(text) === (angle === "mirror"), angle)
+    for (const text of [sheet, video]) assert.ok(!/hijab/i.test(text) && !/daylight|(from|beside|by) a window(?! behind a closed curtain)|window light/i.test(text), angle)
   }
   // without a place from the brain: a real room, no light source in it
   for (const kind of Object.keys(G.ROOMS)) for (let n = 0; n < 6; n++) assert.ok(!/window|lamp|daylight|sunny/i.test(G.dressSet(kind === "living" ? "sofa" : kind, "k", n)), kind)

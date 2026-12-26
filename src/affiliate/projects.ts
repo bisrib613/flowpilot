@@ -100,6 +100,8 @@ export type Project = {
   character?: string
   /** the project folder, given by Flowpilot when the log is read; not in the log */
   dir?: string
+  /** every product folder given out in this project, so a new product never writes into the folder of a removed one */
+  usedFolders?: string[]
   /** Post Aff (picture posts): config, products, post library, history (engine/postaff.ts) */
   postAff?: { cfg: any; products: any[]; posts: any[]; history: string[] }
   /** influencer avatar for Post Aff (downscaled JPEG data URL) */
@@ -270,6 +272,8 @@ export function unpackProducts(products: ProductItem[]): ProductItem[] {
     // without its facts a product is read again; without its script the script is written again
     if (!fakta && !rest.video && p.etalase) return { ...p, status: "error", error: "fakta.json hilang. Hapus produk ini, lalu tambahkan lagi dari Etalase.", result: undefined }
     if (!fakta) return rest.video ? { ...p, result: { ...rest, ...(naskah || {}) } } : { ...p, status: "new", reading: undefined, result: undefined }
+    // the pictures, clips and prompts of a lost script do not fit the one written next; a finished video stays as it is
+    if (naskah === null && !rest.video) for (const k of ["media", "checks", "flowProject", "scriptFor", "scriptState", "approved", "stage", "reason", "error"]) delete rest[k]
     return { ...p, facts: fakta.facts, result: { ...rest, ...fakta, ...(naskah || {}) } }
   })
 }

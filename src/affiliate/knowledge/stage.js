@@ -295,22 +295,33 @@ const mirrorKind = (c) => {
       : /hijab|kerudung|jilbab|pashmina|khimar|scarf|syal/.test(t) ? 'hijab' : 'clothes';
 };
 
-// ---------- Mirror Selfie: moves for a scene the brain left without an action ----------
-// The poses are written by the brain (script.js posesBrief). These moves per kind of item only fill an empty one.
+// ---------- Mirror Selfie choreography: drawn here, written down by the brain (script.js choreoBrief) ----------
+// Affiauto v10's moves per kind of item. One hand always holds the phone, so every entry says what it leaves of the other:
+//   b  : the body moves, the free hand has nothing to do (a gesture may go with it)
+//   bh : the body moves and the free hand is busy
+//   h  : the free hand is busy, not on the garment
+//   g  : the free hand is on the garment
 const MOVES = {
-  dress: ['a slow twirl so the skirt of the dress flares out, then stops facing the mirror', 'takes two small steps toward the mirror, the hem swaying', 'pinches the side of the skirt and lifts it a little to show how it falls', 'sways the hips side to side once so the fabric moves', 'a half turn to show the back of the dress over the shoulder', 'stands on tiptoe for a moment, the dress hanging straight'],
-  bottom: ['one leg forward, the knee bent, to show the cut of the pants from hip to ankle', 'a side step to show the leg width, then back', 'turns to the side and slides the free hand down the thigh to show the fit', 'squats down halfway and stands up again, the fabric stretching with the move', 'lifts one heel and turns the ankle to show the hem length', 'walks two slow steps in place so the legs of the pants move'],
-  outer: ['opens the front of the jacket with the free hand, then lets it fall closed', 'pulls the collar up, then lets it go', 'shrugs the shoulders so the jacket settles, then turns a quarter to the side', 'puts the free hand in the jacket pocket and shifts the weight to one leg', 'turns the back to the mirror and looks over the shoulder at the phone', 'rolls one sleeve up a little to show the lining'],
-  top: ['tucks the front of the top into the waistband, then smooths it flat', 'tugs the hem down once so the top sits right', 'turns a quarter to show the sleeve and the shoulder line', 'touches the neckline with two fingers to show its shape', 'leans one shoulder toward the mirror, the free hand on the waist', 'lifts the free arm slowly to show the top does not ride up'],
-  sleep: ['stretches both arms up after a yawn, the fabric moving loose', 'sits down on the edge of the bed, then lies back for a moment and sits up', 'hugs a pillow against the chest, swaying a little', 'pulls the sleeve over the hand and rubs the fabric against the cheek', 'stands with the feet crossed, leaning on the wardrobe door', 'spins slowly once, the loose pajama legs moving'],
-  shoes: ['stands with one knee bent and the toe pointed (flamingo pose), the shoes in view', 'puts one foot forward and turns the ankle slightly to show the side of the shoe', 'taps the toe of one shoe on the floor twice', 'crosses one foot over the other, the soles side by side', 'takes a slow step forward, heel then toe', 'lifts one foot back to show the sole'],
-  bag: ['the bag strap on the shoulder, the free hand swings the bag to the front', 'the free hand holds the bag handle at the hip', 'opens the bag flap and peeks inside, then closes it', 'slides the strap from the shoulder to the crook of the arm', 'holds the bag up beside the face toward the mirror', 'walks one step and lets the bag swing at the side'],
-  head: ['the free hand adjusts the brim or the frame', 'tilts the head slightly to show the side', 'takes the piece off, looks at it, puts it back on', 'turns the head left, then right, slowly', 'pushes the frame up with one finger', 'leans toward the mirror so the piece fills more of the reflection'],
-  jewel: ['steps closer to the mirror, the free hand raised near the phone so the piece shows', 'the free hand rests at the collarbone or the wrist turns toward the mirror', 'runs a finger along the piece', 'tucks the hair behind the ear so the piece shows', 'turns the wrist slowly so the piece catches the light', 'brings the hand up beside the phone, fingers spread'],
-  hijab: ['the free hand smooths the drape of the hijab at the shoulder', 'a slow half turn so the fall of the hijab shows', 'adjusts the front of the hijab under the chin with two fingers', 'lifts the end of the hijab and lets it fall over the shoulder', 'tilts the head so the side of the drape shows', 'steps back one step so the whole length shows'],
-  clothes: ['sits on the edge of the bed, then stands up', 'looks down at the outfit for a moment, then back to the phone', 'weight on one leg, the free hand on the hip', 'a half turn to the side to show the silhouette, then back to the front', 'steps closer to the mirror to show one detail of the product at waist height', 'walks two steps toward the mirror and stops']
+  dress: [['a slow twirl so the skirt of the dress flares out, ending facing the mirror', 'b'], ['takes two small steps toward the mirror, the hem swaying', 'b'], ['pinches the side of the skirt and lifts it a little to show how it falls', 'g'], ['sways the hips side to side once so the fabric moves', 'b'], ['a half turn to show the back of the dress over the shoulder', 'b'], ['stands on tiptoe for a moment, the dress hanging straight', 'b']],
+  bottom: [['one leg forward, the knee bent, to show the cut of the pants from hip to ankle', 'b'], ['a side step to show the leg width and back', 'b'], ['turns to the side and slides the free hand down the thigh to show the fit', 'g'], ['squats down halfway and stands up again, the fabric stretching with the move', 'b'], ['lifts one heel and turns the ankle to show the hem length', 'b'], ['walks two slow steps in place so the legs of the pants move', 'b']],
+  outer: [['opens the front of the jacket with the free hand and lets it fall closed', 'g'], ['pulls the collar up and lets it go', 'g'], ['shrugs the shoulders so the jacket settles, turning a quarter to the side', 'b'], ['puts the free hand in the jacket pocket and shifts the weight to one leg', 'bh'], ['turns the back to the mirror and looks over the shoulder at the phone', 'b'], ['rolls one sleeve up a little to show the lining', 'g'], ['shifts the weight slowly from one hip to the other', 'b'], ['takes one easy step toward the mirror', 'b']],
+  top: [['tucks the front of the top into the waistband and smooths it flat', 'g'], ['tugs the hem down once so the top sits right', 'g'], ['turns a quarter to show the sleeve and the shoulder line', 'b'], ['touches the neckline with two fingers to show its shape', 'g'], ['leans one shoulder toward the mirror, the free hand on the waist', 'bh'], ['lifts the free arm slowly to show the top does not ride up', 'bh'], ['turns the back to the mirror and looks over the shoulder at the phone', 'b'], ['shifts the weight slowly from one hip to the other', 'b'], ['takes one easy step toward the mirror', 'b']],
+  sleep: [['stretches the free arm up after a yawn, the fabric moving loose', 'bh'], ['sits down on the edge of the bed and gets up again', 'b'], ['hugs a pillow against the chest with the free arm, swaying a little', 'bh'], ['rubs the end of the sleeve against the cheek', 'g'], ['stands with the feet crossed, leaning on the wardrobe door', 'b'], ['spins slowly once, the loose pajama legs moving', 'b'], ['shifts the weight slowly from one hip to the other', 'b']],
+  shoes: [['stands with one knee bent and the toe pointed (flamingo pose), the shoes in view', 'b'], ['puts one foot forward and turns the ankle slightly to show the side of the shoe', 'b'], ['taps the toe of one shoe on the floor twice', 'b'], ['crosses one foot over the other, the soles side by side', 'b'], ['takes a slow step forward, heel first, toe after', 'b'], ['lifts one foot back to show the sole', 'b']],
+  bag: [['the bag strap on the shoulder, the free hand swings the bag to the front', 'h'], ['the free hand holds the bag handle at the hip', 'h'], ['opens the bag flap and peeks inside', 'h'], ['slides the strap from the shoulder to the crook of the arm', 'h'], ['holds the bag up beside the face toward the mirror', 'h'], ['walks one step and lets the bag swing at the side', 'b'], ['turns a quarter so the bag at the side faces the mirror', 'b']],
+  head: [['the free hand adjusts the brim or the frame', 'h'], ['tilts the head slightly to show the side', 'b'], ['takes the piece off, looks at it and puts it back on', 'h'], ['turns the head left and right, slowly', 'b'], ['pushes the frame up with one finger', 'h'], ['leans toward the mirror so the piece fills more of the reflection', 'b']],
+  jewel: [['steps closer to the mirror, the free hand raised near the phone so the piece shows', 'bh'], ['the free hand rests at the collarbone or the wrist turns toward the mirror', 'h'], ['runs a finger along the piece', 'h'], ['a slow quarter turn so the piece catches the light', 'b'], ['turns the wrist slowly so the piece catches the light', 'h'], ['brings the hand up beside the phone, fingers spread', 'h']],
+  hijab: [['the free hand smooths the drape of the hijab at the shoulder', 'h'], ['a slow half turn so the fall of the hijab shows', 'b'], ['adjusts the front of the hijab under the chin with two fingers', 'h'], ['lifts the end of the hijab and lets it fall over the shoulder', 'h'], ['tilts the head so the side of the drape shows', 'b'], ['steps back one step so the whole length shows', 'b']],
+  clothes: [['sits on the edge of the bed and stands up', 'b'], ['looks down at the outfit for a moment and back to the phone', 'b'], ['a half turn to the side to show the silhouette and back to the front', 'b'], ['steps closer to the mirror to show one detail of the product at waist height', 'b'], ['walks two steps toward the mirror and stops', 'b'], ['shifts the weight slowly from one hip to the other', 'b']]
 };
-const COMMON_MOVES = ['weight on one leg, the free hand on the hip', 'the free hand smooths the front of the outfit', 'a small bounce on the toes to the beat', 'leans one shoulder against the mirror frame', 'steps out of the frame and back in'];
+// poses of any item: at most one per video, never the first shot (it does not show the item by itself)
+const COMMON_MOVES = [['weight on one leg, the free hand on the hip', 'bh'], ['a small bounce on the toes to the beat', 'b'], ['leans one shoulder against the edge of the mirror', 'b']];
+const EXPR_FACE = ['a soft closed-mouth smile', 'a wide happy grin', 'a playful raised eyebrow', 'a calm confident look into the lens', 'a little laugh at the reflection', 'a pleased nod with the lips pressed together', 'a surprised "oh" face that turns into a smile', 'a shy smile with the eyes down', 'a cheeky wink', 'a relaxed sleepy smile', 'a proud chin-up look', 'a dreamy look to the side'];
+const EXPR_BODY = ['the shoulders bounce as if laughing', 'a playful tilt of the head', 'a confident chin-up stance', 'a shy shrug of one shoulder', 'a happy little sway', 'the head nods to the beat', 'a relaxed exhale, the shoulders dropping', 'a proud straight-back stance', 'a cheeky hip pop', 'a calm unhurried stance'];
+// one free hand only, and nothing about hair: the person of the character sheet may wear a hijab
+const GESTURES = [['a peace sign beside the phone', 'h'], ['a thumbs-up toward the mirror', 'h'], ['a hand on the chest', 'h'], ['smooths the fabric with the palm', 'g'], ['a small wave with the fingers', 'h'], ['snaps the fingers once', 'h'], ['brushes a speck off the shoulder', 'g'], ['a finger heart near the phone', 'h'], ['fixes the cuff of the sleeve', 'g'], ['taps the hip twice to the beat', 'h']];
+/** Items that are worn like clothes: the hand stays off them most of the time. A bag, a hat or a ring needs the hand. */
+const GARMENT = ['dress', 'bottom', 'outer', 'top', 'sleep', 'clothes'];
 
 /** Which way a fashion item is shown in a mirror selfie (its kind of moves). */
 export const mirrorMoveKind = (c, name) => {
@@ -323,14 +334,45 @@ export const mirrorMoveKind = (c, name) => {
 };
 const seeded = (seed) => { let h = 2166136261; for (const ch of String(seed || 'x')) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; };
 const shuffled = (list, rnd) => { const a = list.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-/** n different moves that fit the item, for scenes without an action of their own (one continuous move each). */
-export function mirrorMoves(c, name, opts) {
+/**
+ * The choreography of one Mirror Selfie video: n beats { move, expression, gesture?, grip } and one spare move. opts:
+ * { seed, n, face (the face shows) }. Always a body move, the hand on the garment in at most one beat (two from four
+ * scenes on), at most one pose of any item, at most one gesture and only where the free hand is free.
+ */
+export function mirrorPlan(c, name, opts) {
   const o = opts || {};
   const rnd = seeded(o.seed);
-  const moves = shuffled(MOVES[mirrorMoveKind(c, name)] || MOVES.clothes, rnd).concat(shuffled(COMMON_MOVES, rnd));
-  // "then" would cut the shot in the Flow prompt
-  return Array.from({ length: Math.max(1, Number(o.n) || 5) }, (_, i) => moves[i % moves.length].replace(/,?\s*then\b/g, ' and'));
+  const kind = mirrorMoveKind(c, name);
+  const n = Math.max(1, Number(o.n) || 5);
+  const clothes = GARMENT.includes(kind);
+  const gripMax = clothes ? (n > 3 ? 2 : 1) : n;
+  const own = shuffled(MOVES[kind], rnd);
+  const isBody = (m) => m[1][0] === 'b';
+  const picked = [own.find(isBody)];
+  const count = (test) => picked.filter(test).length;
+  const isCommon = (m) => COMMON_MOVES.includes(m);
+  const fits = (m) => !picked.includes(m) && !(m[1] === 'g' && count((x) => x[1] === 'g') >= gripMax) && !(isCommon(m) && count(isCommon));
+  for (const m of shuffled(own.concat(COMMON_MOVES), rnd)) if (picked.length < n && fits(m)) picked.push(m);
+  // more scenes than moves: body moves come back, never next to themselves
+  const again = own.filter(isBody);
+  for (let i = 0; picked.length < n; i++) picked.push(again[i % again.length]);
+  const moves = picked.length > MOVES[kind].length ? picked : shuffled(picked, rnd);
+  if (isCommon(moves[0]) && moves.length > 1) { const k = moves.findIndex((m) => !isCommon(m)); if (k > 0) [moves[0], moves[k]] = [moves[k], moves[0]]; }
+  const ex = shuffled(o.face ? EXPR_FACE : EXPR_BODY, rnd);
+  const beats = moves.map(([move, tag], i) => ({ move, expression: ex[i % ex.length], grip: clothes && tag === 'g' }));
+  const open = moves.map((m, i) => (m[1] === 'b' ? i : -1)).filter((i) => i >= 0);
+  const mayGrip = !clothes || moves.filter((m) => m[1] === 'g').length < gripMax;
+  if (open.length && rnd() < 0.6) {
+    const [gesture, tag] = shuffled(GESTURES.filter((x) => x[1] !== 'g' || (mayGrip && clothes)), rnd)[0];
+    const b = beats[open[Math.floor(rnd() * open.length)]];
+    b.gesture = gesture;
+    if (tag === 'g') b.grip = true;
+  }
+  const spare = own.find((m) => isBody(m) && !picked.includes(m)) || COMMON_MOVES.find((m) => !picked.includes(m));
+  return { kind, garment: clothes, gripMax, beats, spare: spare ? spare[0] : '' };
 }
+/** One beat as the action of a scene, for a scene the brain left empty or kept writing wrong. */
+export const mirrorAction = (b) => [b.move, b.expression, b.gesture].filter(Boolean).join(', ');
 
 const g = (gender) => (gender === 'male' ? 'man' : 'woman');
 const pron = (gender) => (gender === 'male' ? 'his' : 'her');

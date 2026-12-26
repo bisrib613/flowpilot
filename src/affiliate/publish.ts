@@ -17,7 +17,7 @@ export type Dest =
   | { key: string; label: string; kind: "page"; accountId: string; pageId: string }
   | { key: "threads"; label: string; kind: "threads"; accountId: string; pageId: string }
   | { key: WebTarget; label: string; kind: "web" }
-export type SendState = { state: "terkirim" | "terjadwal" | "draf" | "antre" | "gagal"; at: number; url?: string; error?: string; fix?: string }
+export type SendState = { state: "terkirim" | "terjadwal" | "draf" | "antre" | "gagal"; at: number; url?: string; error?: string; fix?: string; note?: string }
 
 export const WEB: { key: WebTarget; label: string; modes: Mode[] }[] = [
   { key: "tiktok", label: "TikTok", modes: ["now", "schedule", "draft"] },
@@ -103,7 +103,9 @@ export async function sendOne(pool: SessionPool, dest: Dest, media: { projectId:
     if (!file) throw new Error("Post ini belum punya video")
     const r = await postOnWeb(pool, dest.key, file, webJob(dest.key, text, mode, at, !media.video, choice), (ev) => onStep(`${ev?.phase || ""} ${ev?.pct ? ev.pct + "%" : ""}`.trim()))
     if (!r.ok) throw new Error(r.error || "gagal")
-    return { state: mode === "schedule" ? "terjadwal" : mode === "draft" ? "draf" : "terkirim", url: r.url || "", at: at || Date.now() }
+    // what the page could not do (Facebook web: no product tag, no music); the post itself is out
+    const note = [r.productNote, r.musicNote].filter(Boolean).join(" · ")
+    return { state: mode === "schedule" ? "terjadwal" : mode === "draft" ? "draf" : "terkirim", url: r.url || "", at: at || Date.now(), ...(note ? { note } : {}) }
   } catch (e) {
     const msg = String((e as Error).message || e)
     const advice: any = dest.kind === "web" ? ADVICE[dest.key].explainError(msg) : null
@@ -118,4 +120,4 @@ export async function pauseAfter(dest: Dest): Promise<void> {
   await sleep((a + Math.random() * (b - a)) * 1000)
 }
 
-export const stateText = (s?: SendState | null) => (!s ? "belum" : `${s.state}${s.at ? " " + new Date(s.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}${s.error ? " · " + s.error : ""}${s.fix ? " · " + s.fix : ""}`)
+export const stateText = (s?: SendState | null) => (!s ? "belum" : `${s.state}${s.at ? " " + new Date(s.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}${s.note ? " · " + s.note : ""}${s.error ? " · " + s.error : ""}${s.fix ? " · " + s.fix : ""}`)
