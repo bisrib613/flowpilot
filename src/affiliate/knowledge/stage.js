@@ -180,7 +180,7 @@ const LOOKS = {
   ads: {
     light: 'cinematic soft key light with a gentle rim light', camera: 'cinematic commercial look: a slow gliding point of view, shallow depth of field', chip: 'Iklan sinematik',
     style: 'high-end commercial photograph, art-directed, not an illustration',
-    settingFor: (c) => (onePlace(c.setting) || 'a real home') + ', art-directed: tidy, styled, colors that match the product',
+    settingFor: (c) => (onePlace(c.setting) || 'a real home') + ', art-directed: tidy, styled',
     speech: (lang) => 'Speech: a warm confident narrator, ' + (lang === 'English' ? 'natural English' : lang === 'Malaysia' ? 'native Malaysian accent' : 'native Indonesian accent') + ', natural intonation, unhurried, never shouting or hard-sell',
     say: (scene, line) => 'Narrator (off-screen, not lip-synced), warm and confident: "' + line + '"',
     music: 'a soft cinematic music bed kept low under the voice',

@@ -224,6 +224,14 @@ test("the place comes from the brain, a shop model never into the video", async 
   for (const silent of [true, false]) assert.ok(W.systemPrompt("Indonesia", silent).includes(G.PLACE_RULE))
   const ask = W.userPrompt(facts, { angle: "mirror", silent: true, duration: 10, character: true, images: ["a", "b"] })
   assert.ok(ask.CHARACTER && !("look" in ask))
+  // the place is the brain's: no palette, no fixed bedroom for what is worn, a kitchen product keeps its place, the light survives a ";"
+  assert.ok(!/cream|beige|taupe|uncluttered|simple background/i.test(G.PLACE_RULE + G.MIRROR_PLACE + G.ROOM_LOOK + G.MIRROR_LOOK))
+  assert.ok(!/Where:|bedroom/i.test(X.contextText(base)))
+  const pan = F.buildFacts({ url: "https://shopee.co.id/b-i.1.3", name: "Wajan Anti Lengket 24 cm", description: "", specs: [], variants: [], images: [], features: [] })
+  assert.match(X.contextText(X.fallbackContext(pan, {})), /Where: .*kitchen/)
+  const lit = W.normaliseScript({ ...raw, setting: "the mirror by the front door; a tiled wall; white ceiling light at night" }, facts, { angle: "mirror", silent: true, duration: 10 }).setting
+  const night = { ...base, setting: lit, _fromScript: true }
+  assert.ok(G.isRoom(night) && ST.stageFor("mirror", night, { talent: "dna" }).setting.includes("white ceiling light at night"))
 })
 
 test("post times stay inside the hours, evenly or by a gap, and go on the next day", () => {

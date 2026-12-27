@@ -518,7 +518,8 @@ export function normaliseScript(raw, facts, opts) {
   if (!cta.action) cta.action = 'the product rests in frame, hands still';
   scenes.forEach((s, i) => { s.n = i + 1; });
   const t = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-  const setting = t(raw && raw.setting).slice(0, 480).replace(/[\s.]+$/, '');
+  // onePlace (stage.js) keeps what stands before a ";": the light at the end of the line would be lost
+  const setting = t(raw && raw.setting).replace(/\s*;\s*/g, ', ').slice(0, 480).replace(/[\s.]+$/, '');
   return {
     ...keepOn,
     ...(raw && raw.sudut ? { sudut: String(raw.sudut).trim().slice(0, 80) } : {}),

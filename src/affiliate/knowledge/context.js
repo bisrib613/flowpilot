@@ -700,6 +700,7 @@ export const confirmType = (c) => Object.assign({}, c, { confirmed: true, source
 /** Compact text for the script prompt. */
 export function contextText(c, override) {
   if (!c) return '';
+  // what is worn can be filmed anywhere at home: a fixed "Where" put every garment in the same bedroom
   const v = voiceFor(c, override);
   return ['Product type: ' + c.type + (c.kind ? ' (' + c.kind + ')' : ''), 'Category: ' + c.category, 'For: ' + c.purpose,
     c.problem ? 'Problem it solves (the hook and the benefit scenes are about this): ' + c.problem : '',
@@ -708,7 +709,7 @@ export function contextText(c, override) {
     c.life && c.life.length ? 'Facts in daily life (say what a fact means in a normal day, never the spec-sheet wording): ' + c.life.join('; ') : '',
     c.notice && c.notice.length ? 'What you notice in the hand: ' + c.notice.join('; ') : '',
     c.varian ? 'Variant, a detail only (never the hook, the main benefit or the result): ' + c.varian : '',
-    'Real use (allowed actions): ' + c.actions.join('; '), 'Where: ' + c.setting, 'Who uses it: ' + c.user, 'Real size: ' + c.scale, c.body ? 'Worn or applied on: ' + c.body : '', 'Never show: ' + c.never.join('; '),
+    'Real use (allowed actions): ' + c.actions.join('; '), /^fashion/.test(c.category || '') ? '' : 'Where: ' + c.setting, 'Who uses it: ' + c.user, 'Real size: ' + c.scale, c.body ? 'Worn or applied on: ' + c.body : '', 'Never show: ' + c.never.join('; '),
     v ? 'Speaker (writes and says the VO): ' + v.persona + ', ' + (v.gender === 'male' ? 'male' : 'female') + ', ' + v.tone + ', ' + v.pace + ' pace. Register: ' + v.register : '',
     v && v.avoid.length ? 'Never say: ' + v.avoid.join('; ') : '',
     c.sensitive ? 'Sensitive category: ' + c.sensitive : ''].filter(Boolean).join('\n');
