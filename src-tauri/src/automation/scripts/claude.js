@@ -142,7 +142,8 @@
         const line = out.replace(/\(opens in [^)]*\)/gi, '').replace(/\u2019/g, "'").split('\n')
             .map(s => s.replace(/\s+/g, ' ').trim())
             .find(s => /out of (?:free )?messages|(?:hit|reached|exceeded) your [^.]{0,40}limit\b|(?:usage|message|session|weekly|5-hour) limit reached/i.test(s) && isRateLimitText(s));
-        return line ? line.slice(0, 200) : null;
+        if (line) return line.slice(0, 200);
+        return document.querySelector('[data-perf-overlay="message_limit_modal"]') ? 'Message limit reached' : null;
     };
 
     const findSubmitButton = () => {
@@ -548,6 +549,9 @@
             if ((alertErr || last?.querySelector?.('[data-testid*="error"], .text-danger-100, .text-danger-000')) && isRateLimitText(txt)) {
                 return { status: 'rate-limited', error: txt };
             }
+            // out of messages also comes as a short normal answer, with the banner or the dialog next to it
+            const said = txt.length < 300 && isRateLimitText(txt.replace(/\u2019/g, "'")) ? limitNotice() : null;
+            if (said) return { status: 'rate-limited', error: said };
             return {
                 status: 'complete',
                 signature: sig

@@ -18,7 +18,14 @@ export const PAGE_LIMIT = `(() => {
   if (document.body) walk(document.body);
   const line = out.replace(/\\(opens in [^)]*\\)/gi, '').replace(/\\u2019/g, "'").split('\\n').map((s) => s.replace(/\\s+/g, ' ').trim())
     .find((s) => s && new RegExp(${JSON.stringify(LIMIT_TEXT)}, 'i').test(s) && !(/approaching/i.test(s) && !/reached|exceeded/i.test(s)));
-  return line ? line.slice(0, 200) : ''; })()`
+  if (line) return line.slice(0, 200);
+  return document.querySelector('[data-perf-overlay="message_limit_modal"]') ? 'message limit reached' : ''; })()`
+
+/** Claude also says it as a normal answer ("You've hit your limit for Claude messages. Resets at 6:10 PM."). */
+export function limitReply(answer: string): string {
+  const s = answer.replace(/\u2019/g, "'").replace(/[\uE000-\uF8FF]/g, "").replace(/\s+/g, " ").trim()
+  return s.length < 300 && !s.includes("{") && new RegExp(LIMIT_TEXT, "i").test(s) ? s : ""
+}
 
 const HOUR = 3600000
 

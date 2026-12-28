@@ -16,7 +16,7 @@ const L = load("src/affiliate/limits.ts")
 
 const text = (nodeValue) => ({ nodeType: 3, nodeValue })
 const el = (tag, kids, skipped = false) => ({ nodeType: 1, tagName: tag.toUpperCase(), childNodes: kids.map((k) => (typeof k === "string" ? text(k) : k)), matches: () => skipped })
-const read = (...kids) => new Function("document", `return ${L.PAGE_LIMIT}`)({ body: el("body", kids) })
+const read = (...kids) => new Function("document", `return ${L.PAGE_LIMIT}`)({ body: el("body", kids), querySelector: () => null })
 
 test("Claude's banner is read across its link, and its dialog too", () => {
   const banner = el("div", [el("span", ["You are out of free ", el("a", ["messages", el("span", ["(opens in new tab)"])]), " until 6:10 PM"])])
@@ -29,6 +29,14 @@ test("a prompt, a chat title or a warning is not a limit", () => {
   assert.equal(read(el("div", ["out of free messages until 6:10 PM"], true), el("p", ["Afternoon"])), "")
   assert.equal(read(el("p", ["Approaching your usage limit: 4 messages left"])), "")
   assert.match(L.PAGE_LIMIT, /contenteditable/)
+})
+
+test("the limit said as a normal answer is not taken as the answer", () => {
+  assert.equal(L.limitReply("\ue08f\nYou\u2019ve hit your limit for Claude messages. Resets at 6:10 PM."), "You've hit your limit for Claude messages. Resets at 6:10 PM.")
+  assert.equal(L.limitReply('{"hook":"kamu sudah hit your limit"}'), "")
+  assert.equal(L.limitReply("Kaos ini adem dipakai seharian."), "")
+  const e = new L.LimitError("Claude web", "You've hit your limit for Claude messages. Resets at 6:10 PM.")
+  assert.deepEqual([new Date(e.until).getHours(), new Date(e.until).getMinutes()], [18, 11])
 })
 
 test("the reset time is the next time the clock shows it", () => {

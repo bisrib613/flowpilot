@@ -2,7 +2,7 @@
 // Selectors were checked on the live pages (docs/rencana-affiliate.md, Lampiran A). Every request starts a new chat,
 // attaches the product photos, pastes the prompt, sends, waits until the answer stops growing, and reads it back.
 import type { BrowserService, SessionPool } from "./browser"
-import { LimitError, PAGE_LIMIT } from "./limits"
+import { LimitError, PAGE_LIMIT, limitReply } from "./limits"
 
 export type WebBrain = "claudeweb" | "chatgptweb" | "geminiweb" | "aistudio"
 
@@ -270,6 +270,8 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
       `return { busy: !!(${d.busy}), n: ${d.count}, text: (() => { ${d.read} })() || '', limit: ${PAGE_LIMIT} };`)
     if (state.limit && !state.busy && state.n <= n0) throw new LimitError(d.label, state.limit)
     if (state.n > n0 && !state.busy && state.text.trim()) {
+      const said = limitReply(state.text)
+      if (said) throw new LimitError(d.label, said)
       same = state.text === text ? same + 1 : 0
       text = state.text
       // stopped growing for ~3 s
