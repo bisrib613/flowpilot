@@ -180,6 +180,7 @@ pub(crate) fn is_rate_limit_error(message: &str) -> bool {
         "you have reached your",
         "you've hit the",
         "you've hit your",
+        "you hit your",
         "you have exceeded your",
         "exceeded your message limit",
         "message limit reached",
@@ -188,7 +189,7 @@ pub(crate) fn is_rate_limit_error(message: &str) -> bool {
         "weekly limit reached",
         "5-hour limit reached",
         "out of free messages",
-        "out of messages until",
+        "out of messages",
         "limit will reset",
         "limit resets",
         "too many requests",
@@ -945,6 +946,13 @@ mod tests {
             "You have exceeded your message limit. Your message limit will reset at 8:00 PM."
         ));
         assert!(is_rate_limit_error("5-hour limit reached · resets 2:00 PM"));
+        // the banner and the dialog of a free Claude account, as shown on 28 Dec 2026
+        assert!(is_rate_limit_error(
+            "You are out of free messages until 6:10 PM"
+        ));
+        assert!(is_rate_limit_error(
+            "You hit your 5-hour message limit. It resets at 6:10 PM, or you can upgrade for higher limits."
+        ));
         assert!(is_rate_limit_error("HTTP 429 Too Many Requests"));
         assert!(is_rate_limit_error(
             "Due to unexpected capacity constraints, Claude is unable to respond."

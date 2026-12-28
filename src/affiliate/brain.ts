@@ -5,10 +5,11 @@
 import { invoke } from "@tauri-apps/api/core"
 import type { SessionPool } from "./browser"
 import { extractJson } from "./json"
+import { LimitError } from "./limits"
 import type { BrainAnswer, BrainRequest } from "./knowledge"
 import type { AffiliateSettings, KeyKind, TextProvider } from "./settings"
 import { PROVIDER_KEY, TEXT_PROVIDERS } from "./settings"
-import { PROFILE_OUT, WEB_BRAINS, askWeb, webBrainLabel, webBrainService, type WebBrain } from "./webBrains"
+import { PROFILE_OUT, WEB_BRAINS, askWeb, webBrainService, type WebBrain } from "./webBrains"
 
 const isWeb = (k: string): k is WebBrain => (WEB_BRAINS as string[]).includes(k)
 export const providerName = (k: string) => (TEXT_PROVIDERS.find(([v]) => v === k) || [k, k])[1]
@@ -59,8 +60,8 @@ async function askOnce(deps: BrainDeps, kind: TextProvider, req: BrainRequest & 
       } catch (e) {
         const msg = String((e as Error).message || e)
         const rotateOk = kind !== "geminiweb" || s.gemSwitch
-        if (rotateOk && PROFILE_OUT.test(msg) && (await deps.pool.rotate(svc))) {
-          deps.log?.(`${webBrainLabel(kind)}: ${msg} → next profile`)
+        if (rotateOk && PROFILE_OUT.test(msg) && (await deps.pool.rotate(svc, e instanceof LimitError ? e.until : undefined))) {
+          deps.log?.(`${msg} → next profile`)
           continue
         }
         throw e

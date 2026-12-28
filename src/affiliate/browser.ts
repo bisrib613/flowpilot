@@ -19,12 +19,20 @@ export type ProfilePrefs = Partial<Record<string, string>>
 
 export class SessionPool {
   private sessions = new Map<BrowserService, Session>()
-  private skipped = new Map<BrowserService, Set<string>>()
+  /** profiles that are used up, and until when (Infinity: until Flowpilot restarts) */
+  private skipped = new Map<BrowserService, Map<string, number>>()
   /** profiles held by another automation task right now (not used up: tried again after a wait) */
   private busy = new Map<BrowserService, Set<string>>()
   private profiles = new Map<BrowserService, Promise<ProfileRow[]>>()
 
   constructor(private prefs: () => ProfilePrefs, private excluded: () => string[] = () => []) {}
+
+  private skippedNow(service: BrowserService): Map<string, number> {
+    const skip = this.skipped.get(service) || new Map<string, number>()
+    skip.forEach((until, id) => { if (until <= Date.now()) skip.delete(id) })
+    this.skipped.set(service, skip)
+    return skip
+  }
 
   async profilesOf(service: BrowserService): Promise<ProfileRow[]> {
     if (!this.profiles.has(service)) {
@@ -38,7 +46,7 @@ export class SessionPool {
   /** The profile to use now: the chosen one first, then the others; ones that hit a limit are skipped. */
   async nextProfile(service: BrowserService): Promise<ProfileRow> {
     const list = await this.profilesOf(service)
-    const skip = this.skipped.get(service) || new Set<string>()
+    const skip = this.skippedNow(service)
     const busy = this.busy.get(service) || new Set<string>()
     const open = list.filter((p) => !skip.has(p.id) && !busy.has(p.id))
     if (!list.length) throw new Error(`No ${service} profile in Flowpilot yet.`)
@@ -67,25 +75,22 @@ export class SessionPool {
     return this.prefs()[key]
   }
 
-  /** The current profile hit a limit / needs login: close it and mark it; returns whether another profile is left. */
-  async rotate(service: BrowserService): Promise<boolean> {
+  /** The current profile hit a limit / needs login: close it and mark it (until its limit resets); returns whether another profile is left. */
+  async rotate(service: BrowserService, until = Infinity): Promise<boolean> {
     const s = this.sessions.get(service)
     if (s) {
-      const skip = this.skipped.get(service) || new Set<string>()
-      skip.add(s.profileId)
-      this.skipped.set(service, skip)
+      this.skippedNow(service).set(s.profileId, until)
       await this.close(service)
     }
     const list = await this.profilesOf(service)
-    const skip = this.skipped.get(service) || new Set<string>()
+    const skip = this.skippedNow(service)
     return list.some((p) => !skip.has(p.id))
   }
 
   /** Marks a profile as used up for this run (Flow credits gone); returns whether another profile is left. */
   async skip(service: BrowserService, profileId: string): Promise<boolean> {
-    const skip = this.skipped.get(service) || new Set<string>()
-    skip.add(profileId)
-    this.skipped.set(service, skip)
+    const skip = this.skippedNow(service)
+    skip.set(profileId, Infinity)
     const list = await this.profilesOf(service)
     return list.some((p) => !skip.has(p.id))
   }
@@ -95,7 +100,7 @@ export class SessionPool {
     const busy = this.busy.get(service) || new Set<string>()
     busy.add(profileId)
     this.busy.set(service, busy)
-    const skip = this.skipped.get(service) || new Set<string>()
+    const skip = this.skippedNow(service)
     return (await this.profilesOf(service)).some((p) => !skip.has(p.id) && !busy.has(p.id))
   }
 
