@@ -212,7 +212,7 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
               {select("promptFormat", "Prompt format", PROMPT_FORMATS)}
               {number("maxRetries", "Retries when the image check fails", 0, 5)}
               <Select label="Longest clip of your Flow account" value={s.flowAccountMax} options={[[15, "15 sec (Pro)"], [10, "10 sec"], [8, "8 sec"]]} note="Lowered by itself when Flow does not offer the length." onChange={(v) => update("flowAccountMax", v)} />
-              <Select label="Start profile" value={activeFlow.some((p) => p.id === s.profiles.flow) ? s.profiles.flow || "" : ""} disabled={!activeFlow.length} options={flowProfiles.length === 0 ? [["", "No Google Flow profiles"]] : activeFlow.length === 0 ? [["", "All Flow profiles excluded"]] : [["", `${activeFlow[0].name} (first)`], ...activeFlow.slice(1).map((p) => [p.id, p.name] as const)]} onChange={(v) => update("profiles", { ...s.profiles, flow: v || undefined })} />
+              <Select label="Start profile" value={activeFlow.slice(1).find((p) => p.id === s.profiles.flow)?.id || ""} disabled={!activeFlow.length} options={flowProfiles.length === 0 ? [["", "No Google Flow profiles"]] : activeFlow.length === 0 ? [["", "All Flow profiles excluded"]] : [["", `${activeFlow[0].name} (first)`], ...activeFlow.slice(1).map((p) => [p.id, p.name] as const)]} onChange={(v) => update("profiles", { ...s.profiles, flow: v || undefined })} />
             </div>
             <div className="row">
               <span className="name-block"><strong>Exclude profiles</strong><span>{activeFlow.length} active, {flowProfiles.length - activeFlow.length} excluded</span></span>
@@ -321,7 +321,7 @@ export default function AffiliateSettings({ accounts }: { accounts: Account[] })
         <span className="hint">On a limit or a sign-in request, the next profile of the same service takes over. The Flow profile is set in Generator.</span>
         <div className="two">
           {PROFILE_SERVICES.map(([service, label]) => profileSelect(service, label))}
-          <Select label="Other stores" value={s.profiles.shop || ""} options={[["", "Same as Shopee"], ...shopOptions]} onChange={(v) => update("profiles", { ...s.profiles, shop: v || undefined })} />
+          <Select label="Other stores" value={shopOptions.find(([id]) => id === s.profiles.shop)?.[0] || ""} options={[["", "Same as Shopee"], ...shopOptions]} onChange={(v) => update("profiles", { ...s.profiles, shop: v || undefined })} />
         </div>
       </>
     ),
