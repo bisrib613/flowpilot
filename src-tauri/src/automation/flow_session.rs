@@ -192,7 +192,7 @@ pub(super) fn duration_matches_expected(
     if model.to_ascii_lowercase().contains("omni") {
         if let Some(cost) = shown_cost.filter(|&c| c > 0) {
             let expected_cost =
-                super::bulk_project::estimate_bulk_video_credits(model, quality, Some(target_duration));
+                super::bulk_project::estimate_flow_clip_credits(model, quality, Some(target_duration));
             if cost != expected_cost {
                 return false;
             }
@@ -270,7 +270,7 @@ where
     }
 
     let expected_cost =
-        super::bulk_project::estimate_bulk_video_credits(model, quality, Some(target_duration));
+        super::bulk_project::estimate_flow_clip_credits(model, quality, Some(target_duration));
     Err(failed(format!(
         "Flow step duration({target_duration}s): verification mismatch (shown={shown_secs:?}s, live_cost={shown_cost:?}, expected_cost={expected_cost})"
     )))

@@ -101,9 +101,9 @@ async function productUrl(url: string): Promise<string> {
 
 /** Reads the product behind `url` → Affiauto's reading shape ({ name, description, specs, variants, images, … }). */
 export async function readProduct(pool: SessionPool, url: string, log: (s: string) => void = () => undefined, signal?: AbortSignal): Promise<PageReading> {
-  if (!/^https?:\/\//i.test(url)) throw new Error("Link produk harus diawali https://")
+  if (!/^https?:\/\//i.test(url)) throw new Error("A product link starts with https://")
   const svc = await resolveReaderService(pool, url)
-  log("membuka halaman produk…")
+  log("opening the product page…")
   const page = await productUrl(url)
   // a new session opens on the page itself; opening it again would load (and count) the link twice
   const had = !!pool.current(svc)
@@ -111,10 +111,10 @@ export async function readProduct(pool: SessionPool, url: string, log: (s: strin
   if (had) await pool.eval(svc, `location.assign(${JSON.stringify(page)}); return true;`)
   await sleep(1200)
   await settle(pool, svc, signal)
-  log("membaca data produk…")
+  log("reading the product…")
   const readOnce = async () => {
     const data = await pool.eval<PageReading | null>(svc, READ_PRODUCT_PAGE, 50)
-    if (!data) throw new Error("Halaman produk tidak bisa dibaca")
+    if (!data) throw new Error("The product page could not be read")
     return data
   }
   // a page that switched product without reloading still shows parts of the old one: read until two readings agree
@@ -126,9 +126,9 @@ export async function readProduct(pool: SessionPool, url: string, log: (s: strin
     last = next
   }
   if (last.blocked) {
-    throw new Error(`Marketplace meminta login/verifikasi. Buka profil ${svc} di Flowpilot, login atau selesaikan verifikasinya di halaman itu, lalu ambil data lagi.`)
+    throw new Error(`The shop asks you to sign in or verify. Open the ${svc} profile in Flowpilot, finish it on that page, then click Retry.`)
   }
-  if (!last.name && !last.description) throw new Error("Data produk tidak ditemukan di halaman ini")
+  if (!last.name && !last.description) throw new Error("No product was found on this page")
   last.pageUrl = await pool.eval<string>(svc, "return location.href;").catch(() => url)
   last.url = url
   return last
@@ -152,14 +152,14 @@ export async function fetchPhotos(urls: string[], n = 3): Promise<string[]> {
 export async function huntProducts(pool: SessionPool, market: string, keyword: string, log: (s: string) => void = () => undefined): Promise<any[]> {
   const url = searchUrl(market, keyword)
   const svc = await resolveReaderService(pool, url)
-  log("membuka pencarian…")
+  log("opening the search…")
   await pool.session(svc, url)
   await pool.eval(svc, `location.assign(${JSON.stringify(url)}); return true;`)
   await sleep(1500)
   await settle(pool, svc)
   const data = await pool.eval<{ items: any[]; wall?: string } | null>(svc, searchPageCode(market, 40), 55)
-  if (!data) throw new Error("Halaman pencarian tidak bisa dibaca")
-  if (data.wall) throw new Error(`Marketplace ${data.wall === "login" ? "minta login" : "minta verifikasi"} sebelum menampilkan hasil. Buka profil ${svc} di Flowpilot dan selesaikan dulu.`)
-  if (!data.items.length) throw new Error("Tidak ada produk yang terbaca di hasil pencarian. Coba kata kunci lain.")
+  if (!data) throw new Error("The search page could not be read")
+  if (data.wall) throw new Error(`The shop asks you to ${data.wall === "login" ? "sign in" : "verify"} before it shows results. Open the ${svc} profile in Flowpilot and finish it first.`)
+  if (!data.items.length) throw new Error("No product was found in the results. Try another keyword.")
   return data.items
 }

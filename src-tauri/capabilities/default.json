@@ -121,6 +121,7 @@
     "allow-autostart-status",
     "allow-set-autostart",
     "allow-get-activity-logs",
+    "allow-affiliate-log",
     "allow-clear-activity-logs"
   ]
 }

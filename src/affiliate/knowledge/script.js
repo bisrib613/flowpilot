@@ -1,46 +1,30 @@
 // The script stage: the text AI fills a JSON story for one product; the extension checks every line (checks.js) and
 // asks for a rewrite of only the lines that failed, with the reason. Two failed rewrites leave the scene for the user.
 import { factsText } from './facts.js';
-import { checkScript, usedLineFindings, contradictFindings, downTalk, nearOf, sizeAdvice, motionFindings, choreoFindings } from './checks.js';
+import { checkScript, usedLineFindings, contradictFindings, downTalk, nearOf, sizeAdvice, motionFindings } from './checks.js';
 import { salesPrompt } from './sales.js';
 import { spokenCta, ctaScreen, CTA_ORDER } from './caption.js';
 import { contextText } from './context.js';
-import { timeline, speechSeconds, splitSeconds, scenesPerClip, MIN_CLIP, WORDS_PER_SECOND } from './flowprompts.js';
-import { isSpoken, speakerFor, mirrorAction } from './stage.js';
+import { timeline, speechSeconds, WORDS_PER_SECOND } from './flowprompts.js';
+import { isSpoken, speakerFor, mirrorAction, HIJAB_SCRIPT } from './stage.js';
 import { angleScript, angleTalent, isRotating, ANGLE_INFO } from './angles.js';
 import { stripTags } from './voices.js';
-import { PLACE_RULE, MIRROR_PLACE } from './sets.js';
 
 export const FUNCS = ['hook', 'konteks', 'reveal', 'bukti', 'poin', 'ragu', 'kesan', 'cta'];  // konteks/kesan: older scripts only
 
 /**
- * The beats of a video by its length: about 3 s a scene up to 20 s (10 s = 3 scenes, 15 s = 5, 20 s = 6), a little over
- * 4 s in longer videos (30 s = 7). They are counted per clip (o.clipMax), so no scene runs across two clips. A guide,
- * never a formula: the angle may set its own order.
- * fn = the function key the rest of the app knows (checks, labels, speech mix); time = where it sits.
+ * The beats of a video by its length (the user's affiliate structure): 15 s = 5 scenes, one visual goal each, one
+ * thing the viewer remembers; 20 s = 6 scenes, room for the situation and a real demonstration. A guide, never a
+ * formula: the angle may set its own order, and the opening may start straight in the product's best moment.
+ * fn = the function key the rest of the extension knows (checks, labels, speech mix); time = where it sits.
  */
-const BEAT_GOAL = { hook: 'the first shot (THE FIRST 3 SECONDS)', ragu: 'a shot that shows the fact answering the buyer doubt', cta: 'the last shot, the closing said over it' };
-/** The clips of a video and the scenes of each. opts: { clipMax, perScene: every scene is its own clip } */
-export function clipPlan(duration, opts) {
-  const o = opts || {}, d = Math.max(MIN_CLIP, Math.round(Number(duration) || 20));
-  const clips = splitSeconds(d, o.clipMax || 10);
-  let per = scenesPerClip(clips);
-  if (o.perScene) {
-    const n = Math.max(2, Math.min(per.reduce((a, x) => a + x, 0), Math.floor(d / MIN_CLIP)));
-    return { clips: [d], per: [n] };
-  }
-  return { clips, per };
-}
-/** [[fn, time, goal]] */
-function baseBeats(duration, opts) {
-  const { clips, per } = clipPlan(duration, opts), n = per.reduce((a, x) => a + x, 0), d = clips.reduce((a, x) => a + x, 0);
-  const mid = n <= 2 ? [] : n === 3 ? ['reveal'] : n === 4 ? ['reveal', 'poin'] : d >= 30 && n >= 6 ? ['reveal', ...Array(n - 5).fill('bukti'), 'poin', 'ragu'] : ['reveal', ...Array(n - 4).fill('bukti'), 'poin'];
-  const fns = ['hook', ...mid, 'cta'], sec = (x) => Math.round(x * 10) / 10;
-  let i = 0, from = 0;
-  const out = [];
-  clips.forEach((c, p) => { for (let k = 0; k < per[p]; k++, i++) out.push([fns[i], sec(from + (c * k) / per[p]) + '-' + sec(from + (c * (k + 1)) / per[p]) + 's', BEAT_GOAL[fns[i]] || 'the next shot of the form']); from += c; });
-  return out;
-}
+const BEATS = {
+  10: [['hook', '0-3s', 'the first shot (THE FIRST 3 SECONDS)'], ['reveal', '3-7s', 'the next shot of the form'], ['cta', '7-10s', 'the last shot, the closing said over it']],
+  15: [['hook', '0-3s', 'the first shot (THE FIRST 3 SECONDS)'], ['reveal', '3-6s', 'the next shot of the form'], ['bukti', '6-10s', 'the next shot of the form'], ['poin', '10-13s', 'the next shot of the form'], ['cta', '13-15s', 'the last shot, the closing said over it']],
+  20: [['hook', '0-3s', 'the first shot (THE FIRST 3 SECONDS)'], ['reveal', '3-6s', 'the next shot of the form'], ['bukti', '6-9s', 'the next shot of the form'], ['bukti', '9-13s', 'the next shot of the form'], ['poin', '13-17s', 'the next shot of the form'], ['cta', '17-20s', 'the last shot, the closing said over it']],
+  30: [['hook', '0-3s', 'the first shot (THE FIRST 3 SECONDS)'], ['reveal', '3-7s', 'the next shot of the form'], ['bukti', '7-11s', 'the next shot of the form'], ['bukti', '11-16s', 'the next shot of the form'], ['poin', '16-21s', 'the next shot of the form'], ['ragu', '21-26s', 'a shot that shows the fact answering the buyer doubt'], ['cta', '26-30s', 'the last shot, the closing said over it']],
+  60: [['hook', '0-3s', 'the first shot (THE FIRST 3 SECONDS)'], ['reveal', '3-8s', 'the next shot of the form'], ['bukti', '8-14s', 'the next shot of the form'], ['bukti', '14-24s', 'the next shot of the form'], ['poin', '24-34s', 'the next shot of the form'], ['ragu', '34-44s', 'a shot that shows the fact answering the buyer doubt'], ['poin', '44-54s', 'the next shot of the form'], ['cta', '54-60s', 'the last shot, the closing said over it']]
+};
 // the shapes of real affiliate videos (TikTok research 2026-12): the form decides what the shots show, never a fixed
 // row of story jobs (hook, context, reveal, demo, impression, cta made every script sound like the same ad)
 const FORMS = {
@@ -75,7 +59,7 @@ const SHOTS = {
   'fashion pria': FASHION_SHOTS,
   'perawatan wajah': FACE_SHOTS,
   makeup: FACE_SHOTS,
-  'perawatan tubuh': 'the bottle or pack held close toward the lens at a desk or in a parked car, the shots calm and close while the talk carries where and when it is used; lotion-like products: the texture on the hand, then on the skin',
+  'perawatan tubuh': 'the bottle or pack held close toward the lens at a desk, by a window or in a parked car, the shots calm and close while the talk carries where and when it is used; lotion-like products: the texture on the hand, then on the skin',
   elektronik: GADGET_SHOTS,
   'gadget aksesori': GADGET_SHOTS,
   'makanan & minuman': 'the pack held to the lens on the front camera, opened, a bite or a sip in the next shot, the face while chewing; two or three shots per item, the talk names the flavour from FACTS as it is eaten'
@@ -85,6 +69,7 @@ export function shotsOf(category) {
   const seen = SHOTS[String(category || '').toLowerCase()];
   return seen ? { seen, rule: 'Real videos of this category are filmed like this: plan the shots this way inside the form and the beats, and the talk names what is on screen in that same shot.' } : null;
 }
+const beatKey = (duration) => { const d = Number(duration) || 20; return d <= 10 ? 10 : d <= 15 ? 15 : d <= 20 ? 20 : d <= 30 ? 30 : 60; };
 // The order of shots per format, as affiliate creators film it (TikTok frame sheets of each format, 2026-12-24;
 // AI-made and seller ads left out). Each step: [fn, label shown in the panel, what the shot is]. fn stays one of FUNCS
 // (the extension uses it for the voice and the checks); the label and the shot come from the format, so a try-on is
@@ -111,13 +96,13 @@ const STEPS = {
   tryon: { open: ['hook', 'Diangkat ke kamera', 'the person in their own clothes holds the item up to the camera'], mid: [['bukti', 'Dipakai', 'worn in the same spot, the whole look'], ['poin', 'Putar', 'a slow turn to the side and the back'], ['poin', 'Detail #', 'one part pulled toward the camera or the fabric up close', '+'], ['reveal', 'Varian lain', 'another colour or way to wear it', '?']], end: ['Look lengkap', 'the whole look, a step toward the camera', 'the whole look, a step toward the camera'] },
   flatlay: { open: ['hook', 'Digelar', 'the item laid out from straight above, hands only'], mid: [['poin', 'Detail #', 'the hands show one part', '+']], end: ['Dilipat', 'the item folded or laid out whole', 'the hands fold the item or lay it out whole'] },
   seminar: { open: ['hook', 'Pembicara', 'the speaker in front of the room holds up the product'], mid: [['bukti', 'Demo #', 'one step shown to the room', '+'], ['ragu', 'Tanya peserta', 'a question from the room answered', '?']], end: ['Penutup', 'the speaker sums up', 'the speaker holds the product up to the room'] },
-  grwm: { open: ['hook', 'Muka polos', 'at the mirror or the front camera, the bare face and the products of today held to the lens'], mid: [['bukti', 'Langkah lain', '{other}', '?'], ['bukti', 'Pakai produk ini', 'THIS product held to the lens and named, then put on, the longest step', '+'], ['poin', 'Hasilnya', 'the result close to the camera, a turn of the head']], end: ['Look jadi', 'the finished look, THIS product held up beside the face', 'the finished look, THIS product held up beside the face, a small smile'] },
+  grwm: { open: ['hook', 'Muka polos', 'at the mirror or the front camera by a window, the bare face and the products of today held to the lens'], mid: [['bukti', 'Langkah lain', '{other}', '?'], ['bukti', 'Pakai produk ini', 'THIS product held to the lens and named, then put on, the longest step', '+'], ['poin', 'Hasilnya', 'the result close to the camera, a turn of the head']], end: ['Look jadi', 'the finished look, THIS product held up beside the face', 'the finished look, THIS product held up beside the face, a small smile'] },
   balaskomen: { open: ['hook', 'Komentarnya', 'the comment on screen, read out to the camera'], mid: [['bukti', 'Jawab', 'the answer shown with the product'], ['poin', 'Buktinya', 'one proof per shot', '+']], end: ['Penutup', 'a last word to the person who asked', 'face to the camera with the product, pointing at it'] },
   spill: { open: ['hook', 'Dipegang', 'the product held in one hand against a plain wall, its front to the lens, the reaction as screen text'], mid: [['poin', 'Diputar #', 'the same hand turns it to show the side, the back or the label', '+']], end: ['Depan lagi', 'the front to the lens again', 'the front of the product to the lens again, the hand still'] },
 };
 // More step plans of a format: the same tags in the same order (the checks and the voice read the tags), other
-// shots and labels. Every video takes one of them by chance (nothing is remembered); the videos of one
-// request take different ones. '{other}' = the GRWM step chosen for the video (grwmPick).
+// shots and labels. Videos made one after the other take the next plan (store.nextTurn), so the same format never
+// gives the same five scenes twice in a row. '{other}' = the GRWM step chosen for the video (grwmPick).
 const ALT_STEPS = {
   grwm: [
     { open: ['hook', 'Masih baju rumah', 'still in home clothes at the mirror or the front camera, THIS product held up (on its hanger, in its pack), where they are going said at once'], mid: [['bukti', 'Siapin yang lain', '{other}', '?'], ['bukti', 'Produk ini', 'THIS product put on or used and named, the longest step, one fact from FACTS said while doing it', '+'], ['poin', 'Dicek di cermin', 'one part of THIS product checked close in the mirror (a part, a material or a size from FACTS)']], end: ['Siap jalan', 'bag or keys picked up, one last look, THIS product in view', 'bag on the shoulder, one last look in the mirror, THIS product in view'] },
@@ -146,11 +131,11 @@ const ALT_STEPS = {
 export const planCount = (angle) => (STEPS[angle] ? 1 + ((ALT_STEPS[angle] || []).length) : 1);
 const stepsOf = (angle, plan) => { const n = planCount(angle), k = ((Number(plan) || 0) % n + n) % n; return k ? ALT_STEPS[angle][k - 1] : STEPS[angle]; };
 
-// The story of one video: picked by chance, another one for each video of a request, so the same format and the same
+// The story of one video: another one for each video made (store.nextTurn), so the same format and the same
 // product type are told from another real situation each time, not the template of the format.
 export const STORIES = [
   ['buru-buru', 'running late: told in a hurry, what the product saves in that hurry'],
-  ['dipuji', 'someone close (a coworker, a sister, a friend) noticed it or asked about it; retold to the camera'],
+  ['salahkira', 'they guessed wrong about one thing before it came (thought it would be X); one fact from FACTS showed otherwise'],
   ['pertama', 'the first time trying it, today: the reactions as they happen'],
   ['ganti', 'it replaced the old one they had; one thing that annoyed them about the old one, then how this one is'],
   ['ditanya', 'followers asked about it in the comments; this video answers one of them'],
@@ -158,16 +143,16 @@ export const STORIES = [
   ['acara', 'a specific occasion coming up (kondangan, interview, arisan, mudik, liburan, acara kantor): getting it done for that'],
   ['seminggu', 'after a week of use: the one small thing they only noticed after using it a while (only what FACTS support)'],
   ['hampir', 'they almost bought another one; the one fact that made them pick this'],
-  ['rumah', 'someone else at home uses it too (a partner, a kid, a parent): how it goes in that house'],
+  ['tempat', 'one concrete place in their own day where it is used or kept (said: where, when)'],
   ['harga', 'the price surprised them for what it is (only with the SALES block)', 'sales']
 ];
-/** The story of a video: turn = any number; a price story only with SALES. → [key, how] */
+/** The story of a video: turn = store.nextTurn('story'); a price story only with SALES. → [key, how] */
 export function storyPick(turn, o) {
   const list = STORIES.filter((s) => s[2] !== 'sales' || (o && o.sales));
   return list[((Number(turn) || 0) % list.length + list.length) % list.length];
 }
 // GRWM: where the person is going and the other getting-ready step of this video (never hair: it was the step every
-// GRWM script wrote)
+// GRWM script wrote; a person in a hijab never gets one anyway)
 const GRWM_PLACES = ['kerja ke kantor', 'kondangan teman', 'kuliah pagi', 'meeting online', 'jalan ke mall', 'arisan', 'jemput anak sekolah', 'interview kerja', 'nongkrong sore', 'acara keluarga', 'presentasi di kantor', 'nonton bioskop'];
 const GRWM_STEPS = [
   ['parfum', /parfum|perfume|eau de|body mist|cologne/i, 'a spray of perfume on the wrist and the neck, the bottle held to the lens first'],
@@ -181,10 +166,10 @@ const GRWM_STEPS = [
   ['anting', /anting|earring|kalung|necklace|bros|brooch/i, 'small earrings or a brooch put on'],
   ['kacamata', /kacamata|glasses|eyewear/i, 'glasses wiped and put on']
 ];
-/** The place and the other step of a GRWM video: turn = any number; name = the product (its own kind is skipped). */
-export function grwmPick(turn, name) {
-  const t = Number(turn) || 0;
-  const steps = GRWM_STEPS.filter((s) => !s[1].test(String(name || '')));
+/** The place and the other step of a GRWM video: turn = store.nextTurn('grwm'); name = the product (its own kind is skipped). */
+export function grwmPick(turn, name, opts) {
+  const t = Number(turn) || 0, o = opts || {};
+  const steps = GRWM_STEPS.filter((s) => !s[1].test(String(name || ''))).concat(o.hijab ? [['peniti', null, 'the hijab pinned neatly with a brooch at the chin']] : []);
   const st = steps[(t * 7 + 3) % steps.length];
   return { place: GRWM_PLACES[t % GRWM_PLACES.length], key: st[0], step: st[2] + ', then on' };
 }
@@ -201,8 +186,8 @@ function fitSteps(mid, k) {
   return out.map((x) => { const n = (nth[x[1]] = (nth[x[1]] || 0) + 1); return [x[0], all[x[1]] > 1 ? x[1].replace('#', n) : x[1].replace(/\s*#/, ''), x[2]]; });
 }
 /** The beats for a duration: [{ fn, time, goal }], with the format's own steps when the angle has them (+ step label). */
-export const beatsFor = (duration, angle, plan, other, clip) => {
-  const base = baseBeats(duration, clip), S = STEPS[angle] ? stepsOf(angle, plan) : null;
+export const beatsFor = (duration, angle, plan, other) => {
+  const base = BEATS[beatKey(duration)], S = STEPS[angle] ? stepsOf(angle, plan) : null;
   if (!S) return base.map(([fn, time, goal]) => ({ fn, time, goal }));
   const mid = fitSteps(S.mid, base.length - 2);
   const all = [S.open, ...mid, ['cta', S.end[0], S.end[1]]];
@@ -213,8 +198,8 @@ export const beatsFor = (duration, angle, plan, other, clip) => {
 export const endShotOf = (angle, plan) => (STEPS[angle] ? stepsOf(angle, plan).end[2] : 'the product rests in frame, hands still');
 
 /** Scenes for a duration (the closing scene included): 15 s = 5, 20 s = 6. */
-export function sceneCount(duration, clip) {
-  return baseBeats(duration, clip).length;
+export function sceneCount(duration) {
+  return BEATS[beatKey(duration)].length;
 }
 
 // openings seen in affiliate videos with high views (who needs it, the problem, a surprised question, the result already
@@ -229,7 +214,7 @@ const HOOK_TYPES = ['sebut produk', 'ajak lihat', 'sebelum-sesudah', 'tantangan'
  */
 const LANGS = {
   Indonesia: {
-    native: 'Think and write straight in casual spoken Indonesian, the way affiliate creators talk in their TikTok videos (aku for the speaker; the viewers are kalian or kamu, kalian more often; the product is often called dia or ini; particles tuh, sih, kan, dong, nah, aja allowed but not in every sentence). Never draft in English and translate: translated Indonesian is stiff. Say "punya" not "memiliki", "bisa" not "dapat", "buat" not "untuk" when talking, "kamu" never "Anda"; never "ini adalah", "merupakan", "adalah sebuah", "sangat" before every adjective, chains of di- passives, or English word order ("produk ini adalah sebuah rak yang dapat digunakan untuk ...").',
+    native: 'Think and write straight in casual spoken Indonesian, the way affiliate creators talk in their TikTok videos (aku for the speaker; the viewers are kalian or kamu, kalian more often; the product is often called dia or ini; particles tuh, sih, kan, dong, nah, aja allowed but not in every sentence). Never draft in English and translate: translated Indonesian is stiff. Say "punya" not "memiliki", "bisa" not "dapat", "buat" not "untuk" when talking, "kamu" never "Anda"; never "ini adalah", "merupakan", "adalah sebuah", "sangat" before every adjective, chains of di- passives, or English word order ("produk ini adalah sebuah rak yang dapat digunakan untuk ..."). Say "aku pake", "aku paduin", never the written ku- forms (kupakai, kupadukan) or -ku on every noun.',
     everyday: 'pakai, bikin, gak, udah, cuma, kayak',
     abbr: 'yg, dgn, utk, bgt',
     speakerEx: 'a young mother talks about "si kecil", a man 25-35 talks plainly about fit and fabric',
@@ -275,9 +260,9 @@ export function systemPrompt(lang, silent) {
   return [
     'You write short affiliate video scripts for TikTok Shop, Shopee Video, Reels and Shorts, the way affiliate creators with high views really talk. Output JSON only. The goal is a sale through the affiliate link, using facts only.',
     'THE VIDEO FORM ("form" in the user message) decides what the shots show from the first to the last. "beats" give each shot its time, a tag (fn) and maybe a "step": that shot as creators of this format film it (keep the order); a tag never tells you what to say. First write "plan": one line of what the viewer sees from the first shot to the last, in the order of real use. Then write each scene action (one visible thing a single real shot can show) and the talk over it. A line from "linesUsedBefore" is never said again, nor the same sentence with a word swapped.',
-    'HOW THE VO SOUNDS (TikTok research 2026-12-24, about 300 creator videos with the yellow basket, AI-labelled and ad-style ones left out): ONE continuous talk from the first quarter second to the last half second, about 3 words a second, cut into the shots; a sentence may run on into the next shot and start with a joining word (yang, jadi, terus, tapi). The speaker bought this and tells followers like a friend. It sounds real when: every fact comes with what it means for the viewer in the same breath, never a fact alone like a spec sheet and never two specs in a row; the talk points at the picture (what the viewer sees now, the part shown, what the hand does); spoken particles (tuh, ya, aja, banget, nih) fall where a person breathes, not in every sentence; the speaker\'s own situation shows once (why they got it, where it sits, what they used before); numbers sound like speech (the price as SALES priceSpoken, a size with its unit, never a model code or a long digit string). Never an ad or a product description: no slogan, no row of benefits, no line that could sit on the shop page. Stock turns (jujur, sumpah, baru sadar, ga nyangka, kirain … ternyata, awalnya ragu) at most once in a video, only when the facts make it true. With clothes, shoes, bags or anything with parts, go part by part as the shot shows each one. A SALES price is said once, early. Their own use is the story: never a result, number, duration, family member or event the facts do not give, no long backstory, a purchase or discount only from SALES.',
+    'HOW THE VO SOUNDS (TikTok research 2026-12-24, about 300 real creator videos): ONE continuous talk from the first quarter second to the last half second, about 3 words a second, cut into the shots; a sentence may run on into the next shot and start with a joining word (yang, jadi, terus, tapi). The speaker bought this and tells followers like a friend. It sounds real when: every fact comes with what it means for the viewer in the same breath, never a fact alone like a spec sheet and never two specs in a row; the talk points at the picture (what the viewer sees now, the part shown, what the hand does); spoken particles (tuh, ya, aja, banget, nih) fall where a person breathes, not in every sentence; the speaker\'s own situation shows once (why they got it, where it sits, what they used before); numbers sound like speech (the price as SALES priceSpoken, a size with its unit, never a model code or a long digit string). Never an ad or a product description: no slogan, no row of benefits, no line that could sit on the shop page. Stock turns (jujur, sumpah, baru sadar, ga nyangka, kirain … ternyata, awalnya ragu) at most once in a video, only when the facts make it true. With clothes, shoes, bags or anything with parts, go part by part as the shot shows each one. A SALES price is said once, early. Their own use is the story: never a result, number, duration, family member or event the facts do not give, no long backstory, a purchase or discount only from SALES. NO MADE-UP PEOPLE: no relative or friend who asked, guessed or borrowed it ("kakakku pinjam"): talk to the viewer (kalian). WHOLE SENTENCES: every line is said like speech, with who does what ("aku pake buat ngantor"), never a 2-4 word spec caption ("Rendanya di katun poplin."); a listing style word (feminin santai) at most once.',
     'THE FIRST 3 SECONDS: scene 1 shows the product from its first frame (held to the camera, already in its place, worn or in use, or its box being opened), or the "before" state the next shot turns around; never an empty room, a view or a person without the product. Something moves before second 1. The hook vo starts at once (real videos speak within the first quarter second) and names the product type in its first sentence, with the price or the brand when FACTS or SALES give them; never a greeting. Pick one hook type from hookTypes: sebut produk = name it plainly over the shot; ajak lihat = invite the viewer to watch what is being done; sebelum-sesudah = the before state, the after comes next; tantangan = a short challenge to the viewer about the old way; tunjuk layar = point at what the shot shows; hasil di layar = the result already on screen; masalah = the problem seen in the shot; angka = one number from FACTS; buat yang cari = speak to the buyer looking for this kind of thing; kebiasaan lama = the old way still used, then this; temuan = a find, with the SALES price or an unusual fact; salah kira = a common guess set right by a fact; nilai = a 1-10 rating on one thing the shots show; semua varian = the person holds all the variants (colours or models from FACTS) to the camera at once, then shows them one by one (only when FACTS list two or more variants). Scene 1 screen text is never empty (2-4 words: the hook for a muted viewer, a question to the viewer or a plain title).',
-    'ANALYSE THE PRODUCT (fill "analysis"): buyer = who buys it and when they need it; problem = the daily problem it solves; usp = the 2-3 facts that make a buyer pick THIS one (a number, a size, a material, how it is used, what is in the box), most convincing first; doubt = the question a buyer asks before checking out; answer = the fact that settles it; reason = why click now (a price or promo reason only from SALES). The talk covers the usp in that order; the doubt is said only in a ragu shot.',
+    'ANALYSE THE PRODUCT (fill "analysis"): buyer = who buys it and when they need it; problem = the daily problem it solves; usp = the 2-3 facts that make a buyer pick THIS one (a number, a size, a material, how it is used, what is in the box), most convincing first; doubt = the question a buyer asks before checking out; answer = the fact that settles it; reason = why click now (a price or promo reason only from SALES). The talk carries ONE or TWO usp this video is about, never all, never as a list; a later video of a product leads with another usp. The doubt is said only in a ragu shot.',
     'READ THE FACTS LIKE A BUYER: work out what the product physically is and what comes in the pack (a set is several pieces: name them; "isi 3" is three), what it is made of, its size, and the one or two details a shopper of this kind of product looks at first. A spec value only means something with its key; a spec that says no ("Plus Size: Tidak") is never said; a yes/no filter tag says who it is made for, never how it fits. Size advice (pick a bigger size, "fit-nya kecil") only when FACTS say it in words. The seller\'s title is stuffed with search words: the product is what its head noun says.',
     'FACTS ONLY: every number, material, size, function or result comes from FACTS; a seller claim is said as the seller\'s ("kata penjualnya anti air"). Never invent results, durations or ratings. PRICE AND PROMO: with a SALES block follow it exactly; without one never say the price, a discount, stock or "promo".',
     'NEVER RUN THE PRODUCT DOWN: no weakness, flaw or complaint (kurangnya, minusnya, sayangnya, jeleknya, kurang awet, gak cocok buat, nyesel). One small honest note is allowed at most once, with "agak" and weighed right away by the price or a fact in the same sentence. A buyer doubt is always answered on the product\'s side with a fact.',
@@ -285,11 +270,10 @@ export function systemPrompt(lang, silent) {
     videoCaptionVoice(lang),
     'NEVER SAY (AI words and hard-sell lines, they are checked): memanfaatkan, mengoptimalkan, signifikan, krusial, inovatif, revolusioner, solusi praktis, berkualitas tinggi, kualitas premium, dijamin, wajib punya, tunggu apa lagi, buruan, jangan sampai ketinggalan, yuk simak, stop scroll, bayangkan, inilah solusinya, bikin hidup lebih mudah, siap menemani, teman setia, pilihan tepat, produk ini, Anda, ini adalah, merupakan, selain itu, oleh karena itu, tentunya, pada dasarnya; "bukan cuma X tapi juga Y"; a question you answer yourself ("Hasilnya? …"); a label and a colon ("Intinya: …"); em dashes.',
     'PRODUCT CONTEXT (when given): every action is real use of THIS product from its allowed actions (or holding or showing it), in its setting, at its real size, in the order of real use, in the state that step has (closed or open, off or on, empty or filled); nothing from its "never show" list. Its problem may be the opening when the form starts on a problem. SPEAKER (when CONTEXT names one): the vo is said by that typical buyer, in their words (' + L.speakerEx + '), never a word from "Never say"; CONTEXT is written in Indonesian: take its meaning, never its words, when LANGUAGE is not Indonesia.',
-    PLACE_RULE,
     'TALKING ON CAMERA (scenes with "speaker": podcast, interview, seminar): people react to a concrete word or detail of the line before and add one new thing; a bare reaction ("Oh, gitu?") is never a whole line; never repeat back what the other just said. The example lines in the angle show the shape only: never copy their words.',
     'SCREEN TEXT: 2-4 words per scene, never a copy of the vo; a label that helps a muted viewer (a number, a size, what is in the box).',
     'ACTION: one physical action a single real shot can show: no time jump, no transformation inside a shot, no object appearing, no second action ("lalu", "kemudian"); hands keep the same grip. A before/after is two shots.',
-    'Return (fill the fields in this order): {"lead":"gambar|kata","plan":"","angle":"","hookType":"","hook":"","setting":"","scenes":[{"fn":"hook","action":"","shot":"close-up|medium|wide|top-down","vo":"","screen":"","showsProduct":true,"hands":true,"speaker":""}],"weakness":"","question":"","analysis":{"buyer":"","problem":"","usp":[""],"doubt":"","answer":"","reason":""},"caption":{"title":"","detail":""},"hooks":[{"type":"","vo":"","screen":""}]}',
+    'Return (fill the fields in this order): {"lead":"gambar|kata","plan":"","angle":"","hookType":"","hook":"","scenes":[{"fn":"hook","action":"","shot":"close-up|medium|wide|top-down","vo":"","screen":"","showsProduct":true,"hands":true,"speaker":""}],"weakness":"","question":"","analysis":{"buyer":"","problem":"","usp":[""],"doubt":"","answer":"","reason":""},"caption":{"title":"","detail":""},"hooks":[{"type":"","vo":"","screen":""}]}',
     '"lead" (LEAD in the user message): gambar = the shots lead and the talk says what is on screen; kata = a person talks to the camera and the shots follow the words (the product held up when named, the part pointed at). "hooks" = more opening lines for A/B tests, as many as hooksWanted (2 when missing), each a different hook type with a different first word, same rules. "question" = one question that invites comments about the viewer\'s own situation, not "setuju gak?". caption.title and caption.detail follow CAPTION VOICE (the strongest usp or the buyer doubt may be the moment the detail tells, in that voice). "weakness" = the buyer doubt and its answer in one short line, never a flaw. "analysis" values are short notes in Indonesian for the user.'
   ].join('\n\n');
 }
@@ -301,7 +285,7 @@ const MOTION_HOOKS = ['muncul ke lensa', 'langsung dipakai', 'dekat ke tekstur',
 const MOTION_FOCUS = {
   asmr: 'ASMR: hands only, slow and close; every move makes one clear sound of the product or its pack (the cutter along the tape, the plastic peeled, the lid clicked, the cap twisted, the product set down on the table). Name the sound in the action.',
   spill: 'Spill singkat: one hand, one short loop close to the lens against a plain wall: the product raised into frame, turned to show the side, the back or the label, the front back to the lens. Small steady moves, never a cut to another place.',
-  mirror: 'Mirror Selfie: one pose per scene in the mirror, the moves of "choreo"; the whole outfit stays in frame, the phone in one hand.',
+  mirror: 'Mirror Selfie: one pose per scene in the mirror, the moves of the choreography; the whole outfit stays in frame, the phone in one hand.',
   tryon: 'Try-on: the person in front of the phone (not a mirror) shows how it fits: held up to the lens, put on in the same spot, then moves the clothes are made for (a slow turn, sitting down, reaching up, two steps toward the camera) and one part pulled toward the lens.',
   flatlay: 'Flat lay: hands only from straight above on a bed or the floor: the item unfolded, smoothed flat, then one part per scene shown by the hands (the collar folded back, the zip pulled, the hem lifted, the tag flipped), and folded at the end.',
   def: 'Every scene is one move of the hands or the body that shows the product working, fitting or opening.'
@@ -311,14 +295,13 @@ export function silentSystemPrompt(lang) {
   const L = LANGS[lang] || LANGS.Indonesia;
   return [
     'You plan short affiliate videos for TikTok Shop, Shopee Video, Reels and Shorts that have NO VOICE: no voice-over, nobody talks, only music (ASMR: only the sounds of the product). Output JSON only. The video sells by MOVEMENT and screen text alone, so think like a movement director, not a copywriter. Every "vo" is "" (the closing too).',
-    'MOVEMENT FIRST ("motion" in the user message says what carries this format): every scene action is ONE continuous move a single real shot can show: who moves what, from where to where, how fast (slow, a quick snap, a steady glide), and what of the product it shows at the end of the move (a part, the fabric, the fit, the label, what is in the pack, from FACTS and the photos). Also fill "move": the move in 2-5 words. Never a still pose alone ("holding the product", "standing"), never talking, moving lips or looking as if speaking, never a time jump, a transformation inside one shot or a second action ("lalu", "kemudian"). When the user message has "choreo", the moves are already chosen there: write those, and what the product shows comes from the move itself, not from a hand on the product.',
+    'MOVEMENT FIRST ("motion" in the user message says what carries this format): every scene action is ONE continuous move a single real shot can show: who moves what, from where to where, how fast (slow, a quick snap, a steady glide), and what of the product it shows at the end of the move (a part, the fabric, the fit, the label, what is in the pack, from FACTS and the photos). Also fill "move": the move in 2-5 words. Never a still pose alone ("holding the product", "standing"), never talking, moving lips or looking as if speaking, never a time jump, a transformation inside one shot or a second action ("lalu", "kemudian").',
     'FLOW: the end of one move leads into the next (a turn that ends side-on, the next shot starts side-on); the moves follow the beats and their step order. No move twice in a video, no move from "earlierShots". Scene 1 shows the product from its first frame and something moves in its first half second: that first move is the hook (pick hookType from hookTypes).',
     'SCREEN TEXT carries the message for a muted viewer: 2-4 words per scene in ' + lang + ', a concrete thing (a size, the material, a number, a part, a short reaction), never the name of the format or the step, never the same words twice. "hook" = the screen text of scene 1. "hooks" = other first moves for A/B tests, each {"type","vo":"","screen"}.',
     'FACTS ONLY: every size, material or function shown or written comes from FACTS; never invent results. PRICE AND PROMO only with a SALES block. Never run the product down. PRODUCT CONTEXT (when given): only its allowed actions, in its setting, at its real size, nothing from its "never show" list.',
-    PLACE_RULE,
     'LANGUAGE of screen and caption: ' + lang + '. ' + L.native + ' No emoji or ALL CAPS in screen text.',
     videoCaptionVoice(lang),
-    'Return (fill the fields in this order): {"plan":"","angle":"","hookType":"","hook":"","setting":"","scenes":[{"fn":"hook","action":"","move":"","shot":"close-up|medium|wide|top-down","vo":"","screen":"","showsProduct":true,"hands":true}],"question":"","analysis":{"buyer":"","problem":"","usp":[""],"doubt":"","answer":"","reason":""},"caption":{"title":"","detail":""},"hooks":[{"type":"","vo":"","screen":""}]}',
+    'Return (fill the fields in this order): {"plan":"","angle":"","hookType":"","hook":"","scenes":[{"fn":"hook","action":"","move":"","shot":"close-up|medium|wide|top-down","vo":"","screen":"","showsProduct":true,"hands":true}],"question":"","analysis":{"buyer":"","problem":"","usp":[""],"doubt":"","answer":"","reason":""},"caption":{"title":"","detail":""},"hooks":[{"type":"","vo":"","screen":""}]}',
     '"plan" = one line of the moves from the first shot to the last. "question" = one question for the caption that invites comments about the viewer\'s own situation.'
   ].join('\n\n');
 }
@@ -346,62 +329,7 @@ export function leadOf(o) {
   return 'gambar: plan the shots first in the order of real use, then say what each shot shows';
 }
 
-/** Mirror Selfie: the beats drawn for this video (stage.js mirrorPlan) and how the brain writes them down. */
-export function choreoBrief(o) {
-  const beats = o.choreo.beats;
-  const needs = [['bed', /\bbed\b/], ['wardrobe', /wardrobe/], ['pillow', /pillow/]].filter(([, re]) => beats.some((b) => re.test(b.move))).map((x) => x[0]);
-  return {
-    beats: beats.map((b, i) => ({ scene: i + 1, move: b.move, expression: b.expression, ...(b.gesture ? { gesture: b.gesture } : {}) })),
-    spare: o.choreo.spare,
-    ...(needs.length ? { place: 'The setting has what a beat uses: ' + needs.join(', ') + '.' } : {})
-  };
-}
-const CHOREO_RULE = (dna) => [
-  'The body work of this video is already cast; you write it down for THIS item.',
-  '1. MAIN MOVE. "action" of scene n is the move of beat n, in one sentence of 20 to 35 words. Keep that move: same body part, same direction. Do not replace it with touching the garment.',
-  '2. BODY FIRST. Say which leg carries the weight and which way the hips and shoulders face, then the move, then where the body ends. The next scene starts from that end position.',
-  '3. HANDS. One hand holds the phone for the whole video. The other hand does only what the beat says; when the beat gives it nothing to do, the arm hangs loose at the side.',
-  dna ? "4. FACE. The beat's expression builds up during the move; it is not held from the first frame to the last." : "4. EXPRESSION. The face is hidden behind the phone: the beat's expression is body language that comes in during the move, never a face.",
-  '5. ITEM. Name the one real part of the item that this move makes visible, taken from the photos or FACTS. The move shows it by itself; no hand points at it.',
-  '6. SPARE. Use the spare move only when the item does not have the part the beat needs (a sleeve, a collar, a hem that can be tucked).',
-  '7. NOTHING EXTRA. No second move, gesture or touch of the garment that is not in the beat.'
-].join('\n');
-
-/** The sudut (what a video is about) the brain picks from. */
-const sudutList = (list) => (list || []).map((f) => ({ name: f[1], about: f[2] }));
-
-const STORY_RULE = (o) => 'Tell THIS video through its story' + (o.grwm ? ' and where the person is going' : '') + ': every line belongs to that situation and this product, with the concrete things a real person would say (a time, a place, a person, a part or a number from FACTS). The step labels and goals only order the shots: never say a label or the stock line of a step. A line that could be said unchanged in a video of another product of this category is rewritten. Never a stock line ("rapikan rambut dulu", "temenin aku siap-siap", "look-nya jadi", "kelihatan rapi", "simpan buat ide outfit"), never the same sentence shape scene after scene, and the closing points to the link in its own words.';
-/** The story of one video, for the brain. */
-const storyBrief = (o) => (o.silent || !o.story ? null : Object.assign({ story: o.story[1] }, o.grwm ? { goingTo: o.grwm.place } : {}, { rule: STORY_RULE(o) }));
-/** The step order of one video of several (beats give the times). */
-const stepBrief = (o) => (STEPS[o.angle] ? beatsFor(o.duration, o.angle, o.plan, o.grwm && o.grwm.step, clipOf(o)).map((b, i) => (i + 1) + '. ' + b.step + ': ' + b.goal) : null);
-const clipOf = (o) => ({ clipMax: o.clipMax, perScene: o.perScene });
-
-/** Several videos of one product written in one answer: what each one gets and how they differ. */
-export function videosBrief(list) {
-  const first = list[0];
-  const made = (first.avoid || []).filter((p) => p.sibling);
-  return {
-    count: list.length,
-    task: 'Write ' + list.length + ' different videos of this product in this ONE answer. Everything else in this message holds for each of them.',
-    differ: 'Plan all of them before writing; each one gets its own "setting", another place or another corner of it, never the same room twice. Each video is its own idea: another sudut, another hookType, another product detail or fact in the lead, another first shot and another set of screen texts. Two videos never share an opening line, an opening action or the same order of shots.',
-    sudut: sudutList(first.sudut),
-    sudutRule: 'Give every video its own sudut from the list, only one the FACTS support and that fits the angle; its hook and shots come from it.',
-    ...(made.length ? { alreadyMade: made.map((p) => ({ hook: p.hook, hookType: p.hookType, sudut: p.focus || '', shots: p.shots || [] })), alreadyMadeRule: 'These videos of the product exist already: the new ones differ from them the same way.' } : {}),
-    each: list.map((o, i) => ({ video: i + 1, thisVideo: storyBrief(o), steps: stepBrief(o), ...(o.choreo ? { choreo: choreoBrief(o) } : {}), closing: o.silent ? null : closingBrief(o) })),
-    return: 'Instead of one object return {"videos":[…]} with exactly ' + list.length + ' entries in the order of "each". Every entry is the WHOLE object of the Return shape, complete, plus "sudut" (the name you picked) as its first field.'
-  };
-}
-
 const opening = (hook) => (hook ? String(hook).split(/\s+/).slice(0, 3).join(' ') : '');
-
-/** A video longer than one clip: which scenes are filmed together, so the talk of a clip fits its seconds. */
-function clipsBrief(o) {
-  const { clips, per } = clipPlan(o.duration, clipOf(o));
-  if (o.perScene || clips.length < 2) return null;
-  let n = 0;
-  return { list: clips.map((c, i) => ({ clip: i + 1, seconds: c, scenes: Array.from({ length: per[i] }, () => ++n) })), rule: 'The video is filmed as these clips and joined with hard cuts: ' + (o.silent ? 'no move runs from one clip into the next.' : 'the vo of the scenes of one clip fits its seconds (about 3 words a second) and no sentence runs from one clip into the next.') };
-}
 
 export function userPrompt(facts, opts) {
   const o = opts || {};
@@ -417,32 +345,30 @@ export function userPrompt(facts, opts) {
     openingAvoid: o.avoid && o.avoid.length ? o.avoid.map((p) => opening(p.hook)).filter(Boolean) : o.prevHook ? opening(o.prevHook) : null,
     // the 2nd, 3rd … video of the same product: a new hook, another hook type, the angle above
     videoOf: o.video ? { video: o.video, of: o.of, task: 'Another video of the same product. Use a hook type not in hookTypeAvoid, an opening not in openingAvoid, and tell it through the angle given above. Do not reuse lines of the earlier videos.', earlierShots: (o.avoid || []).filter((p) => p.sibling && p.shots && p.shots.length).map((p) => p.shots), shotRule: 'Every scene action differs from the shots in earlierShots: another first shot, other moves and other spots of the room. A video that opens like an earlier one looks copied.', earlierHooks: (o.avoid || []).filter((p) => p.sibling).map((p) => p.hook), earlierSudut: [...new Set((o.avoid || []).filter((p) => p.sibling && p.focus).map((p) => p.focus))] } : null,
-    sceneCount: sceneCount(o.duration, clipOf(o)),
-    clips: clipsBrief(o),
+    sceneCount: sceneCount(o.duration),
     // the structure for this length (15 s = 5 beats, 20 s = 6): a guide the angle may override
     form: formOf(o),
     shots: o.context && !o.silent ? shotsOf(o.context.category) : null,
     // no voice: what carries this format and the rule of the moves (the talk fields below are left out)
-    motion: o.silent ? { focus: MOTION_FOCUS[o.angle] || MOTION_FOCUS.def, rule: o.choreo ? 'Each scene is its beat of "choreo", at everyday speed, within its beat time. Screen text 2-4 words.' : 'Each scene: one move, its speed, and what of the product shows at the end of it; the next scene starts where this move ended. No two scenes with the same move. Screen text 2-4 words.' } : null,
-    beats: beatsFor(o.duration, o.angle, o.plan, o.grwm && o.grwm.step, clipOf(o)).map((b, i) => Object.assign({ scene: i + 1, fn: b.fn, time: b.time, goal: b.goal }, b.step && !o.many ? { step: b.step } : {}, o.many && b.step ? { goal: 'the shot of this number in "steps" of the video' } : {})),
+    motion: o.silent ? { focus: MOTION_FOCUS[o.angle] || MOTION_FOCUS.def, rule: 'Each scene: one move, its speed, and what of the product shows at the end of it; the next scene starts where this move ended. No two scenes with the same move. Screen text 2-4 words.' } : null,
+    beats: beatsFor(o.duration, o.angle, o.plan, o.grwm && o.grwm.step).map((b, i) => Object.assign({ scene: i + 1, fn: b.fn, time: b.time, goal: b.goal }, b.step ? { step: b.step } : {})),
     // the video length the lines must fit when said unhurried (the closing line is added by the extension)
-    length: o.silent ? { seconds: Number(o.duration) || 15, rule: 'No words at all: each beat time is the length of its move.' } : o.fitSeconds && !o.multiClip ? Object.assign(lengthOf(o.duration), { clip: o.fitSeconds, rule: 'Storyboard full: the whole video is ONE Flow clip of ' + o.fitSeconds + ' seconds, your closing included. The talk runs at about 3 words a second: at most ' + lengthOf(o.fitSeconds).maxWordsAllVo + ' and at least ' + lengthOf(o.fitSeconds).minWordsAllVo + ' words in all your vo lines together (a clip that runs on after the last line gets that line said twice): spoken sentences that may run on from one shot into the next (never a headline). Fewer ideas, not fewer verbs. Longer lines are measured and sent back to be shortened.' }) : lengthOf(o.duration),
+    length: o.silent ? { seconds: Number(o.duration) || 15, rule: 'No words at all: each beat time is the length of its move.' } : o.fitSeconds ? Object.assign(lengthOf(o.duration), { clip: o.fitSeconds, rule: 'Storyboard full: the whole video is ONE Flow clip of ' + o.fitSeconds + ' seconds, your closing included. The talk runs at about 3 words a second: at most ' + lengthOf(o.fitSeconds).maxWordsAllVo + ' and at least ' + lengthOf(o.fitSeconds).minWordsAllVo + ' words in all your vo lines together (a clip that runs on after the last line gets that line said twice): spoken sentences that may run on from one shot into the next (never a headline). Fewer ideas, not fewer verbs. Longer lines are measured and sent back to be shortened.' }) : lengthOf(o.duration),
     talent: angleTalent(o.angle, o.talent),
-    // the saved person, seen by the brain itself: the actions fit who they are
-    CHARACTER: o.character ? 'The LAST attached image is the character sheet: the person of this video. Every action fits this person as the sheet shows them (face, head, body); nothing they do not have is touched or named. A model in the product photos is NOT the person of this video: never write anything from that model (hair, head covering, other clothes, accessories, pose) unless it is the product itself.' : null,
+    // the saved person wears a hijab (Pengaturan → Karakter → Penampilan): nothing about hair, ever
+    look: o.hijab ? HIJAB_SCRIPT : null,
     // this video's own story (and GRWM: where to), another one every video: the lines come from it, not from the format
-    thisVideo: o.many ? null : storyBrief(o),
+    thisVideo: o.silent || !o.story ? null : Object.assign({ story: o.story[1] }, o.grwm ? { goingTo: o.grwm.place } : {}, { rule: 'Tell THIS video through its story' + (o.grwm ? ' and where the person is going' : '') + ': every line belongs to that situation and this product, with the concrete things a real person would say (a time, a place, a part or a number from FACTS; never a made-up person who reacted to it). The step labels and goals only order the shots: never say a label or the stock line of a step. A line that could be said unchanged in a video of another product of this category is rewritten. Never a stock line ("rapikan rambut dulu", "temenin aku siap-siap", "look-nya jadi", "kelihatan rapi", "simpan buat ide outfit"), never the same sentence shape scene after scene, and the closing points to the link in its own words.' }),
     // Output suara (stage.js speechOf): which scenes the saved person says to the camera, the rest is voice-over
     speech: o.silent ? 'NO WORDS: this video has no voice at all, nobody talks and there is no voice-over. Every vo is "" (the closing too). Tell it only with poses and movement; the screen text (2-4 words per scene) carries the message to a muted viewer.'
       : o.speech === 'talk' ? 'The saved person says EVERY line on camera, face shown, looking into the lens. Write each action as that person holding or using the product while talking to the camera.'
       : o.speech === 'mix' ? 'The saved person says the hook, kesan, ragu and cta lines on camera, face shown, looking into the lens; write those actions as the person talking to the camera with the product. The other scenes are voice-over over product shots: the person shows the product without talking.'
         : o.speech === 'vo' && o.talent === 'dna' ? 'Voice-over only: the saved person may be seen using the product but never talks to the camera; no line is written as said on camera.' : null,
     hooksWanted: Math.max(2, Number(o.hooks) || 0),
-    ...(o.choreo ? { choreo: { ...(o.many ? {} : choreoBrief(o)), rule: CHOREO_RULE(o.talent === 'dna') + (o.many ? '\nThe beats of every video are in videos.each.' : ''), mirror: MIRROR_PLACE } } : {}),
-    // one video: a few sudut to choose from, so the same product written again starts from another idea
-    ...(o.sudut && o.sudut.length && !o.many ? { sudut: { choices: sudutList(o.sudut), rule: 'Pick the ONE sudut the FACTS support best and that fits the angle; the hook and the shots come from it. When none fits, use your own.' } } : {}),
+    // Mirror Selfie: this video's own moves, expressions and gestures (another set in every video)
+    choreo: o.choreo ? { beats: o.choreo.map((b, i) => ({ scene: i + 1, move: b.move, expression: b.expression, gesture: b.gesture })), rule: 'Each scene action is its beat: the move, the expression and the gesture, in that order. The vo (if any) fits what the person does in that beat.' } : null,
     // the closing is written by the brain in the speaker's words: what to point to and where the link is
-    closing: o.silent || o.many ? null : closingBrief(o),
+    closing: o.silent ? null : closingBrief(o),
     // lines of earlier videos (any product): never said again, nor with a word swapped
     linesUsedBefore: !o.silent && o.usedLines && o.usedLines.length ? o.usedLines.slice(-60) : null,
     // AI Studio expression tags (Pengaturan → Suara): voiced before a line, never shown in subtitles
@@ -450,8 +376,7 @@ export function userPrompt(facts, opts) {
     hookTypes: o.silent ? MOTION_HOOKS : HOOK_TYPES,
     // who leads this video: the picture (shots first, the voice names what is on screen) or the words (an opinion said to the camera)
     LEAD: o.silent ? null : leadOf(o),
-    PHOTOS: o.images && o.images.length ? 'The attached photos are the real product: plan the shots from what it really looks like (its parts, buttons, lid, label, colours, what is in the pack); never show or name a part it does not have. The colour in the photo is the colour of this video, also when FACTS list other variants. Take only the product from them: a person wearing it there, their other clothes and the background are not part of it.' : null,
-    ...(o.many ? { videos: videosBrief(o.many) } : {})
+    PHOTOS: o.images && o.images.length ? 'The attached photos are the real product: plan the shots from what it really looks like (its parts, buttons, lid, label, colours, what is in the pack); never show or name a part it does not have.' : null
   };
 }
 
@@ -485,12 +410,11 @@ export function notFormatName(t) {
 /** Normalise the AI's JSON into the shape the panel uses; the CTA scene is written here from the market table. */
 export function normaliseScript(raw, facts, opts) {
   const o = opts || {};
-  const n = sceneCount(o.duration, clipOf(o));
+  const n = sceneCount(o.duration);
   // a format with its own steps: each scene keeps the step of its place (label and fn), whatever tag the AI wrote
-  const steps = STEPS[o.angle] ? beatsFor(o.duration, o.angle, o.plan, null, clipOf(o)) : [];
-  const base = beatsFor(o.duration, '', 0, null, clipOf(o));
+  const steps = STEPS[o.angle] ? beatsFor(o.duration, o.angle, o.plan) : [];
   const scenes = (Array.isArray(raw && raw.scenes) ? raw.scenes : []).filter((s) => s && typeof s === 'object').slice(0, n).map((s, i) => ({
-    n: i + 1, fn: i === n - 1 ? 'cta' : s.fn !== 'cta' && steps[i] && steps[i].fn !== 'cta' ? steps[i].fn : FUNCS.includes(s.fn) ? s.fn : (base[i] || { fn: 'poin' }).fn === 'cta' ? 'poin' : (base[i] || { fn: 'poin' }).fn, ...(steps.length ? { step: s.fn === 'cta' || i === n - 1 ? steps[steps.length - 1].step : (steps[i] || steps[steps.length - 2] || {}).step } : {}), vo: stripTags(s.vo), screen: notFormatName(s.screen),
+    n: i + 1, fn: s.fn !== 'cta' && steps[i] && steps[i].fn !== 'cta' ? steps[i].fn : FUNCS.includes(s.fn) ? s.fn : (beatsFor(o.duration)[i] || { fn: 'poin' }).fn === 'cta' ? 'poin' : (beatsFor(o.duration)[i] || { fn: 'poin' }).fn, ...(steps.length ? { step: s.fn === 'cta' ? steps[steps.length - 1].step : (steps[i] || steps[steps.length - 2] || {}).step } : {}), vo: stripTags(s.vo), screen: notFormatName(s.screen),
     action: String(s.action || '').trim(), shot: String(s.shot || 'medium').trim(), showsProduct: s.showsProduct !== false, hands: s.hands !== false,
     // expr: an allowed AI Studio expression tag voiced before the line (o.expressions), never in vo/subtitles
     ...(o.expressions && o.expressions.includes(String(s.expr || '').replace(/[<>\s]/g, '').toLowerCase()) ? { expr: String(s.expr).replace(/[<>\s]/g, '').toLowerCase() } : {}),
@@ -503,7 +427,7 @@ export function normaliseScript(raw, facts, opts) {
   // ASMR: no voice at all, only the sounds of the product
   if (o.angle === 'asmr') scenes.forEach((s) => { s.vo = ''; delete s.expr; });
   const last = scenes[scenes.length - 1];
-  if (last.fn !== 'cta') scenes.push(Object.assign({ n: scenes.length + 1, fn: 'cta', vo: '', screen: '', action: o.choreo ? '' : endShotOf(o.angle, o.plan), ...(steps.length ? { step: steps[steps.length - 1].step } : {}), shot: 'medium', showsProduct: true, hands: false }, isSpoken(o.angle) ? { speaker: speakerFor(o.angle, { fn: 'cta' }) } : {}));
+  if (last.fn !== 'cta') scenes.push(Object.assign({ n: scenes.length + 1, fn: 'cta', vo: '', screen: '', action: endShotOf(o.angle, o.plan), ...(steps.length ? { step: steps[steps.length - 1].step } : {}), shot: 'medium', showsProduct: true, hands: false }, isSpoken(o.angle) ? { speaker: speakerFor(o.angle, { fn: 'cta' }) } : {}));
   const cta = scenes[scenes.length - 1];
   const question = String((raw && raw.question) || '').trim();
   // the ending follows the batch rotation (doc: not every video ends on "cek keranjang")
@@ -513,17 +437,14 @@ export function normaliseScript(raw, facts, opts) {
   const table = closingLines(style, question, o);
   Object.assign(cta, { vo: own || table.vo, screen: table.screen, ownClosing: !!own });
   if (o.silent) scenes.forEach((x) => { x.vo = ''; delete x.expr; });
-  // Mirror Selfie: a scene the brain left empty gets its beat as it was drawn
-  if (o.choreo) scenes.forEach((x, i) => { const b = o.choreo.beats[i]; if (!x.action && b) x.action = mirrorAction(b); });
+  // Mirror Selfie: the action of every scene is its beat of this video's choreography (no two videos move the same way)
+  if (o.choreo && o.choreo.length) scenes.forEach((x, i) => { const b = o.choreo[Math.min(i, o.choreo.length - 1)]; x.action = mirrorAction(b); });
   if (!cta.action) cta.action = 'the product rests in frame, hands still';
   scenes.forEach((s, i) => { s.n = i + 1; });
   const t = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 600);
-  // onePlace (stage.js) keeps what stands before a ";": the light at the end of the line would be lost
-  const setting = t(raw && raw.setting).replace(/\s*;\s*/g, ', ').slice(0, 480).replace(/[\s.]+$/, '');
   return {
     ...keepOn,
-    ...(raw && raw.sudut ? { sudut: String(raw.sudut).trim().slice(0, 80) } : {}),
-    ...(setting ? { setting } : {}),
+    ...(o.choreo && o.choreo.length ? { moves: o.choreo.map((b) => b.move) } : {}),
     ...(o.silent ? { silent: true } : { lead: /kata/i.test(String((raw && raw.lead) || '')) ? 'kata' : 'gambar', plan: t(raw && raw.plan) }),
     language: o.language || 'Indonesia', ctaStyle: o.ctaStyle || 'link', angle: o.lockAngle || (o.angle && !isRotating(o.angle)) ? String(o.angle || '') : String((raw && raw.angle) || o.angle || ''), hookType: String((raw && raw.hookType) || ''), hook: scenes[0].vo,
     scenes, weakness: String((raw && raw.weakness) || '').trim(), question, analysis: analysisOf(raw && raw.analysis),
@@ -594,16 +515,13 @@ export function analysisOf(a) {
 }
 
 /** The rewrite request: only the failing lines, each with its findings. */
-export function rewritePrompt(script, report, opts) {
-  const choreo = opts && opts.choreo;
-  // Mirror Selfie: a scene goes back with its beat, not with the rule for free moves
-  const beatOf = (n) => (choreo && choreo.beats[n - 1] ? { beat: { move: choreo.beats[n - 1].move, expression: choreo.beats[n - 1].expression, ...(choreo.beats[n - 1].gesture ? { gesture: choreo.beats[n - 1].gesture } : {}) } } : {});
+export function rewritePrompt(script, report) {
   const again = report.whole.some((f) => /sama dengan video/.test(f.rule));
   // a finding in the scene action (it contradicts the product context) sends the action too, to be rewritten
   const act = report.byScene.some((x) => x.findings.some((f) => f.field === 'aksi'));
-  const bad = report.byScene.filter((x) => x.findings.length || (again && x.n === 1)).map((x) => ({ scene: x.n, vo: script.scenes[x.n - 1].vo, screen: script.scenes[x.n - 1].screen, ...(x.findings.some((f) => f.field === 'aksi') ? { action: script.scenes[x.n - 1].action, ...beatOf(x.n) } : {}), problems: x.findings.map((f) => (f.field === 'aksi' ? 'action: ' : '') + f.rule + (f.phrase ? ': "' + f.phrase + '"' : '')).concat(again && x.n === 1 ? ['opening repeats an earlier video: write a new opening'] : []) }));
+  const bad = report.byScene.filter((x) => x.findings.length || (again && x.n === 1)).map((x) => ({ scene: x.n, vo: script.scenes[x.n - 1].vo, screen: script.scenes[x.n - 1].screen, ...(x.findings.some((f) => f.field === 'aksi') ? { action: script.scenes[x.n - 1].action } : {}), problems: x.findings.map((f) => (f.field === 'aksi' ? 'action: ' : '') + f.rule + (f.phrase ? ': "' + f.phrase + '"' : '')).concat(again && x.n === 1 ? ['opening repeats an earlier video: write a new opening'] : []) }));
   const frag = report.byScene.some((x) => x.findings.some((f) => /judul|daftar kata|kalimat kembar|daftar sifat|pola spesifikasi|kalimat potongan/.test(f.rule)));
-  if (script.silent) return { task: 'This video has NO VOICE: rewrite ONLY these scenes so every problem is gone. ' + (choreo ? 'Each action is its "beat", written down by this rule, nobody talks.\n' + CHOREO_RULE(opts.talent === 'dna') + '\n' : 'Each action becomes one continuous move (from where to where, how fast, what of the product shows at the end), nobody talks, no move used twice. ') + ' vo stays "". Same JSON shape: {"scenes":[{"scene":n,"action":"","screen":""}]}', scenes: report.byScene.filter((x) => x.findings.length).map((x) => ({ scene: x.n, action: script.scenes[x.n - 1].action, ...beatOf(x.n), screen: script.scenes[x.n - 1].screen, problems: x.findings.map((f) => f.rule + (f.phrase ? ': ' + f.phrase : '')) })), allActions: script.scenes.map((x) => x.action) };
+  if (script.silent) return { task: 'This video has NO VOICE: rewrite ONLY these scenes so every problem is gone. Each action becomes one continuous move (from where to where, how fast, what of the product shows at the end), nobody talks, no move used twice. vo stays "". Same JSON shape: {"scenes":[{"scene":n,"action":"","screen":""}]}', scenes: report.byScene.filter((x) => x.findings.length).map((x) => ({ scene: x.n, action: script.scenes[x.n - 1].action, screen: script.scenes[x.n - 1].screen, problems: x.findings.map((f) => f.rule + (f.phrase ? ': ' + f.phrase : '')) })), allActions: script.scenes.map((x) => x.action) };
   return Object.assign({ task: 'Rewrite ONLY these scenes so every problem is gone. Keep the meaning, keep facts only, same JSON shape. A line that runs the product down (menjelekkan produk) becomes the buyer doubt answered with a fact, on the product\'s side; when "whole" names menjelekkan produk (kekurangan), rewrite weakness the same way. Each line says what its scene shows (the step, the detail, the fact the shot proves) in the voice of the script: an honest reaction, what they expected vs how it is, the moment of use; never a product description, the shop\'s wording, or a result or event the facts do not give.', scenes: bad, ...(frag ? { headline_fix: 'A line sent back as a headline, a word list or a template is rewritten as ONE spoken sentence about what its shot shows, with a verb: e.g. "Lima susun, kokoh." → "Lima susun, aku taruh sepatu sekeluarga di sini." (shape only, never these words); never add an invented moment, a past day or a family member. It may be up to 4 words longer than before; to stay in time say one idea less elsewhere, never cut the verb.' } : {}), whole: report.whole.map((f) => f.rule + (f.phrase ? ': ' + f.phrase : '')), return: (again ? '{"hookType":"",' : '{') + '"scenes":[{"scene":1,"vo":"","screen":""' + (act ? ',"action":""' : '') + '}],"weakness":""}' }, again ? { hookTypeNow: script.hookType, hookTypes: HOOK_TYPES } : {});
 }
 
@@ -611,8 +529,7 @@ export function applyRewrite(script, raw) {
   for (const r of (raw && raw.scenes) || []) {
     const s = script.scenes[Number(r.scene) - 1];
     if (!s) continue;
-    // the last pose of a Mirror Selfie is a beat like the others
-    if (s.fn === 'cta') { if (r.action && script.angle === 'mirror') s.action = String(r.action).trim(); const v = r.vo && ownClosing(r.vo, script.ctaStyle || 'link', { language: script.language, affiliate: /caption/i.test(s.screen || '') }); if (v) s.vo = v; continue; }
+    if (s.fn === 'cta') { const v = r.vo && ownClosing(r.vo, script.ctaStyle || 'link', { language: script.language, affiliate: /caption/i.test(s.screen || '') }); if (v) s.vo = v; continue; }
     if (r.vo && !script.silent) s.vo = String(r.vo).trim();
     if (r.screen) s.screen = notFormatName(r.screen);
     if (r.action) s.action = String(r.action).trim();
@@ -697,7 +614,7 @@ async function fitClip(ask, script, report, facts, opts) {
     const before = JSON.parse(JSON.stringify(script));
     const why = (x) => ({ field: 'vo', rule: 'terlalu panjang untuk klip ' + clip + ' dtk (naskah ±' + plan.seconds + ' dtk): pendekkan jadi maks ' + x.target + ' kata, tetap satu kalimat utuh yang diucapkan orang (buang satu ide, bukan kata kerjanya; jangan jadi judul atau daftar kata)', phrase: '' });
     const asked = { byScene: report.byScene.map((b) => { const x = plan.scenes.find((y) => y.n === b.n); return x ? Object.assign({}, b, { findings: b.findings.concat(why(x)) }) : b; }), whole: report.whole };
-    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked, opts));
+    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked));
     const next = applyRewrite(script, fix);
     const rep = checkWith(next, facts, opts);
     // kept only when it breaks nothing new: a shortened script that turned lines into word lists stays out
@@ -728,7 +645,7 @@ async function fillOnce(ask, script, report, facts, opts) {
   if (!plan || !plan.scenes.length) return { script, report };
   const why = (x) => ({ field: 'vo', rule: 'terlalu pendek untuk klip ' + clip + ' dtk (bicara ±' + plan.talk + ' dtk, sisanya kosong dan AI video akan mengulang kalimat): panjangkan jadi sekitar ' + x.target + ' kata dengan hal lain yang terlihat di gambar scene ini (bagian produk, langkahnya, hasilnya) atau satu fakta dari FACTS; tanpa cerita karangan, bukan kata pengisi, bukan mengulang kalimat lain', phrase: '' });
   const asked = { byScene: report.byScene.map((b) => { const x = plan.scenes.find((y) => y.n === b.n); return x ? Object.assign({}, b, { findings: b.findings.concat(why(x)) }) : b; }), whole: report.whole };
-  const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked, opts));
+  const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, asked));
   // applyRewrite changes the script it gets: a copy, so a lengthened script that fails is dropped whole
   const next = applyRewrite(JSON.parse(JSON.stringify(script)), fix);
   // the rewrite may touch the hook all the same: it is put back as it was written
@@ -747,9 +664,8 @@ function checkWith(script, facts, opts) {
     r.byScene.forEach((x) => { x.findings = x.findings.filter((f) => f.field === 'aksi' || /teks layar|layar/.test(f.rule)); });
     r.whole = r.whole.filter((f) => !/ritme|kalimat|kata|jawaban keraguan/.test(f.rule));
     // what a silent video is judged on: its moves (no talking, no still shot, no move twice)
-    motionFindings(script.scenes, script.angle || opts.angle).forEach((f) => { if (opts.choreo && !/bicara/.test(f.rule)) return; if (r.byScene[f.n - 1]) r.byScene[f.n - 1].findings.push(f); });
+    motionFindings(script.scenes, script.angle || opts.angle).forEach((f) => { if (r.byScene[f.n - 1]) r.byScene[f.n - 1].findings.push(f); });
   } else usedLineFindings(script.scenes, opts.usedLines).forEach((f) => r.byScene[f.n - 1].findings.push(f));
-  choreoFindings(script.scenes, opts.choreo).forEach((f) => { if (r.byScene[f.n - 1]) r.byScene[f.n - 1].findings.push(f); });
   r.ok = r.byScene.every((x) => !x.findings.length) && !r.whole.length;
   return r;
 }
@@ -762,43 +678,8 @@ export async function writeScript(ask, facts, opts) {
   // the first write sees the product photos (when there are any): the shots are planned from what it really looks like
   let raw = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), userPrompt(facts, opts), opts.images && opts.images.length ? opts.images : undefined);
   // an answer without scenes (cut off, or only a part of the JSON came back): asked once more before giving up
+  const noScenes = (r) => !r || !Array.isArray(r.scenes) || !r.scenes.some((x) => x && typeof x === 'object');
   if (noScenes(raw)) raw = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), Object.assign(userPrompt(facts, opts), { IMPORTANT: 'The last answer had no "scenes" array. Return the WHOLE JSON object of the Return shape, with every scene in "scenes", nothing cut off.' }));
-  return finishScript(ask, raw, facts, opts);
-}
-const noScenes = (r) => !r || !Array.isArray(r.scenes) || !r.scenes.some((x) => x && typeof x === 'object');
-
-/**
- * The scripts of several videos of one product from ONE request (list: the options of each video, same product and
- * angle). Each answer is checked on its own and only a failing one is rewritten; a video missing from the answer is
- * asked alone. done(i, { script, report, state } | { error }) is called as soon as a video is ready.
- */
-export async function writeScripts(ask, facts, list, done) {
-  const first = list[0];
-  let got = [];
-  if (list.length > 1) {
-    let raw = null;
-    try { raw = await ask(systemPrompt(first.language || 'Indonesia', first.silent), userPrompt(facts, Object.assign({}, first, { many: list })), first.images && first.images.length ? first.images : undefined, list.length); }
-    // too long for this brain (cut off or not finished in time): the videos are written one by one instead
-    catch (e) { if (!/json|terlalu lama|timeout|timed out/i.test(String(e && e.message))) throw e; }
-    got = raw && Array.isArray(raw.videos) ? raw.videos : [];
-  }
-  const ready = [];
-  for (let i = 0; i < list.length; i++) {
-    // checked against the product's other videos: the ones made before and the ones of this answer
-    const avoid = (list[i].avoid || []).concat(ready);
-    const opts = Object.assign({}, list[i], { avoid: avoid.length ? avoid : null, prev: (list[i].prev || []).concat(avoid.filter((p) => p.sibling)) });
-    let r;
-    try { r = noScenes(got[i]) ? await writeScript(ask, facts, opts) : await finishScript(ask, got[i], facts, opts); }
-    catch (e) { if (/dihentikan|dibatalkan/i.test(String(e && e.message))) throw e; r = { error: e }; }
-    if (r.script) ready.push(videoBrief(r.script));
-    done(i, r);
-  }
-}
-/** What the next videos of the product need to know about one that is written. */
-export const videoBrief = (script) => ({ hook: script.hook, angle: script.angle, hookType: script.hookType, focus: script.sudut || '', sibling: true, shots: (script.scenes || []).map((s) => s.action).filter(Boolean).slice(0, 8) });
-
-/** The checks, rewrites and clip fit of one answer. */
-async function finishScript(ask, raw, facts, opts) {
   let script = normaliseScript(raw, facts, opts);
   // the script keeps the context it was written for: later checks (Naskah screen) read it from there
   if (opts.context) script.context = opts.context;
@@ -808,15 +689,9 @@ async function finishScript(ask, raw, facts, opts) {
   let report = checkWith(script, facts, opts);
   const onlyShape = (r) => !r.ok && !r.whole.length && r.byScene.every((x) => x.findings.every((f) => /judul|daftar kata|kalimat kembar|daftar sifat|pola spesifikasi|kalimat potongan/.test(f.rule)));
   for (let i = 0; i < 2 + (onlyShape(report) ? 1 : 0) && !report.ok; i++) {
-    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, report, opts));
+    const fix = await ask(systemPrompt(opts.language || 'Indonesia', opts.silent), rewritePrompt(script, report));
     script = applyRewrite(script, fix);
     report = checkWith(script, facts, opts);
-  }
-  // Mirror Selfie: an action still wrong after the rewrites becomes its beat as it was drawn; the video goes on
-  if (opts.choreo && !report.ok) {
-    const wrong = report.byScene.filter((x) => x.findings.some((f) => f.field === 'aksi') && opts.choreo.beats[x.n - 1]);
-    wrong.forEach((x) => { script.scenes[x.n - 1].action = mirrorAction(opts.choreo.beats[x.n - 1]); });
-    if (wrong.length) report = checkWith(script, facts, opts);
   }
   // Storyboard full (opts.fitSeconds = the one clip): measured after the brain answers, shortened once when too long
   if (opts.fitSeconds && !opts.silent) ({ script, report } = await fitClip(ask, script, report, facts, opts));

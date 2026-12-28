@@ -35,7 +35,11 @@ const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '
 /** Lines that read as translated, or as the wrong language for the market (script.language). → [{ rule, phrase }] */
 const LANG_RULES = {
   Indonesia: [['gaya deskripsi toko, ucapkan seperti orang ngomong', /(^|[^\p{L}])(produk ini|hadir dengan|dirancang (untuk|khusus|dengan)|diformulasikan|memberikan (rasa|kesan|hasil|perlindungan|kenyamanan)|menjadikan(nya)? (lebih|semakin)|sangat (cocok|pas) (untuk|buat|bagi)|cocok (untuk|bagi) (anda|kamu yang))(?=$|[^\p{L}])/iu],
-    ['bahasa terjemahan (kaku)', /(^|[^\p{L}])(anda|ini adalah|adalah sebuah|merupakan sebuah|dapat digunakan|dapat membantu|di mana kamu)(?=$|[^\p{L}])/iu]],
+    ['bahasa terjemahan (kaku)', /(^|[^\p{L}])(anda|ini adalah|adalah sebuah|merupakan sebuah|dapat digunakan|dapat membantu|di mana kamu)(?=$|[^\p{L}])/iu],
+    // the written ku- verb (kupakai, kupadukan): spoken it is "aku pake", "aku paduin"
+    ['bentuk tulis ku-, ucapkan "aku pake" / "aku paduin"', /(^|[^\p{L}])ku(pakai|pake|padukan|paduin|pegang|kirim|pilih|beli|coba|simpan|bawa|taruh|lipat|cuci|gantung|ambil|lihat|liat|rekomendasikan|cobain|pasang)(?=$|[^\p{L}])/iu],
+    // a sister, a mother or a friend who reacted to it: the facts never give that person
+    ['orang dikarang (kakak/ibu/teman yang komentar atau pinjam), bicara ke penonton', /(^|[^\p{L}])((kakak|adik|ibu|mama|mamah|bapak|ayah|papa|suami|istri|pacar|temen|teman|sahabat|tetangga|bestie)(ku| aku)?\s+(\S+\s+){0,2}(kira|ngira|nanya|nanyain|tanya|tanyain|pinjam|pinjem|minjem|bilang|muji|memuji|komen|heran|naksir)|(dipinjam|dipinjem|ditanya|ditanyain|dipuji)\s+(sama\s+|oleh\s+)?(kakak|adik|ibu|mama|mamah|bapak|ayah|papa|suami|istri|pacar|temen|teman|sahabat|tetangga|bestie)(ku| aku)?)(?=$|[^\p{L}])/iu]],
   Malaysia: [['gaya deskripsi kedai, cerita pengalaman sendiri', /(^|[^\p{L}])(produk ini|dilengkapi dengan|hadir dengan|direka (khas )?(untuk|dengan)|diformulasikan|memberikan (rasa|keselesaan|perlindungan|hasil))(?=$|[^\p{L}])/iu],
     ['kata Indonesia di naskah Malaysia', /(^|[^\p{L}])(gak|nggak|ngga|banget|udah|bikin|dong|sih|kok|aja|gimana|kayak|kalian|keren|nih|cuman)(?=$|[^\p{L}])/iu],
     ['bahasa terjemahan (kaku)', /(^|[^\p{L}])(anda|ini adalah|adalah sebuah|diperbuat daripada|boleh digunakan untuk|sangat sesuai untuk)(?=$|[^\p{L}])/iu]],
@@ -223,10 +227,10 @@ const MOVE = /(^|[^\p{L}])(turn\w*|spin\w*|twirl\w*|step\w*|walk\w*|lift\w*|rais
 const wordSet = (t) => new Set(String(t || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter((w) => w.length > 2));
 /**
  * A video with no voice sells by movement: no scene where somebody talks, no still shot ("holding the product") with
- * no move in it, no move used twice. The closing shot is
- * left to its own rules. → findings on the scene action (field aksi).
+ * no move in it, no move used twice. The closing shot and Mirror Selfie (its moves come from the choreography) are
+ * left to their own rules. → findings on the scene action (field aksi).
  */
-export function motionFindings(scenes) {
+export function motionFindings(scenes, angle) {
   const out = [];
   const list = (scenes || []).map((s, i) => ({ s, n: i + 1, w: wordSet(s.action) }));
   list.forEach(({ s, n, w }) => {
@@ -234,26 +238,12 @@ export function motionFindings(scenes) {
     if (!a.trim()) { if (s.fn !== 'cta') out.push({ n, field: 'aksi', rule: 'video tanpa suara: aksi kosong, tulis satu gerakan', phrase: '' }); return; }
     const talk = a.match(TALKING);
     if (talk) out.push({ n, field: 'aksi', rule: 'video tanpa suara: orangnya tidak bicara, ganti dengan gerakan', phrase: talk[2] });
-    if (s.fn !== 'cta' && STILL.test(a) && !MOVE.test(a)) out.push({ n, field: 'aksi', rule: 'video tanpa suara: aksi diam, tulis gerakan (dari mana ke mana, cepat atau pelan, bagian produk yang terlihat)', phrase: a.slice(0, 80) });
-    if (s.fn === 'cta' || w.size < 3) return;
+    if (s.fn !== 'cta' && angle !== 'mirror' && STILL.test(a) && !MOVE.test(a)) out.push({ n, field: 'aksi', rule: 'video tanpa suara: aksi diam, tulis gerakan (dari mana ke mana, cepat atau pelan, bagian produk yang terlihat)', phrase: a.slice(0, 80) });
+    if (s.fn === 'cta' || angle === 'mirror' || w.size < 3) return;
     const twin = list.find((x) => x.n < n && x.s.fn !== 'cta' && x.w.size >= 3 && (() => { let both = 0; for (const t of w) if (x.w.has(t)) both++; return both / (w.size + x.w.size - both) >= 0.75; })());
     if (twin) out.push({ n, field: 'aksi', rule: 'video tanpa suara: gerakan sama dengan scene ' + twin.n + ', pakai gerakan lain', phrase: a.slice(0, 80) });
   });
   return out;
-}
-
-// Mirror Selfie: the hand on the garment, told apart from a hand on the hip or in the air
-const PART = '(neckline|collar|hem|sleeves?|cuffs?|waistband|fabric|knit|cloth|garment|top|blouse|shirt|dress|skirt|jacket|cardigan|sweater|trousers|pants|jeans|buttons?|zip(per)?|ruching|pleats?|seam)';
-const GRIP = [
-  new RegExp('\\b(smooth|tug|pinch|tuck|adjust|touch|strok|brush|fix|trac|pull|slid)(e|es|ed|ing|s|ging|ching|ches)?\\b(\\s+[\\w-]+){0,6}?\\s+' + PART + '\\b', 'i'),
-  new RegExp('\\b(hand|fingers?|fingertips|palm)\\b[^.;,]{0,60}?\\b(along|over|down|across|on|at|under|onto|against|beside)\\s+([\\w-]+\\s+){0,3}?' + PART + '\\b', 'i')
-];
-export const gripsGarment = (action) => { const a = String(action || '').replace(/\b(without|never|not|no)\b[^,.;]{0,50}/gi, ' '); return GRIP.some((re) => re.test(a)); };
-/** The scenes of a Mirror Selfie that put the hand on the garment where their beat does not. choreo: stage.js mirrorPlan. */
-export function choreoFindings(scenes, choreo) {
-  if (!choreo || !choreo.garment) return [];
-  return (scenes || []).map((s, i) => ({ n: i + 1, b: choreo.beats[i], a: s.action })).filter((x) => x.b && !x.b.grip && gripsGarment(x.a))
-    .map((x) => ({ n: x.n, field: 'aksi', rule: 'tangan memegang baju, padahal gerakan scene ini: ' + x.b.move, phrase: String(x.a).slice(0, 80) }));
 }
 
 export function repeatFindings(script, prev) {

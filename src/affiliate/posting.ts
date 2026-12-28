@@ -109,7 +109,7 @@ export async function postOnWeb(pool: SessionPool, target: WebTarget, filePath: 
   await tool("browser_upload", { session_id: s.id, selector: "#__fpFile", path: filePath })
   const staged = await pool.eval<boolean>(svc, `const f = document.getElementById('__fpFile').files[0]; if (!f) return false;
     FSS.${t.ns}.setFile({ name: f.name, type: f.type || 'video/mp4', blob: f, parts: [] }); return true;`)
-  if (!staged) throw new Error("File tidak masuk ke halaman")
+  if (!staged) throw new Error("The file did not get into the page")
   return drive(pool, svc, s.id, `FSS.${t.ns}.run(${JSON.stringify(job)}, (ev) => window.__fpPost.events.push(ev))`, onStep, timeoutMs)
 }
 
@@ -125,12 +125,12 @@ export async function drive(pool: SessionPool, svc: BrowserService, sessionId: s
     const st = await pool.eval<{ gone?: boolean; done: any; events: any[]; reqs: any[] }>(svc,
       `if (!window.__fpPost) return { gone: true, done: null, events: [], reqs: [] };
        return { done: window.__fpPost.done, events: window.__fpPost.events.splice(0), reqs: window.__fpPost.reqs.splice(0) };`)
-    if (st.gone) throw new Error("Halaman berpindah sebelum posting selesai. Cek hasilnya di halaman itu.")
+    if (st.gone) throw new Error("The page moved on before the post was finished. Check the result on that page.")
     for (const ev of st.events) onStep(ev)
     for (const req of st.reqs) await answer(pool, svc, sessionId, req)
     if (st.done) return st.done.r as PostResult
   }
-  throw new Error("Posting terlalu lama")
+  throw new Error("Posting took too long")
 }
 
 export type ShowcaseProduct = { name: string; id: string; price: string; status: string; img: string; thumb?: string }
@@ -147,7 +147,7 @@ export async function readShowcase(pool: SessionPool, onStep: (ev: any) => void 
   await pool.eval(t.service, bootstrap(t.source), 30)
   const s = pool.current(t.service)!
   const r = await drive(pool, t.service, s.id, `FSS.tiktok.steps.readShowcase(() => false, (ev) => window.__fpPost.events.push(ev))`, onStep, 5 * 60000)
-  if (!r.ok) throw new Error(r.error || "Etalase TikTok tidak terbaca")
+  if (!r.ok) throw new Error(r.error || "The TikTok Showcase could not be read")
   return ((r as any).products || []) as ShowcaseProduct[]
 }
 
@@ -158,7 +158,7 @@ export async function readShowcase(pool: SessionPool, onStep: (ev: any) => void 
  */
 export async function portCall(pool: SessionPool, svc: BrowserService, portName: string, msg: Record<string, unknown>, onStep: (ev: any) => void = () => undefined, timeoutMs = 5 * 60000): Promise<PostResult> {
   const s = pool.current(svc)
-  if (!s) throw new Error("Sesi " + svc + " belum terbuka")
+  if (!s) throw new Error("The " + svc + " session is not open")
   const start = `new Promise((resolve) => {
     const id = Date.now();
     const port = { name: ${JSON.stringify(portName)}, onMessage: { addListener(h) { port.h = h; } }, postMessage(m) {
@@ -166,7 +166,7 @@ export async function portCall(pool: SessionPool, svc: BrowserService, portName:
       else if (m && m.reqId === id) resolve(m);
     } };
     window.__fpPost.connect.forEach((fn) => fn(port));
-    if (!port.h) { resolve({ ok: false, error: 'skrip halaman belum siap' }); return; }
+    if (!port.h) { resolve({ ok: false, error: 'the page script is not ready' }); return; }
     port.h(Object.assign({}, ${JSON.stringify(msg)}, { reqId: id }));
   })`
   return drive(pool, svc, s.id, start, onStep, timeoutMs)

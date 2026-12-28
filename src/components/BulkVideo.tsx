@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useMemo, useRef, useState } from "react"
 import BatchPanel from "./BatchPanel"
 import ExcludeProfilesDialog from "./ExcludeProfilesDialog"
+import { Seg, Tabs } from "./ui"
 import { useDialogFocus } from "./useDialogFocus"
 import {
   appendBulkLog,
@@ -57,7 +58,7 @@ function summarizeState(state: BulkJobState, profileName: string): string {
   if (state.busy && profileName) {
     parts.push(profileName)
   }
-  return parts.join(" · ")
+  return parts.join(", ")
 }
 
 export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
@@ -610,26 +611,7 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
     <section className="motion-workspace">
       <header className="bulk-header-bar">
         <h1>Flow Generation</h1>
-        <div className="bulk-template-switch" role="tablist" aria-label="Flow Generation mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "json"}
-            className={`secondary ${activeTab === "json" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("json")}
-          >
-            JSON Project
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === "batch"}
-            className={`secondary ${activeTab === "batch" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("batch")}
-          >
-            Batch
-          </button>
-        </div>
+        <Tabs label="Flow Generation mode" value={activeTab} onChange={setActiveTab} options={[["json", "JSON Project"], ["batch", "Batch"]]} />
       </header>
       {activeTab === "batch" ? (
         <BatchPanel
@@ -922,7 +904,7 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
                           `${preview.videoCount} ${preview.videoCount === 1 ? "video" : "videos"}`,
                         ]
                           .filter(Boolean)
-                          .join(" · ")}
+                          .join(", ")}
                       </span>
                     </div>
                     {resolvedProjectOutputDir && (
@@ -1006,17 +988,6 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
                   </select>
                 </label>
                 <label className="motion-field">
-                  Aspect ratio
-                  <select
-                    name="aspectRatio"
-                    value={aspectRatio}
-                    onChange={(event) => updateBulkDraft({ aspectRatio: event.target.value })}
-                  >
-                    <option value="16:9">16:9</option>
-                    <option value="9:16">9:16</option>
-                  </select>
-                </label>
-                <label className="motion-field">
                   Quality
                   <select
                     name="quality"
@@ -1028,18 +999,9 @@ export default function BulkVideo({ profiles }: { profiles: Profile[] }) {
                     <option value="1080p">1080p</option>
                   </select>
                 </label>
-                <label className="motion-field">
-                  Output mode
-                  <select
-                    name="outputMode"
-                    value={outputMode}
-                    onChange={(event) => updateBulkDraft({ outputMode: event.target.value })}
-                  >
-                    <option value="merge">Merge Video</option>
-                    <option value="separate">Separate Clips</option>
-                  </select>
-                </label>
               </div>
+              <Seg label="Aspect ratio" value={aspectRatio} onChange={(v) => updateBulkDraft({ aspectRatio: v })} options={[["16:9", "16:9"], ["9:16", "9:16"]]} />
+              <Seg label="Output mode" value={outputMode} onChange={(v) => updateBulkDraft({ outputMode: v })} options={[["merge", "Merge Video"], ["separate", "Separate Clips"]]} />
               {preview?.hasCustomDuration && model.startsWith("Veo") && (
                 <p className="muted bulk-duration-notice" role="status">
                   Custom clip durations in this JSON require Omni 1.2 Flash (Veo 3.1 uses fixed clip length).

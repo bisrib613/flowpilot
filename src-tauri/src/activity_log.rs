@@ -92,6 +92,16 @@ pub fn get_activity_logs() -> Vec<ActivityLogEntry> {
     snapshot()
 }
 
+/// Lines of the Affiliate menu's runs, shown in the Log like every other tool.
+#[tauri::command]
+pub fn affiliate_log(level: String, message: String) {
+    let level = match level.as_str() {
+        "warn" | "error" | "ok" => level.as_str(),
+        _ => "info",
+    };
+    log("affiliate", level, message.chars().take(2000).collect::<String>());
+}
+
 #[tauri::command]
 pub fn clear_activity_logs() {
     clear();

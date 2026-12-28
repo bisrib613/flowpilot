@@ -37,13 +37,13 @@ const keyDir = (p: any) => "postaff\\" + String(p.key || p.id).replace(/[^\w.-]+
 
 /** Shopee "Rekomendasi" → product cards (the hunter's reader). */
 async function readRekomendasi(ctx: PaCtx): Promise<any[]> {
-  ctx.log("membuka Shopee Rekomendasi…")
+  ctx.log("opening Shopee suggestions…")
   await ctx.pool.session("shopee", pa.REK_URL)
   await ctx.pool.navigate("shopee", pa.REK_URL, "document.body && document.body.innerText.length > 200", 60000)
   await sleep(2000)
   const data = await ctx.pool.eval<{ items: any[]; wall?: string } | null>("shopee", searchPageCode("shopee", 60), 55)
-  if (!data) throw new Error("Halaman Rekomendasi Shopee tidak bisa dibaca")
-  if (data.wall) throw new Error(`Shopee ${data.wall === "login" ? "minta login" : "minta verifikasi"} sebelum menampilkan Rekomendasi. Buka profil Shopee di Flowpilot dan selesaikan dulu.`)
+  if (!data) throw new Error("The Shopee suggestions page could not be read")
+  if (data.wall) throw new Error(`Shopee asks you to ${data.wall === "login" ? "sign in" : "verify"} first. Open the Shopee profile in Flowpilot, finish it, then try again.`)
   return data.items
 }
 
@@ -51,32 +51,36 @@ export async function research(ctx: PaCtx): Promise<any[]> {
   const cfg = ctx.st.cfg
   const cards: any[] = []
   if (cfg.useLinks) for (const u of pa.parseLinks(cfg.links)) cards.push({ url: u, name: "", fromLink: true })
-  if (cfg.useRek) { try { cards.push(...await readRekomendasi(ctx)) } catch (e) { if (!cfg.useKw && !cards.length) throw e; ctx.log("Rekomendasi: " + (e as Error).message) } }
+  // products of the TikTok Showcase the user picked: name, price and photo are all there is to read
+  const shelf: any[] = cfg.useShowcase ? (cfg.shelf || []).filter((x: any) => !ctx.st.history.includes("sc:" + (x.id || x.name))).map((x: any) => ({ url: "", name: x.name, key: "sc:" + (x.id || x.name), showcase: x })) : []
+  if (cfg.useRek) { try { cards.push(...await readRekomendasi(ctx)) } catch (e) { if (!cfg.useKw && !cards.length && !shelf.length) throw e; ctx.log("Suggestions: " + (e as Error).message) } }
   if (cfg.useKw) for (const k of pa.keywordList(cfg.keywords)) {
     try {
-      ctx.log(`mencari "${k}" di Shopee…`)
+      ctx.log(`searching "${k}" on Shopee…`)
       const got = (await huntProducts(ctx.pool, "shopee", k, ctx.log)).map((c) => ({ ...c, kw: k }))
-      ctx.log(`"${k}": ${got.length} produk terbaca, ${got.filter((c) => pa.kwMatch(c.name, k)).length} namanya cocok`)
+      ctx.log(`"${k}": ${got.length} products read, ${got.filter((c) => pa.kwMatch(c.name, k)).length} match by name`)
       cards.push(...got)
-    } catch (e) { ctx.log(`kata kunci "${k}": ${(e as Error).message}`) }
+    } catch (e) { ctx.log(`keyword "${k}": ${(e as Error).message}`) }
   }
+  if (!cards.length) return shelf
   const short = cards.filter((c) => c.fromLink && !pa.shopeeKey(c.url)).map((c) => ({ key: "l" + c.url, ...c }))
   const want = pa.onlyLinks(cfg) ? Math.max(1, cards.length) : cfg.nProducts
   const picked = short.concat(pa.pickProducts(cards, cfg, ctx.st.history, want))
-  return picked.slice(0, Math.max(want, short.length))
+  return shelf.concat(picked.slice(0, Math.max(want, short.length)))
 }
 
 async function readProductAff(ctx: PaCtx, card: any): Promise<any> {
-  const d: any = await readProduct(ctx.pool, card.url, ctx.log, undefined)
+  const x = card.showcase
+  const d: any = x ? { name: x.name, price: x.price || "", description: x.name, images: [x.img || x.thumb].filter(Boolean) } : await readProduct(ctx.pool, card.url, ctx.log, undefined)
   const url = d.pageUrl && pa.shopeeKey(d.pageUrl) ? String(d.pageUrl).split("?")[0] : card.url
-  const key = pa.shopeeKey(url) || card.key
+  const key = x ? card.key : pa.shopeeKey(url) || card.key
   const product: any = { id: pa.newId(), key, url, name: d.name || card.name, priceText: d.price || card.priceText || "", soldText: d.sold || card.soldText || "", ratingText: d.rating || card.ratingText || "", at: Date.now() }
   product.facts = { name: d.name, price: d.price || "", sold: d.sold || "", rating: d.rating || "", text: describeProduct(d) }
   const num = (x: unknown) => Number(String(x || "").split(/\s[-–]\s/)[0].replace(/[^\d]/g, "")) || 0
   product.discount = !!d.priceOld && num(d.priceOld) > num(d.price) && num(d.price) > 0
   try { const f: any = buildFacts({ url, ...d }); product.factsCheck = { numbers: f.numbers || [], sales: f.sales, category: f.category, text: f.text || "" } } catch { product.factsCheck = { numbers: [] } }
   const pics = await fetchPhotos(d.images || [], 1)
-  if (!pics.length) throw new Error("Foto produk tidak bisa diunduh")
+  if (!pics.length) throw new Error("The product photo could not be downloaded")
   product.photoData = pics[0]
   product.photo = await saveData(ctx.root, `${keyDir(product)}\\produk.jpg`, pics[0])
   return product
@@ -96,7 +100,7 @@ async function openCustomLink(ctx: LinkCtx, c: string): Promise<void> {
     // logged in, but Shopee landed on another page of the affiliate site: once more
     if (!onAff(here, c) || isLogin(here, c)) break
   }
-  throw new Error(isLogin(here, c) ? `profil Shopee minta login ulang di ${site}` : `halaman Link Khusus ${site} tidak terbuka`)
+  throw new Error(isLogin(here, c) ? `the Shopee profile has to sign in again at ${site}` : `the Custom Link page of ${site} did not open`)
 }
 
 type LinkCtx = Pick<PaCtx, "pool" | "log" | "stopped">
@@ -110,19 +114,19 @@ export async function makeLinks(ctx: LinkCtx, urls: string[]): Promise<Record<st
     const want = Array.from(new Set(urls.filter((u) => countryOf(u) === c).map(cleanProduct)))
     if (!want.length) continue
     try { await openCustomLink(ctx, c) }
-    catch (e) { stopCheck(ctx); failed = (e as Error).message; ctx.log("link affiliate Shopee: " + failed); continue }
+    catch (e) { stopCheck(ctx); failed = (e as Error).message; ctx.log("Shopee affiliate link: " + failed); continue }
     for (let i = 0; i < want.length; i += 5) {
       stopCheck(ctx)
       const part = want.slice(i, i + 5)
-      const which = `${i + 1}–${i + part.length} dari ${want.length}`
-      ctx.log("link affiliate Shopee: " + which)
+      const which = `${i + 1}–${i + part.length} of ${want.length}`
+      ctx.log("Shopee affiliate link: " + which)
       const r = await ctx.pool.eval<any>("shopee", fillAndReadCode(part), 60).catch((e) => ({ error: String((e as Error).message || e) }))
       const links: string[] = (r && r.links) || []
       // the page gives one link per line in the order of the input: another number cannot be matched to the products
       if (links.length === part.length) part.forEach((u, k) => { out[u] = links[k] })
       else {
-        failed = r && r.login ? "profil Shopee minta login ulang" : r && r.error ? String(r.error) : `${links.length} link untuk ${part.length} produk`
-        ctx.log(`link affiliate Shopee ${which} gagal: ${failed}`)
+        failed = r && r.login ? "the Shopee profile has to sign in again" : r && r.error ? String(r.error) : `${links.length} links for ${part.length} products`
+        ctx.log(`Shopee affiliate link ${which} failed: ${failed}`)
         if (r && r.login) break
       }
       await sleep(800)
@@ -148,7 +152,7 @@ export async function captionsFor(ctx: PaCtx, product: any, n: number, usedHooks
     if (gpt) {
       const q = pa.gptCaptionAsk(product, n, cfg.capPrompt, usedHooks)
       try { r = await askJSON({ ...s, textProvider: "chatgptweb", brainFallback: false }, { system: q.system, user: q.user + again, images, maxTokens: Math.max(1600, 400 + n * 220), log: ctx.log }) }
-      catch (e) { if (/dibatalkan/i.test((e as Error).message)) throw e; ctx.log(`ChatGPT web gagal (${(e as Error).message}), caption memakai otak teks biasa`); gpt = false }
+      catch (e) { if (/dibatalkan/i.test((e as Error).message)) throw e; ctx.log(`ChatGPT web failed (${(e as Error).message}), captions come from the usual brain`); gpt = false }
     }
     if (!r) r = await askJSON(s, { system: pa.captionSystem({ language, slides }), user: pa.captionUser(product, n, usedHooks, { language, slides }) + again, maxTokens: slides ? Math.max(2400, 600 + n * 380) : Math.max(1600, 400 + n * 220), log: ctx.log })
     const got: any[] = pa.readCaptions(r.data, product, n, usedHooks, slides)
@@ -156,14 +160,14 @@ export async function captionsFor(ctx: PaCtx, product: any, n: number, usedHooks
     if (!best.length || got.filter((c) => !c.findings.length).length > best.filter((c) => !c.findings.length).length) best = got
     if (best.length >= n && best.filter((c) => c.findings.length).length <= Math.floor(n / 3)) break
   }
-  if (!best.length) throw new Error("Otak teks tidak mengembalikan caption")
+  if (!best.length) throw new Error("The brain returned no caption")
   return best
 }
 
 async function ensureNotes(ctx: PaCtx, product: any): Promise<void> {
   if (product.notes || ctx.settings.readPhotos === false) return
   try { const r: any = await V.readPhotos(ctx.settings, [product.photoData], ctx.log); product.notes = r.notes || {} }
-  catch (e) { ctx.log(`foto produk tidak bisa dibaca AI (${(e as Error).message}), gambar dibuat dari foto saja`); product.notes = {} }
+  catch (e) { ctx.log(`the AI could not read the product photo (${(e as Error).message}), the picture is made from the photo alone`); product.notes = {} }
 }
 
 const FLOW_OUT = /credit|kredit|quota|kuota|habis|exhausted|insufficient/i
@@ -178,21 +182,21 @@ async function flowPicture(ctx: PaCtx, product: any, prompt: string, refs: strin
         ...(product.flowProject && product.flowProject.profile === profile.id ? { project_url: product.flowProject.url } : {}),
       })
       if (r.projectUrl) product.flowProject = { url: r.projectUrl, profile: profile.id }
-      if (!r.path) throw new Error("Flow tidak mengembalikan gambar")
+      if (!r.path) throw new Error("Flow returned no picture")
       ctx.pool.clearBusy("flow")
       return r.path
     } catch (e) {
       const msg = String((e as Error).message || e)
       if (/already has an automation task/i.test(msg)) {
         // another task holds this profile: the next free one, or a short wait when every profile is busy
-        if (await ctx.pool.markBusy("flow", profile.id)) { ctx.log(`Flow ${profile.name} sedang dipakai tugas lain → profil Flow berikutnya`); product.flowProject = null; continue }
+        if (await ctx.pool.markBusy("flow", profile.id)) { ctx.log(`Flow ${profile.name} is busy with another task → next Flow profile`); product.flowProject = null; continue }
         ctx.pool.clearBusy("flow")
-        ctx.log("Semua profil Flow sedang dipakai tugas lain: menunggu 30 dtk")
-        for (let t = 30; t > 0; t--) { stopCheck(ctx); ctx.step(`menunggu profil Flow kosong · ${t} dtk`); await sleep(1000) }
+        ctx.log("Every Flow profile is busy with another task: waiting 30 sec")
+        for (let t = 30; t > 0; t--) { stopCheck(ctx); ctx.step(`waiting for a free Flow profile · ${t} sec`); await sleep(1000) }
         product.flowProject = null
         continue
       }
-      if (FLOW_OUT.test(msg) && (await ctx.pool.skip("flow", profile.id))) { ctx.log(`Flow ${profile.name}: ${msg} → profil Flow berikutnya`); product.flowProject = null; continue }
+      if (FLOW_OUT.test(msg) && (await ctx.pool.skip("flow", profile.id))) { ctx.log(`Flow ${profile.name}: ${msg} → next Flow profile`); product.flowProject = null; continue }
       throw e
     }
   }
@@ -201,7 +205,7 @@ async function flowPicture(ctx: PaCtx, product: any, prompt: string, refs: strin
 /** The influencer carousel of one post: avatar + product, one Flow picture per slide, the line written on each. */
 async function carouselFor(ctx: PaCtx, product: any, lines: string[], base: number): Promise<{ raw: string[]; images: string[]; roles: string[] }> {
   const cfg = ctx.st.cfg
-  if (!ctx.avatar) throw new Error("Foto avatar belum ada. Unggah avatar di Masukkan → Mode influencer.")
+  if (!ctx.avatar) throw new Error("No character sheet yet. Choose one in the Influencer tab.")
   const avatarFile = await saveData(ctx.root, "postaff\\avatar.jpg", ctx.avatar)
   await ensureNotes(ctx, product)
   const seed = Math.floor(Math.random() * 2 ** 31)
@@ -211,10 +215,10 @@ async function carouselFor(ctx: PaCtx, product: any, lines: string[], base: numb
   const images: string[] = []
   for (let k = 0; k < plan.length; k++) {
     stopCheck(ctx)
-    ctx.step(`carousel gambar ${k + 1}/${plan.length} · ${String(product.name).slice(0, 32)}`)
+    ctx.step(`carousel picture ${k + 1}/${plan.length} · ${String(product.name).slice(0, 32)}`)
     let path = ""
     try { path = await flowPicture(ctx, product, inf.slidePrompt(product, plan[k], k + 1, plan.length, cfg.aspect, vary[k]), [avatarFile, product.photo], `slide-${base}-${k + 1}`) }
-    catch (e) { if (FLOW_OUT.test(String(e)) || /semua profil/i.test(String(e))) throw e; ctx.log(`gambar ${k + 1} gagal (${String(product.name).slice(0, 40)}): ${(e as Error).message}`) }
+    catch (e) { if (FLOW_OUT.test(String(e)) || /every flow profile/i.test(String(e))) throw e; ctx.log(`picture ${k + 1} failed (${String(product.name).slice(0, 40)}): ${(e as Error).message}`) }
     raw[k] = path
     const line = cfg.slideText ? (lines || [])[k] : ""
     if (path && String(line || "").trim()) {
@@ -250,24 +254,24 @@ async function slideVideoFor(ctx: PaCtx, post: any): Promise<void> {
 export async function runPostAff(ctx: PaCtx): Promise<{ products: number; posts: number }> {
   const st = ctx.st
   const cfg = st.cfg
-  ctx.step("riset produk")
+  ctx.step("finding products")
   const cards = await research(ctx)
-  if (!cards.length) throw new Error("Tidak ada produk baru yang cocok. Ganti kategori/kata kunci, atau tempel link sendiri.")
-  ctx.log(`Post Aff: ${cards.length} produk dipilih`)
+  if (!cards.length) throw new Error("No new product fits. Change the category or keyword, or paste your own links.")
+  ctx.log(`${cards.length} products picked`)
   const products: any[] = []
   for (let i = 0; i < cards.length; i++) {
     stopCheck(ctx)
-    ctx.step(`membaca produk ${i + 1}/${cards.length}`)
+    ctx.step(`reading product ${i + 1}/${cards.length}`)
     try { const p = await readProductAff(ctx, cards[i]); products.push(p); st.products.push(p); await ctx.save() }
-    catch (e) { ctx.log(`produk dilewati (${String(cards[i].name || cards[i].url).slice(0, 60)}): ${(e as Error).message}`) }
+    catch (e) { ctx.log(`product skipped (${String(cards[i].name || cards[i].url).slice(0, 60)}): ${(e as Error).message}`) }
   }
-  if (!products.length) throw new Error("Tidak ada halaman produk yang terbaca")
-  if (ctx.settings.affAuto !== false) {
-    ctx.step("membuat link affiliate Shopee")
+  if (!products.length) throw new Error("No product page could be read")
+  if (ctx.settings.affAuto !== false && products.some((p) => p.url)) {
+    ctx.step("making Shopee affiliate links")
     try {
-      const links = await makeLinks(ctx, products.map((p) => p.url))
-      for (const p of products) { p.affiliate = links[p.url] || links[p.url.split("?")[0]] || ""; if (!p.affiliate) ctx.log("link affiliate tidak didapat: " + p.name) }
-    } catch (e) { ctx.log("link affiliate Shopee tidak dibuat: " + (e as Error).message) }
+      const links = await makeLinks(ctx, products.map((p) => p.url).filter(Boolean))
+      for (const p of products) { p.affiliate = links[p.url] || links[p.url.split("?")[0]] || ""; if (!p.affiliate && p.url) ctx.log("no affiliate link for: " + p.name) }
+    } catch (e) { ctx.log("Shopee affiliate links not made: " + (e as Error).message) }
     await ctx.save()
   }
   const usedHooks: string[] = st.posts.map((x) => x.hook).filter(Boolean)
@@ -277,7 +281,7 @@ export async function runPostAff(ctx: PaCtx): Promise<{ products: number; posts:
     stopCheck(ctx)
     ctx.step("caption " + String(p.name).slice(0, 40))
     let caps: any[]
-    try { caps = await captionsFor(ctx, p, cfg.nCaptions, usedHooks) } catch (e) { ctx.log(`caption gagal (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); continue }
+    try { caps = await captionsFor(ctx, p, cfg.nCaptions, usedHooks) } catch (e) { ctx.log(`caption failed (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); continue }
     const language = pa.langOf(cfg, ctx.settings)
     let shared = ""
     for (let k = 0; k < caps.length; k++) {
@@ -287,16 +291,16 @@ export async function runPostAff(ctx: PaCtx): Promise<{ products: number; posts:
       const base = { id, productId: p.id, key: p.key, name: p.title || pa.cleanTitle(p.name), title: c.title || p.title || pa.cleanTitle(p.name), fullName: p.name, hook: c.hook, body: c.body, angle: c.angle, findings: c.findings, language, sale: !!p.discount, caption: pa.finalCaption(c, p.affiliate, language, !!p.discount, id), link: p.affiliate || "", at: Date.now() }
       if (cfg.influencer) {
         let car = { raw: [] as string[], images: [] as string[], roles: [] as string[] }
-        try { car = await carouselFor(ctx, p, c.slides, k + 1) } catch (e) { ctx.log(`carousel gagal (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); if (/avatar|semua profil/i.test((e as Error).message)) throw e }
+        try { car = await carouselFor(ctx, p, c.slides, k + 1) } catch (e) { ctx.log(`carousel failed (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); if (/character sheet|every flow profile/i.test((e as Error).message)) throw e }
         const post = { ...base, mode: "influencer", slides: c.slides || [], roles: car.roles, raw: car.raw, images: car.images, image: car.images[0] || "" }
         st.posts.push(post)
         if (cfg.slideVideo && car.images.length) slideLater.push(post)
       } else {
-        ctx.step(`gambar Flow ${k + 1}/${caps.length} · ${String(p.name).slice(0, 40)}`)
+        ctx.step(`Flow picture ${k + 1}/${caps.length} · ${String(p.name).slice(0, 40)}`)
         let image = !cfg.imgPerPost && shared ? shared : ""
         if (!image) {
           try { await ensureNotes(ctx, p); image = await flowPicture(ctx, p, pa.imagePrompt(p, k + 1, cfg.aspect), [p.photo], `post-${k + 1}`); shared = image }
-          catch (e) { ctx.log(`gambar Flow gagal (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); if (/semua profil/i.test((e as Error).message)) throw e }
+          catch (e) { ctx.log(`Flow picture failed (${String(p.name).slice(0, 40)}): ${(e as Error).message}`); if (/every flow profile/i.test((e as Error).message)) throw e }
         }
         st.posts.push({ ...base, image })
       }
@@ -310,9 +314,9 @@ export async function runPostAff(ctx: PaCtx): Promise<{ products: number; posts:
   }
   for (let i = 0; i < slideLater.length; i++) {
     stopCheck(ctx)
-    ctx.step(`video slide ${i + 1}/${slideLater.length}`)
-    try { await slideVideoFor(ctx, slideLater[i]); await ctx.save() } catch (e) { ctx.log("video slide gagal: " + (e as Error).message) }
+    ctx.step(`slide video ${i + 1}/${slideLater.length}`)
+    try { await slideVideoFor(ctx, slideLater[i]); await ctx.save() } catch (e) { ctx.log("slide video failed: " + (e as Error).message) }
   }
-  ctx.step("selesai")
+  ctx.step("done")
   return { products: products.length, posts: done }
 }

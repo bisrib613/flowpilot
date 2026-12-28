@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { listProjects, loadProject, platformOf, type PostingChoice } from "../projects"
 import { pauseAfter, sendOne, type Dest, type PostText, type SendState } from "../publish"
 import { getRuntime } from "../runtime"
-import { dayStart, mergeTimes, nextSlot, pickPage, ruleProblem, type SlotRule } from "../schedule"
+import { dayStart, mergeTimes, nextSlot, parseTimes, pickPage, ruleProblem, type SlotRule } from "../schedule"
 import type { RunCtx } from "../store"
 
 /** One finished post: a video of a product, or a picture post. */
@@ -29,7 +29,7 @@ const limitOf = (dest: Dest) => LIMITS[dest.kind === "web" ? dest.key : dest.kin
 /** The hours of the card; TikTok, YouTube and Pinterest keep their own gap and number a day. */
 export function ruleOf(dest: Dest, choice: PostingChoice): SlotRule {
   const own = dest.kind === "web" && dest.key !== "facebook" ? platformOf(choice, dest.key) : choice
-  return { from: choice.from, until: choice.until, gap: own.gap, perDay: own.perDay, step: limitOf(dest).step }
+  return { from: choice.from, until: choice.until, gap: own.gap, perDay: own.perDay, step: limitOf(dest).step, ...(choice.pattern === "times" ? { times: parseTimes(choice.times), gap: null, ...(own === choice ? { perDay: null } : {}) } : {}) }
 }
 
 /** Why "Jadwalkan" cannot start with these choices ("" when it can). */
@@ -108,14 +108,14 @@ export async function sendAll(ctx: RunCtx, o: {
   let dests = o.dests
   const taken = new Map<string, number[]>()
   if (timed) {
-    ctx.step("membaca jadwal yang sudah ada")
+    ctx.step("reading the schedule already there")
     const own = await ownTimes()
     const ok: Dest[] = []
     for (const d of dests) {
       const mine = own.get(d.key) || []
       if (d.kind === "page") {
         try { taken.set(d.key, mergeTimes(await pageTimes(d), mine)) } catch (e) {
-          ctx.log(`${d.label} dilewati: jadwal yang sudah ada di Facebook tidak bisa dibaca (${String((e as Error).message || e)})`)
+          ctx.log(`${d.label} skipped: its schedule on Facebook could not be read (${String((e as Error).message || e)})`)
           continue
         }
       } else taken.set(d.key, mine)
@@ -134,13 +134,13 @@ export async function sendAll(ctx: RunCtx, o: {
   const full = new Set<string>()
   const send = async (item: SendItem, dest: Dest, at: number | null, left: number) => {
     if (ctx.stopped()) throw new Error("Dihentikan")
-    ctx.log(`${timed ? "menjadwalkan" : "posting"} ${item.label} → ${dest.label}${at ? " · " + new Date(at).toLocaleString("id-ID", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}`)
+    ctx.log(`${timed ? "scheduling" : "posting"} ${item.label} → ${dest.label}${at ? " · " + new Date(at).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}`)
     const state = await sendOne(rt.pool, dest, { projectId: ctx.id, ...item.media(dest) }, item.text(dest), choice.mode, at, (line) => ctx.step(`${dest.label} · ${item.label} · ${line}`), choice)
     if (state.state === "gagal") {
       // (nor on another Page when the videos are shared out: the post may be there all the same)
       const same = dest.kind === "page" && shares(choice, o.dests) ? dests.filter((d) => d.kind === "page") : [dest]
       same.forEach((d) => failed.add(item.key + "|" + d.key))
-      ctx.log(`${item.label} → ${dest.label} gagal: ${state.error}${state.fix ? " · " + state.fix : ""}`)
+      ctx.log(`${item.label} → ${dest.label} failed: ${state.error}${state.fix ? " · " + state.fix : ""}`)
     } else {
       if (state.note) ctx.log(`${item.label} → ${dest.label}: ${state.note}`)
       sentNow.set(dest.key, (sentNow.get(dest.key) || 0) + 1)
@@ -153,7 +153,7 @@ export async function sendAll(ctx: RunCtx, o: {
   const noRoom = (d: Dest) => {
     if (full.has(d.key)) return
     full.add(d.key)
-    ctx.log(`${d.label}: tidak ada jam kosong sampai ${limitOf(d).days} hari ke depan. Sisanya dijadwalkan nanti.`)
+    ctx.log(`${d.label}: no free time in the next ${limitOf(d).days} days. The rest is scheduled later.`)
   }
 
   const direct = dests.filter((d) => d.kind !== "web")

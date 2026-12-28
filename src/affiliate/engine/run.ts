@@ -1,6 +1,7 @@
-// Runs one Affiliate video project. Langsung jadi: one product goes from script to finished video before the next one
-// starts. Cek tiap langkah: every script is written first, then the approved ones are made one by one. State is kept on each product's `result`, saved after every step, so a stopped project goes
-// on where it stopped.
+// Runs one Affiliate video project, like Affiauto's Generate. Full auto: one product goes from script to finished video
+// before the next one starts. Otherwise the missing scripts are written and only the videos approved BEFORE this click are
+// made: an approval marks a product as ready, the next Generate makes it. State is kept on each product's `result`,
+// saved after every step, so a stopped project goes on where it stopped.
 import { invoke } from "@tauri-apps/api/core"
 import { numbered, projectFolder, splitVideos, type Project, type ProductItem } from "../projects"
 import { getRuntime } from "../runtime"
@@ -34,13 +35,13 @@ export function videoTotal(project: Project): number {
 /** The project's output folder (Pengaturan → folder hasil, or Download Folder\Affiliate; then the project). */
 export const projectRoot = (project: Project): Promise<string> => projectFolder(project)
 
-/** Flow credits the project will use (Affiauto costOf per product). */
-export function creditEstimate(project: Project): { images: number; videos: number } {
+/** Pictures and clips still to make for the written scripts. `approved`: only what the next Generate makes. */
+export function creditEstimate(project: Project, approved = false): { images: number; videos: number } {
   const rt = getRuntime()
   const s = affiautoSettings(rt.settings(), project.input)
   let images = 0, videos = 0
   videoRows(project.products).forEach(({ it }) => {
-    if (!it.script || it.video) return
+    if (!it.script || it.video || (approved && !it.approved && !(s.runMode !== "review" && it.scriptState === "ok"))) return
     try {
       // batch.js costOf: real-photo scenes make nothing, a shared frame one image, Nexabot direct no image at all
       const pl = plan(it, s)
@@ -56,13 +57,14 @@ export function creditEstimate(project: Project): { images: number; videos: numb
 async function characterOf(project: Project): Promise<EngineCtx["character"]> {
   if (project.input.talent !== "dna") return undefined
   const path = project.characterPath || ""
-  const missing = new Error("File character sheet tidak ditemukan, pilih ulang di kartu Video.")
+  const missing = new Error("The character sheet file was not found. Choose it again in the Video card.")
   if (!path) throw missing
   const data = await invoke<string>("affiliate_read_image", { path }).catch(() => { throw missing })
   return { path, url: await downscaleUrl(data, 768, 0.85) }
 }
 
-export async function runProject(h: RunHooks): Promise<void> {
+/** `only`: just these videos (Retry on a failed one). */
+export async function runProject(h: RunHooks, only?: string[]): Promise<void> {
   resetBudget()
   const rt = getRuntime()
   await rt.refresh()
@@ -96,6 +98,9 @@ export async function runProject(h: RunHooks): Promise<void> {
       folders: () => [...(h.get().usedFolders || []), ...h.get().products.filter((p) => p.key !== key).map((p) => (p.result as any)?.folder).filter(Boolean)],
     }
   }
+  // a script that passed its checks needs no click in the two automatic modes (also one written before the mode changed)
+  if (s.runMode === "full" || s.autoApprove) for (const { p, it } of rows()) if (it.script && !it.approved && !it.video && it.scriptState === "ok") update(p.key, { ...it, approved: true })
+  const ready = new Set(rows().filter((x) => x.it.approved && !x.it.video).map((x) => x.p.key))
   const paused = (msg: string) => /dihentikan/i.test(msg)
   let prev: any = null
   /** Understands one product that was read, splits it into its videos and writes their scripts in one request. false = stopped. */
@@ -109,7 +114,7 @@ export async function runProject(h: RunHooks): Promise<void> {
       item.stage = "gagal"
       item.status = ""
       update(itemKey, item)
-      h.log(`${label} · gagal: ${msg}`)
+      h.log(`${label} · failed: ${msg}`)
     }
     try {
       if (!holder.item.understood) await understand(ctxFor(key, holder), holder.item, first.n, prev)
@@ -129,8 +134,8 @@ export async function runProject(h: RunHooks): Promise<void> {
     const family = rows().filter((x) => x.p.key === key || x.p.root === key)
     // a script that no longer fits (talking mode, duration or format changed after it) is written again
     const old = family.map((x) => scriptStale(s, x.it))
-    family.forEach((x, i) => { if (old[i]) h.log(`${x.label} · naskah ditulis untuk ${old[i]} → ditulis ulang`) })
-    const todo = family.filter((x, i) => !x.it.script || old[i])
+    family.forEach((x, i) => { if (old[i]) h.log(`${x.label} · the script was written for ${old[i]}, writing it again`) })
+    const todo = family.filter((x, i) => (!x.it.script || old[i]) && (!only || only.includes(x.p.key)))
     if (todo.length) {
       const lead = { item: todo[0].it }
       const ctx = ctxFor(todo[0].p.key, lead)
@@ -160,7 +165,7 @@ export async function runProject(h: RunHooks): Promise<void> {
     const row = rowOf(key)
     if (!row) return true
     const holder = { item: row.it }
-    if (!holder.item.script || holder.item.video || holder.item.stage === "gagal") return true
+    if (!holder.item.script || holder.item.video) return true
     if (!holder.item.approved) return true
     if (paused(holder.item.error || "")) holder.item.error = ""
     const ctx = ctxFor(key, holder)
@@ -168,12 +173,12 @@ export async function runProject(h: RunHooks): Promise<void> {
       await loadPhotos(holder.item)
       await produce(ctx, holder.item, row.n)
       holder.item.error = ""
-      h.log(`${row.label} · video jadi`)
+      h.log(`${row.label} · video ready`)
     } catch (e) {
       const msg = String((e as Error).message || e)
       if (paused(msg)) { holder.item.status = "dijeda"; holder.item.error = ""; update(key, holder.item); await h.save(); return false }
       holder.item.error = msg
-      h.log(`${row.label} · berhenti: ${holder.item.error}`)
+      h.log(`${row.label} · stopped: ${holder.item.error}`)
     }
     holder.item.status = ""
     update(key, holder.item)
@@ -181,7 +186,8 @@ export async function runProject(h: RunHooks): Promise<void> {
     return true
   }
   try {
-    const keysToWrite = h.get().products.filter((p) => !p.root && p.status === "read").map((p) => p.key)
+    const wanted = (p: ProductItem) => !only || only.includes(p.key)
+    const keysToWrite = h.get().products.filter((p) => !p.root && p.status === "read" && (!only || h.get().products.some((x) => (x === p || x.root === p.key) && wanted(x)))).map((p) => p.key)
     const tried = new Set<string>()
     const makeAll = async (keys: string[]) => {
       for (const key of keys) {
@@ -194,9 +200,9 @@ export async function runProject(h: RunHooks): Promise<void> {
     }
     for (const key of keysToWrite) {
       if (h.stopped() || !(await write(key))) return
-      if (s.runMode === "full" && !(await makeAll(h.get().products.filter((p) => p.key === key || p.root === key).map((p) => p.key)))) return
+      if (s.runMode === "full" && !(await makeAll(h.get().products.filter((p) => (p.key === key || p.root === key) && wanted(p)).map((p) => p.key)))) return
     }
-    await makeAll(h.get().products.map((p) => p.key))
+    if (s.runMode !== "full") await makeAll(h.get().products.filter((p) => wanted(p) && ready.has(p.key)).map((p) => p.key))
   } finally {
     await rt.pool.closeAll()
   }

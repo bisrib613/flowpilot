@@ -31,41 +31,41 @@ export const KEY_LABELS: Record<KeyKind, string> = {
   sumopod: "SumoPod", helbi: "Helbi", nexabot: "Nexabot", threads: "Threads (token)",
 }
 
-export const GEM_MODES = [["thinking", "Thinking"], ["pro", "Pro"], ["off", "Ikuti Gemini"]] as const satisfies readonly Choice[]
+export const GEM_MODES = [["thinking", "Thinking"], ["pro", "Pro"], ["off", "As set in Gemini"]] as const satisfies readonly Choice[]
 export const FLOW_VIDEO_MODELS = [["Omni 1.2 Flash", "Omni 1.2 Flash"], ["Veo 3.1 - Lite", "Veo 3.1 - Lite"]] as const satisfies readonly Choice[]
-export const FLOW_PACES = [["off", "Tanpa jeda"], ["normal", "Normal (30 dtk)"], ["pelan", "Pelan (90 dtk)"]] as const satisfies readonly Choice[]
-export const GEN_ENGINES = [["flow", "Google Flow"], ["nexabot", "Nexabot"]] as const satisfies readonly Choice[]
+export const FLOW_PACES = [["off", "None"], ["normal", "Normal (30 sec)"], ["pelan", "Slow (90 sec)"]] as const satisfies readonly Choice[]
+export const GEN_ENGINES = [["flow", "Google Flow"], ["nexabot", "Nexabot API"]] as const satisfies readonly Choice[]
 export const VIDEO_QUALITIES = [["360", "360p"], ["720", "720p"], ["1080", "1080p"], ["4k", "4K"]] as const satisfies readonly Choice[]
-export const PROMPT_FORMATS = [["json", "JSON"], ["text", "Teks"]] as const satisfies readonly Choice[]
-/** Panjang klip maks (Video card): Flow's slider ends at 10 s, Nexabot also makes 15 s. */
-export const CLIP_SECONDS = [[6, "6 dtk"], [8, "8 dtk"], [10, "10 dtk"]] as const satisfies readonly Choice<number>[]
-export const FLOW_PER_HOUR = [[0, "Tanpa batas"], [20, "20/jam"], [30, "30/jam"], [50, "50/jam"]] as const satisfies readonly Choice<number>[]
+export const PROMPT_FORMATS = [["json", "JSON"], ["text", "Text"]] as const satisfies readonly Choice[]
+/** Clip length per part of a Storyboard sequence. 15 s needs Flow Pro or the Nexabot API. */
+export const CLIP_SECONDS = [[6, "6 sec"], [8, "8 sec"], [10, "10 sec"], [15, "15 sec"]] as const satisfies readonly Choice<number>[]
+export const FLOW_PER_HOUR = [[0, "No limit"], [20, "20/hour"], [30, "30/hour"], [50, "50/hour"]] as const satisfies readonly Choice<number>[]
 export const NEXABOT_RES = [["720", "720p"], ["1080", "1080p"]] as const satisfies readonly Choice[]
-export const NEXABOT_SPEECH = [["naskah", "Persis naskah"], ["bebas", "Bebas (kata sendiri)"]] as const satisfies readonly Choice[]
-export const NEXABOT_DIRECT = [[true, "Langsung dari foto produk"], [false, "Storyboard dulu"]] as const
-export const VO_SOURCES = [["flow", "Suara dari video Flow"], ["aistudio", "Suara AI Studio"]] as const satisfies readonly Choice[]
-export const AUDIO_MODES = [["mix", "VO + Veo 15%"], ["vo", "VO saja"], ["veo", "Veo saja"]] as const satisfies readonly Choice[]
-export const FITS = [["cut", "Potong"], ["tempo", "Tempo ±10%"], ["freeze", "Tahan frame"]] as const satisfies readonly Choice[]
-export const VOICE_GENDERS = [["auto", "Ikut produk"], ["female", "Perempuan"], ["male", "Laki-laki"]] as const satisfies readonly Choice[]
-export const SCREEN_TEXT_SCOPES = [["hook", "Pembuka saja"], ["all", "Tiap adegan"]] as const satisfies readonly Choice[]
-export const HOOK_STYLES = [["label", "Label tebal"], ["putih", "Kotak putih"], ["gelap", "Kotak gelap"], ["garis", "Teks bergaris"], ["stabilo", "Stabilo"]] as const satisfies readonly Choice[]
-export const TALK_STYLES = [["garis", "Putih bergaris"], ["kotak", "Kotak hitam"], ["putih", "Kotak putih"], ["kuning", "Teks kuning"], ["tebal", "Tebal besar"]] as const satisfies readonly Choice[]
+export const NEXABOT_SPEECH = [["naskah", "Exactly the script"], ["bebas", "Free (own words)"]] as const satisfies readonly Choice[]
+export const NEXABOT_DIRECT = [[true, "Straight from the product photo"], [false, "Storyboard first"]] as const
+export const VO_SOURCES = [["flow", "From the Flow video"], ["aistudio", "AI Studio voice"]] as const satisfies readonly Choice[]
+export const AUDIO_MODES = [["mix", "VO + clip sound 15%"], ["vo", "VO only"], ["veo", "Clip sound only"]] as const satisfies readonly Choice[]
+export const FITS = [["cut", "Trim"], ["tempo", "Tempo ±10%"], ["freeze", "Hold the last frame"]] as const satisfies readonly Choice[]
+export const VOICE_GENDERS = [["auto", "Match the product"], ["female", "Female"], ["male", "Male"]] as const satisfies readonly Choice[]
+export const SCREEN_TEXT_SCOPES = [["hook", "Hook only"], ["all", "Every scene"]] as const satisfies readonly Choice[]
+export const HOOK_STYLES = [["label", "Bold label"], ["putih", "White box"], ["gelap", "Dark box"], ["garis", "Outlined"], ["stabilo", "Highlighter"]] as const satisfies readonly Choice[]
+export const TALK_STYLES = [["garis", "White outline"], ["kotak", "Black box"], ["putih", "White box"], ["kuning", "Yellow text"], ["tebal", "Big and bold"]] as const satisfies readonly Choice[]
 export const SAFE_ZONES = [["tiktok", "TikTok"], ["reels", "Reels"], ["shorts", "Shorts"], ["shopee", "Shopee Video"]] as const satisfies readonly Choice[]
-export const WM_POSITIONS = [["tl", "Kiri atas"], ["tc", "Tengah atas"], ["tr", "Kanan atas"], ["ml", "Kiri tengah"], ["mc", "Tengah"], ["mr", "Kanan tengah"], ["bl", "Kiri bawah"], ["bc", "Tengah bawah"], ["br", "Kanan bawah"]] as const satisfies readonly Choice[]
-export const WM_BACKGROUNDS = [["none", "Tanpa latar"], ["dark", "Latar gelap"], ["light", "Latar terang"]] as const satisfies readonly Choice[]
-export const MARKETS = [["ID", "Indonesia"], ["MY", "Malaysia"], ["PH", "Filipina"], ["US", "Amerika Serikat"], ["UK", "Inggris"], ["EU", "Uni Eropa"], ["GLOBAL", "Global"]] as const satisfies readonly Choice[]
+export const WM_POSITIONS = [["tl", "Top left"], ["tc", "Top center"], ["tr", "Top right"], ["ml", "Middle left"], ["mc", "Center"], ["mr", "Middle right"], ["bl", "Bottom left"], ["bc", "Bottom center"], ["br", "Bottom right"]] as const satisfies readonly Choice[]
+export const WM_BACKGROUNDS = [["none", "None"], ["dark", "Dark"], ["light", "Light"]] as const satisfies readonly Choice[]
+export const MARKETS = [["ID", "Indonesia"], ["MY", "Malaysia"], ["PH", "Philippines"], ["US", "United States"], ["UK", "United Kingdom"], ["EU", "European Union"], ["GLOBAL", "Global"]] as const satisfies readonly Choice[]
 /** Markets whose ads law asks for #ad / "affiliate link" (Affiauto caption.js). */
 export const DISCLOSURE_MARKETS = new Set(["US", "UK", "EU", "GLOBAL"])
-export const CTA_STYLES = [["rotate", "Rotasi"], ["link", "Link langsung"], ["tanya", "Pertanyaan"], ["simpan", "Simpan dulu"], ["lembut", "Soft selling"], ["komen", "Ajak komentar"], ["cek", "Cek dulu cocok"]] as const satisfies readonly Choice[]
-export const SALES_TALKS = [["auto", "Otomatis"], ["hemat", "Hemat + harga"], ["halus", "Halus, tanpa harga"]] as const satisfies readonly Choice[]
-export const AMAZON_LANGUAGES = [["English", "English"], ["Indonesia", "Indonesia"], ["Malaysia", "Malaysia"]] as const satisfies readonly Choice[]
+export const CTA_STYLES = [["rotate", "Rotate"], ["link", "Straight to the link"], ["tanya", "Question"], ["simpan", "Save for later"], ["lembut", "Soft selling"], ["komen", "Invite comments"], ["cek", "Check it fits first"]] as const satisfies readonly Choice[]
+export const SALES_TALKS = [["auto", "Auto"], ["hemat", "Savings + price"], ["halus", "Soft"]] as const satisfies readonly Choice[]
+export const AMAZON_LANGUAGES = [["English", "English"], ["Indonesia", "Indonesian"], ["Malaysia", "Malay"]] as const satisfies readonly Choice[]
 
 /** Which Flowpilot profile each site uses (plan 4). "shop" = other marketplaces: "service:profileId". */
 export const PROFILE_SERVICES = [
   ["claude", "Claude web"],
   ["chatgpt", "ChatGPT web"],
   ["gemini", "Gemini web"],
-  ["aistudio", "AI Studio (otak & suara)"],
+  ["aistudio", "AI Studio (brain and voice)"],
   ["shopee", "Shopee & Shopee Affiliate"],
   ["tiktok", "TikTok Studio"],
   ["youtube", "YouTube Studio"],
@@ -104,6 +104,8 @@ export type AffiliateSettings = {
   visualCheck: boolean
   maxRetries: number
   flowPerHour: number
+  /** the longest clip this Flow account makes (15 on Pro); lowered by itself when Flow's slider ends earlier */
+  flowAccountMax: number
   /** Affiauto FLOW_GAP: pause between two Flow generates */
   flowPace: string
   confirmGenerate: boolean
@@ -135,6 +137,8 @@ export type AffiliateSettings = {
   safeZone: string
   wmOn: boolean
   wmText: string
+  /** the watermark logo as a small PNG data URL ("" = none) */
+  wmLogo: string
   wmPos: string
   wmSize: number
   wmOpacity: number
@@ -182,6 +186,7 @@ export const DEFAULT_SETTINGS: AffiliateSettings = {
   visualCheck: true,
   maxRetries: 2,
   flowPerHour: 30,
+  flowAccountMax: 15,
   flowPace: "normal",
   confirmGenerate: true,
   nexabotRes: "720",
@@ -209,6 +214,7 @@ export const DEFAULT_SETTINGS: AffiliateSettings = {
   safeZone: "tiktok",
   wmOn: false,
   wmText: "",
+  wmLogo: "",
   wmPos: "tr",
   wmSize: 18,
   wmOpacity: 70,
@@ -266,6 +272,7 @@ export function normalizeSettings(raw: unknown): AffiliateSettings {
     budget: clampInt(r.budget, 1, 100000, d.budget),
     maxRetries: clampInt(r.maxRetries, 0, 5, d.maxRetries),
     flowPerHour: inChoices(Number(r.flowPerHour), FLOW_PER_HOUR, d.flowPerHour),
+    flowAccountMax: clampInt(r.flowAccountMax, 5, 15, d.flowAccountMax),
     flowPace: inChoices(r.flowPace, FLOW_PACES, d.flowPace),
     nexabotRes: inChoices(r.nexabotRes, NEXABOT_RES, d.nexabotRes),
     nexabotSpeech: inChoices(r.nexabotSpeech, NEXABOT_SPEECH, d.nexabotSpeech),
@@ -288,6 +295,7 @@ export function normalizeSettings(raw: unknown): AffiliateSettings {
     amazonLanguage: inChoices(r.amazonLanguage, AMAZON_LANGUAGES, d.amazonLanguage),
     flowVideoModel: text(r.flowVideoModel, d.flowVideoModel, 80) || d.flowVideoModel,
     folder: text(r.folder, d.folder, 1000),
+    wmLogo: /^data:image\/png;base64,/.test(String(r.wmLogo || "")) ? text(r.wmLogo, "", 400000) : "",
     profiles,
   }
 }

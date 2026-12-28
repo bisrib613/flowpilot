@@ -109,7 +109,7 @@ export const webBrainLabel = (k: WebBrain) => DRIVERS[k].label
 export const webBrainService = (k: WebBrain) => DRIVERS[k].service
 
 /** Errors after which the next profile of the same service may still answer. */
-export const PROFILE_OUT = /limit|login|masuk|out of (free )?messages|too many requests|usage cap|capacity|kuota|quota|tidak ada akses|semua profil/i
+export const PROFILE_OUT = /limit|login|sign in|masuk|out of (free )?messages|too many requests|usage cap|capacity|kuota|quota|tidak ada akses|every .* profile/i
 const PAGE_LIMIT = `(() => { const t = document.body ? document.body.innerText.slice(-4000) : '';
   const m = t.match(/[^.\\n]*(usage limit|out of (free )?messages|message limit|reached (our|the|your) .{0,20}limit|usage cap|too many requests|try again (later|in)|batas (pesan|pemakaian)|you've reached)[^.\\n]*/i);
   return m ? m[0].trim().slice(0, 200) : ''; })()`
@@ -123,7 +123,7 @@ const removeButtons = (ready: string) => `(() => { const box = ${ready}; if (!bo
 /** Leftover pictures of an earlier request are taken out, so the brain never judges another product's photo. */
 async function clearAttachments(pool: SessionPool, svc: BrowserService, ready: string, label: string): Promise<void> {
   const left = await pool.eval<number>(svc, `for (let i = 0; i < 12; i++) { const b = ${removeButtons(ready)}; if (!b.length) return 0; b[0].click(); await new Promise((r) => setTimeout(r, 300)); } return ${removeButtons(ready)}.length;`, 20)
-  if (left) throw new Error(`${label}: ${left} gambar lama masih menempel di kotak chat, prompt tidak dikirim`)
+  if (left) throw new Error(`${label}: ${left} old images are still in the chat box, the prompt was not sent`)
 }
 
 /**
@@ -139,7 +139,7 @@ async function countAttachments(pool: SessionPool, svc: BrowserService, ready: s
     await sleep(1000)
   }
   if (n === 0) return false
-  throw new Error(`${label}: ${n} gambar terlampir, seharusnya ${want}. Prompt tidak dikirim`)
+  throw new Error(`${label}: ${n} images attached instead of ${want}, the prompt was not sent`)
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -152,7 +152,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
   const svc = d.service
   const targetUrl = d.newChatUrl(ask.temp !== false)
   const hadSession = !!pool.current(svc)
-  ask.log?.(`${d.label}: membuka halaman chat baru…`)
+  ask.log?.(`${d.label}: opening a new chat…`)
   await pool.session(svc, targetUrl)
   if (!hadSession) {
     // session() just opened targetUrl; avoid a redundant second reload
@@ -160,7 +160,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
   } else {
     await pool.navigate(svc, targetUrl, d.ready, 45000)
   }
-  if (await pool.eval<boolean>(svc, `return !!(${d.login});`)) throw new Error(`${d.label}: login dulu di profil ini`)
+  if (await pool.eval<boolean>(svc, `return !!(${d.login});`)) throw new Error(`${d.label}: sign in on this profile first`)
   if (svc === "aistudio") {
     // privacy choice on the cookie banner
     await pool.eval(svc, `const b = [...document.querySelectorAll('button')].find((x) => (x.innerText || '').trim() === 'No thanks'); if (b) b.click(); return true;`).catch(() => undefined)
@@ -169,7 +169,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
   const images = (ask.images || []).slice(0, 4)
   await clearAttachments(pool, svc, d.ready, d.label)
   if (images.length) {
-    ask.log?.(`${d.label}: melampirkan ${images.length} gambar…`)
+    ask.log?.(`${d.label}: attaching ${images.length} images…`)
     const files = images.map((base64, i) => ({ base64, filename: `foto-${i + 1}.jpg` }))
     let attached = false
     if (d.fileInput) {
@@ -186,7 +186,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
         attached = true
       } catch (e) {
         if (brain !== "claudeweb") throw e
-        ask.log?.(`${d.label}: upload input gagal (${(e as Error).message}), mencoba paste langsung…`)
+        ask.log?.(`${d.label}: upload failed (${(e as Error).message}), trying to paste…`)
       }
     }
     if (!attached) {
@@ -212,25 +212,25 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
           await new Promise((r) => setTimeout(r, 500));
         }
         return false;`, 45)
-      if (!pasted) throw new Error(`${d.label}: foto tidak terlampir`)
+      if (!pasted) throw new Error(`${d.label}: the photos were not attached`)
     }
     await sleep(1800)
-    if (!(await countAttachments(pool, svc, d.ready, d.label, images.length))) ask.log?.(`${d.label}: jumlah lampiran tidak terbaca di halaman ini, otak yang mengecek jumlah gambarnya`)
+    if (!(await countAttachments(pool, svc, d.ready, d.label, images.length))) ask.log?.(`${d.label}: the number of attachments cannot be read on this page, the brain checks it`)
   }
 
-  ask.log?.(`${d.label}: mengetik dan mengirim prompt…`)
+  ask.log?.(`${d.label}: typing and sending the prompt…`)
   const prompt = (ask.system ? "INSTRUCTIONS (follow exactly):\n" + ask.system + "\n\n---\n\nREQUEST:\n" : "") + ask.user +
     "\n\nReply with ONE JSON object only, inside a ```json code block."
   const typed = await pool.eval<boolean>(svc, `const text = ${JSON.stringify(prompt)};\n${d.type}`)
-  if (!typed) throw new Error(`${d.label}: prompt tidak bisa diketik`)
+  if (!typed) throw new Error(`${d.label}: the prompt could not be typed`)
   const n0 = await pool.eval<number>(svc, `return ${d.count};`)
   let sent = false
   for (let i = 0; i < 40 && !sent; i++) {
     sent = await pool.eval<boolean>(svc, d.send)
     if (!sent) await sleep(500)
   }
-  if (!sent) throw new Error(`${d.label}: tombol kirim tidak bisa ditekan`)
-  ask.log?.(`${d.label}: menunggu jawaban…`)
+  if (!sent) throw new Error(`${d.label}: the send button could not be pressed`)
+  ask.log?.(`${d.label}: waiting for the answer…`)
 
   const limit = ask.timeoutMs || 240000
   const t0 = Date.now()
@@ -249,6 +249,6 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
       if (same >= 2) break
     }
   }
-  if (!text.trim()) throw new Error(`${d.label} terlalu lama menjawab`)
+  if (!text.trim()) throw new Error(`${d.label} took too long to answer`)
   return { text, profile: pool.current(svc)?.profileName || "" }
 }

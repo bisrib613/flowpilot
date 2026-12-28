@@ -11,14 +11,16 @@ import { ctaPlatform, isAmazon } from "../knowledge/amazon.js"
 import { expressionTags } from "../knowledge/voices.js"
 import * as NX from "../knowledge/nexabot.js"
 import { dressSet, roomKeyOf } from "../knowledge/sets.js"
+import * as MEM from "./memory"
 import { fetchPhotos } from "../reader"
+import { getRuntime } from "../runtime"
 import { wmFrom } from "../render/draw.js"
 import { renderProduct } from "../render/merge"
 import { join as joinAudio } from "../render/audio.js"
 import { aiStudioVoice } from "../tts"
 import * as VOT from "../knowledge/vo.js"
 import { splitAtPauses } from "../render/audio.js"
-import type { AffiliateSettings } from "../settings"
+import { saveSettings, type AffiliateSettings } from "../settings"
 import type { ProductItem, Project, ProjectInput } from "../projects"
 
 /** Affiauto's settings object: Pengaturan + this project's inputs (the knowledge modules read these names). */
@@ -35,17 +37,25 @@ export function affiautoSettings(s: AffiliateSettings, input: ProjectInput): any
     hookVariants: input.hookVariants,
     language: input.language,
     runMode: input.runMode,
-    // Panjang klip maks of the Video card
+    // Clip length per part and Parts of the project's Technical tab
     flowMaxClip: input.clipMax,
+    partCount: input.partCount,
+    charLook: input.charLook,
+    visualCheck: input.visualCheck,
+    ctaStyle: input.ctaStyle,
+    salesTalk: input.salesTalk,
+    // "Only scripts with issues": the ones that pass are approved, Generate still makes them
+    autoApprove: input.runMode === "auto",
     mirrorTalk: input.talk ?? true,
     fashionTalk: input.talk ?? false,
   }
 }
 
 // ---- adopted from batch.js -------------------------------------------------------------------------------------------
-/** The longest clip one generate can make: Flow's Durasi slider ends at 10 s, Nexabot's at 15 s. */
-const FLOW_MAX = 10
-const NEXABOT_MAX = 15
+/** The longest clip one generate can make: 15 s in Flow (Pro) and on Nexabot; a Flow account without Pro ends at 10 s. */
+const FLOW_MAX = 15
+/** The shortest clip Flow makes. */
+export const MIN_CLIP = 3
 const MAX_HOOKS = 10
 const MAX_VIDEOS = 30
 const SHEET_SLOT = (k: number) => -10 - k
@@ -57,11 +67,17 @@ export const videosFor = (s: any, item: any) => Math.max(1, Math.min(MAX_VIDEOS,
 export const platformsOf = (s: any): string[] => (s.platform === "both" ? ["tiktok", "shopee"] : [s.platform || "tiktok"])
 export const langOf = (s: any, item: any) => item.language || (isAmazon(item.url) && s.amazonLanguage) || s.language || "Indonesia"
 export const MAX_DURATION = 60
-export const durOf = (s: any, item: any) => Math.max(P.MIN_CLIP, Math.min(MAX_DURATION, Math.round(Number(item.duration || s.duration) || 20)))
-export const flowLimit = (s: any) => (s && s.genEngine === "nexabot" ? NEXABOT_MAX : FLOW_MAX)
-/** The longest clip of a sequence: "Panjang klip maks", never longer than one generate can be. */
+/** How long a video is made. Several videos of one product are one full clip each (15 s at most), like Affiauto. */
+export const durOf = (s: any, item: any) => {
+  const want = Math.max(MIN_CLIP, Math.min(MAX_DURATION, Math.round(Number(item.duration || s.duration) || 20)))
+  return videosFor(s, item) > 1 ? Math.min(FLOW_MAX, want) : want
+}
+/** The longest clip of this account: learnt when Flow's slider ends earlier (flowAccountMax). */
+export const flowLimit = (s: any) => (s && s.genEngine === "nexabot" ? FLOW_MAX : Math.max(MIN_CLIP, Math.min(FLOW_MAX, Number(s && s.flowAccountMax) || FLOW_MAX)))
+/** The longest clip of a sequence: "Clip length per part", never longer than one generate can be. */
 export const clipMaxOf = (s: any) => Math.min(Number(s && s.flowMaxClip) || 10, flowLimit(s))
-/** Storyboard full while the video fits one generate; a longer one is made of parts (15 s = 10 + 5). */
+/** Storyboard full while the video fits one generate; a longer one is made of parts. A chosen Sequence is also made of
+ * parts when the video fits one clip but is longer than one part. */
 export const formatForDuration = (fmt: string, dur: number, s: any) => (dur <= (fmt === "sequence" ? clipMaxOf(s) : flowLimit(s)) ? "full" : fmt === "scene" ? "scene" : "sequence")
 const angleOfItem = (item: any) => item && (item.angle || (item.script && item.script.angle))
 const SHARED_FRAME = ["podcast", "seminar"]
@@ -77,10 +93,16 @@ const hooksToMake = (item: any, s: any) => ((item.script && item.script.hooks) |
 
 export function fitFormat(item: any, s: any): string {
   const dur = durOf(s, item)
-  const want = formatForDuration(item.wantFormat || item.chosenFormat, dur, s)
+  const lim = flowLimit(s)
+  // the script as written is what is spoken: lines that take far longer than the one clip are made in parts instead
+  let said = 0
+  try { said = item.script?.scenes?.length ? W.scriptSeconds(item.script) : 0 } catch { said = 0 }
+  const long = dur <= lim && said > lim + Math.max(2, lim * 0.2)
+  const asked = formatForDuration(item.wantFormat || item.chosenFormat, dur, s)
+  const want = long && asked === "full" ? "sequence" : asked
   if (item.chosenFormat !== want) {
     item.chosenFormat = want
-    item.formatWhy = want === "full" ? `durasi ${dur} dtk muat 1 klip: 1 storyboard + 1 video` : `durasi ${dur} dtk dibuat ${want === "scene" ? "per scene" : P.splitSeconds(dur, clipMaxOf(s)).join(" + ") + " dtk"} lalu digabung`
+    item.formatWhy = want === "full" ? `${dur} sec fits one clip` : long ? `the script takes about ${Math.round(said)} sec, longer than one clip` : `${dur} sec, made ${want === "scene" ? "per scene" : "in parts"} and merged`
   }
   return item.chosenFormat
 }
@@ -91,32 +113,43 @@ export function plan(item: any, s0: any): any {
   const sc = scenesOf(s0, item)
   // a muted video never speaks, whatever the audio setting
   const speak = audioModeOf(s) === "veo" && !mutedOf(s0, item)
-  const dur = durOf(s, item)
   if (item.chosenFormat === "scene") {
-    const clips: number[] = P.sceneClips(sc, dur, clipMaxOf(s))
-    const list = sc.map((x: any, i: number) => ({ slot: x.n, label: "Scene " + x.n, scene: x, clip: clips[i], photo: false }))
-    if (!mutedOf(s0, item)) hooksToMake(item, s).forEach(({ h, k }: any) => { const scene = { ...sc[0], vo: h.vo, screen: h.screen }; list.push({ slot: 200 + k, label: "Hook " + String.fromCharCode(66 + k), scene, clip: clips[0], photo: false }) })
-    if (sharesFrame(item)) { const first = list[0]; list.forEach((x: any) => { if (first && x !== first) x.frame = first.slot }) }
+    // a scene clip fits its line when the voice comes from Flow, else the 4 s the voice-over is laid over
+    const clipOf = (scene: any) => (voSourceOf(s) === "flow" ? P.clipLen(P.sceneSeconds(scene) + 0.5, clipMaxOf(s)) : 4)
+    const list = sc.map((x: any) => ({ slot: x.n, label: "Scene " + x.n, scene: x, clip: clipOf(x), photo: !!s.realPhotoReveal && x.fn === "reveal" && voSourceOf(s) !== "flow" }))
+    if (!mutedOf(s0, item)) hooksToMake(item, s).forEach(({ h, k }: any) => { const scene = { ...sc[0], vo: h.vo, screen: h.screen }; list.push({ slot: 200 + k, label: "Hook " + String.fromCharCode(66 + k), scene, clip: clipOf(scene), photo: false }) })
+    if (sharesFrame(item)) { const first = list.find((x: any) => !x.photo); list.forEach((x: any) => { x.photo = false; if (first && x !== first) x.frame = first.slot }) }
     return { kind: "scene", speak, list, shared: sharesFrame(item) }
   }
   const full = item.chosenFormat === "full"
   const oneSheet = full || sharesFrame(item)
   return {
     kind: "parts", full, oneSheet, speak,
-    parts: P.planParts(sc, { duration: dur, ...(full ? { single: true, max: flowLimit(s) } : { max: clipMaxOf(s) }) })
+    parts: P.planParts(sc, { duration: durOf(s, item), speak, ...(full ? { single: true, max: flowLimit(s) } : { max: clipMaxOf(s), count: Number(s.partCount) || 0 }) })
       .map((pt: any) => ({ ...pt, sheet: SHEET_SLOT(oneSheet ? 0 : pt.part), video: PART_SLOT(pt.part) })),
   }
 }
 
-export function promptFor(item: any, s0: any, slot: number, kind: "image" | "video"): { prompt: string; clip?: number; aspect?: string } {
+/** The look rule on top of a prompt (JSON prompts get a look_rule key, text prompts a first line). */
+const withLook = (prompt: string, rule: string) => {
+  if (/^\s*\{/.test(prompt)) { try { return JSON.stringify({ look_rule: rule, ...JSON.parse(prompt) }, null, 2) } catch { /* not JSON */ } }
+  return rule + "\n" + prompt
+}
+/** Every Flow / Nexabot prompt of a product. A person in a hijab: the wording says it stays on, no hair move is left (a
+ * prompt the user wrote is left as it is). */
+export function promptFor(item: any, s0: any, slot: number, kind: "image" | "video"): { prompt: string; clip?: number } {
+  const r = basePrompt(item, s0, slot, kind)
+  if (!ST.hijabOn(s0) || item.prompts?.[kind + ":" + slot]) return r
+  return { ...r, prompt: withLook(ST.hijabText(r.prompt), ST.HIJAB_RULE) }
+}
+function basePrompt(item: any, s0: any, slot: number, kind: "image" | "video"): { prompt: string; clip?: number } {
   const s = spokenSettings(s0, item)
   const muted = mutedOf(s0, item)
   const sc = scenesOf(s0, item)
   const baseContext = X.contextFor(item)
-  const scriptSetting = String((item.script && item.script.setting) || "").trim()
   const rk = roomKeyOf(item)
-  // the place the brain chose for this video; a script without one gets a real room of the product's kind of place
-  const context = baseContext ? (scriptSetting ? { ...baseContext, setting: scriptSetting, _fromScript: true } : { ...baseContext, setting: dressSet(baseContext.setting, rk.key, rk.n) }) : baseContext
+  // the room of this video: the product's place as one real room and light, another one for each video of the product
+  const context = baseContext ? { ...baseContext, setting: dressSet(baseContext.setting, rk.key, rk.n) } : baseContext
   const opt: any = { talent: s.talent, voiceGender: s.voiceGender, notes: item.notes, language: langOf(s, item), context, format: s.promptFormat === "text" ? "text" : "json" }
   opt.stage = ST.stageFor(angleOfItem(item), opt.context, { talent: s.talent, voiceGender: s.voiceGender, seed: item.id, roomKey: rk.key, roomN: rk.n, speech: muted ? "vo" : s.speech ? speechOf(s) : undefined })
   opt.setLock = ST.placeLock(opt.context, opt.stage)
@@ -126,12 +159,9 @@ export function promptFor(item: any, s0: any, slot: number, kind: "image" | "vid
   const p = plan(item, s0)
   // the speech rule of a Nexabot clip reads the script: a muted video has none
   const ruled = muted ? { ...item, script: { ...item.script, silent: true } } : item
-  // Mirror Selfie: the actions this prompt allows are the poses of its own scenes, not a fixed list
-  const poses = (scenes: any[]) => { if (opt.angle === "mirror" && opt.context) opt.context = { ...opt.context, _poses: scenes.map((x: any) => P.safeAction(x.action).action).filter(Boolean) } }
   if (p.kind === "scene") {
     const x = p.list.find((y: any) => y.slot === slot)
-    if (!x) throw new Error("Scene " + slot + " tidak ada di naskah")
-    poses([x.scene])
+    if (!x) throw new Error("Scene " + slot + " is not in the script")
     if (kind === "image") return { prompt: own || P.imagePrompt(item.facts, (x.frame ? p.list.find((y: any) => y.slot === x.frame) : x).scene, opt) }
     const vp = P.videoPrompt(item.facts, x.scene, { speak: p.speak, sharedFrame: !!p.shared, clip: x.clip, ...opt })
     if (s.genEngine === "nexabot") vp.prompt = PR.withRule(vp.prompt, PR.speechRule(s, ruled, [x.scene], p.speak, x.clip))
@@ -139,18 +169,13 @@ export function promptFor(item: any, s0: any, slot: number, kind: "image" | "vid
   }
   if (kind === "image") {
     const pt = p.parts.find((y: any) => y.sheet === slot)
-    if (!pt) throw new Error("Lembar storyboard " + slot + " tidak ada")
+    if (!pt) throw new Error("Storyboard sheet " + slot + " does not exist")
     const scenes = p.oneSheet ? sc : pt.scenes.map((n: number) => sc[n - 1])
-    poses(scenes)
-    // the planned seconds of every scene, printed on the panels
-    const times: any = { total: p.parts.reduce((a: number, x: any) => a + x.clip, 0) }
-    for (const x of p.parts) for (const sh of x.shots) times[sh.n] = { a: x.from + sh.a, b: x.from + sh.b }
-    return { aspect: P.sheetLayout(scenes.length).aspect, prompt: own || P.sheetPrompt(item.facts, scenes, { all: sc, times, angle: item.angle, hookType: item.script.hookType, ...(p.oneSheet ? {} : { part: pt.part, of: pt.of }), ...opt }) }
+    return { prompt: own || P.sheetPrompt(item.facts, scenes, { all: sc, angle: item.angle, hookType: item.script.hookType, ...(p.oneSheet ? {} : { part: pt.part, of: pt.of }), ...opt }) }
   }
   const pt = p.parts.find((y: any) => y.video === slot)
-  if (!pt) throw new Error("Part " + slot + " tidak ada")
-  poses(pt.scenes.map((n: number) => sc[n - 1]))
-  const vp = P.partVideoPrompt(item.facts, pt.scenes.map((n: number) => sc[n - 1]), { max: flowLimit(s), clip: pt.clip, speak: p.speak, ...opt })
+  if (!pt) throw new Error("Part " + slot + " does not exist")
+  const vp = P.partVideoPrompt(item.facts, pt.scenes.map((n: number) => sc[n - 1]), { max: p.full ? flowLimit(s) : clipMaxOf(s), clip: pt.clip, speak: p.speak, ...opt })
   if (s.genEngine === "nexabot") vp.prompt = PR.withRule(vp.prompt, PR.speechRule(s, ruled, pt.scenes.map((n: number) => sc[n - 1]), p.speak, pt.clip))
   return { prompt: own || vp.prompt, clip: pt.clip }
 }
@@ -203,11 +228,10 @@ export async function loadPhotos(item: any): Promise<void> {
   item.photoData = await Promise.all(item.photoFiles.map((path: string) => invoke<string>("affiliate_read_image", { path })))
 }
 
-/** The clean photos: the main one first (the photo the notes describe), then the ones that show only the product. */
+/** The clean photos, in the order of the page (the photos the user left out are not clean). */
 export function orderedPhotos(item: any): { list: any[]; fallback: boolean } {
   const r: any = CO.refPhotos(item.photos)
-  const rank = (p: any) => (p.main ? 0 : p.person ? 2 : 1)
-  return { list: r.list.slice().sort((a: any, b: any) => rank(a) - rank(b)), fallback: !!r.fallback }
+  return { list: r.list, fallback: !!r.fallback }
 }
 const photoDataOf = (item: any, max: number): string[] => orderedPhotos(item).list.slice(0, max).map((p: any) => (item.photoData || [])[(p.i || 1) - 1]).filter(Boolean)
 
@@ -217,9 +241,9 @@ export async function understand(ctx: EngineCtx, item: any, n: number, prev: any
   const folder = productFolder(n, item, ctx.folders?.())
   await loadPhotos(item)
   if (!item.photoFiles || !item.photoFiles.length) {
-    ctx.step(item, "mengunduh foto produk")
+    ctx.step(item, "downloading the product photos")
     const photos = await fetchPhotos(((item.reading && item.reading.images) || []) as string[], 4)
-    if (!photos.length) throw new Error("Foto produk tidak bisa diunduh dari halaman")
+    if (!photos.length) throw new Error("The product photos could not be downloaded from the page")
     item.photoData = photos
     item.photoFiles = []
     for (let i = 0; i < photos.length; i++) item.photoFiles.push(await saveData(ctx, `${folder}/${RECIPE}/foto-${i + 1}.jpg`, photos[i]))
@@ -228,23 +252,24 @@ export async function understand(ctx: EngineCtx, item: any, n: number, prev: any
   if (s.readPhotos && item.photoData && item.photoData.length) {
     try {
       stopCheck(ctx)
-      ctx.step(item, "membaca foto (stiker promo, label, warna)")
+      ctx.step(item, "reading the photos")
       const r: any = await V.readPhotos(s, item.photoData, ctx.log)
-      for (const x of r.photos || []) { const p = item.photos[Number(x.i) - 1]; if (p) { p.clean = x.clean !== false; p.why = String(x.why || ""); p.person = x.person === true } }
-      item.photos.forEach((p: any, i: number) => { p.main = i + 1 === r.main && p.clean })
+      for (const x of r.photos || []) { const p = item.photos[Number(x.i) - 1]; if (p) { p.clean = x.clean !== false; p.why = String(x.why || "") } }
       item.notes = r.notes
-    } catch (e) { ctx.log(`foto tidak bisa dibaca AI (${(e as Error).message}), semua foto dipakai`) }
+    } catch (e) { ctx.log(`the AI could not read the photos (${(e as Error).message}), all of them are used`) }
   }
   if (!item.photos.some((p: any) => p.clean)) item.photos[0].clean = true
   stopCheck(ctx)
-  ctx.step(item, "memahami produk (cara pakai, tempat, ukuran)")
+  ctx.step(item, "understanding the product")
   item.context = await X.deriveContext(s, item.facts, item.notes, ctx.log)
   if (item.facts.sensitive && item.context.sensitive !== item.facts.sensitive) item.facts = { ...item.facts, sensitive: item.context.sensitive || null }
   const avail = F.availableAngles(item.facts, item.context)
   const want = item.angle || (s.angle && s.angle !== "auto" ? s.angle : "")
   const auto = want ? { angles: [] as string[], label: "" } : A.autoAngles(item.facts, item.context)
+  item.angles = avail
+  item.autoAngles = auto.angles.length ? auto.angles : undefined
   item.angle = want && avail.includes(want) ? want : auto.angles.length ? auto.angles[0] : avail.find((a: string) => A.isRotating(a) && (!prev || a !== prev.angle)) || avail[0]
-  const fmt = item.format && item.format !== "auto" ? { format: item.format, why: "dari TXT" } : s.format !== "auto" ? { format: s.format, why: "setelan" } : F.autoFormat(item.facts, item.context, { duration: durOf(s, item), max: flowLimit(s) })
+  const fmt = item.format && item.format !== "auto" ? { format: item.format, why: "from the TXT line" } : s.format !== "auto" ? { format: s.format, why: "project setting" } : F.autoFormat(item.facts, item.context, { duration: durOf(s, item), max: flowLimit(s) })
   item.wantFormat = fmt.format
   item.chosenFormat = fmt.format
   item.formatWhy = fmt.why
@@ -252,63 +277,56 @@ export async function understand(ctx: EngineCtx, item: any, n: number, prev: any
   item.understood = true
 }
 
-// ---- store.js usedLines: lines of recent videos, never said again ---------------------------------------------------------
-// (kept in localStorage like Affiauto's chrome.storage: a few hundred short strings)
-const memRead = (key: string): string[] => { try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : [] } catch { return [] } }
-const usedLines = () => memRead("flowpilot.affiliate.usedLines")
-function rememberLines(lines: string[]): void {
-  const add = Array.from(new Set((lines || []).map((x) => String(x || "").replace(/\s+/g, " ").trim()).filter((x) => x.split(" ").length >= 3)))
-  if (!add.length) return
-  const have = usedLines().filter((x) => !add.includes(x))
-  localStorage.setItem("flowpilot.affiliate.usedLines", JSON.stringify(have.concat(add).slice(-400)))
-}
 /** batch.js scriptStale: the script no longer fits (talking mode, duration or format changed) → '' when it still fits. */
 export function scriptStale(s: any, item: any): string {
   if (!item || !item.script || item.video || !item.scriptFor) return ""
-  if (["mirror", "tryon", "flatlay", "asmr", "spill"].includes(item.angle || item.script.angle) && !!item.script.silent !== silentOf(s, item)) return silentOf(s, item) ? "mode bicara (sekarang tanpa bicara)" : "mode tanpa bicara (sekarang bicara)"
-  const [d, f, c] = String(item.scriptFor).split(":")
-  const now = scriptKey(s, item).split(":")
-  if (d !== now[0]) return d + " dtk"
-  if ((f === "full") !== (now[1] === "full")) return "format " + f
-  return c && c !== now[2] ? "klip " + c + " dtk" : ""
-}
-/** What a script was written for: the duration, the format and the clips its scenes were spread over. */
-function scriptKey(s: any, item: any): string {
-  const dur = durOf(s, item)
-  const fmt = formatForDuration(item.wantFormat || item.chosenFormat, dur, s)
-  return `${dur}:${fmt}:${fmt === "sequence" ? P.splitSeconds(dur, clipMaxOf(s)).join("+") : dur}`
+  if (["mirror", "tryon", "flatlay", "asmr", "spill"].includes(item.angle || item.script.angle) && !!item.script.silent !== silentOf(s, item)) return silentOf(s, item) ? "a talking video (now silent)" : "a silent video (now talking)"
+  // full, parts and per scene all fit a script of the same length
+  const d = String(item.scriptFor).split(":")[0]
+  return Number(d) !== durOf(s, item) ? d + " sec" : ""
 }
 
-const shuffle = <T,>(list: readonly T[]): T[] => {
-  const a = list.slice()
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
-  return a
-}
-const clock = (ms: number) => { const t = Math.floor(ms / 1000); return (t >= 60 ? `${Math.floor(t / 60)} mnt ` : "") + `${t % 60} dtk` }
+const clock = (ms: number) => { const t = Math.floor(ms / 1000); return (t >= 60 ? `${Math.floor(t / 60)} min ` : "") + `${t % 60} sec` }
 
-/** What the script stage needs to know for one video (batch.js scriptItem). */
-function scriptOptions(s: any, item: any, prevStyle: string | undefined, character: string): any {
+/** What the script stage needs to know for one video (batch.js scriptItem). sibs: the product's other videos. */
+function scriptOptions(s: any, item: any, sibs: any[], prev: any): any {
   fitFormat(item, s)
-  item.ctaStyle = C.pickCtaStyle(s.ctaStyle, (item.n || 1) + (item.variant || 1) - 1, prevStyle)
+  const last = sibs[sibs.length - 1]
+  item.ctaStyle = last ? C.pickCtaStyle(s.ctaStyle, (item.n || 1) + (item.variant || 1) - 1, last.ctaStyle) : C.pickCtaStyle(s.ctaStyle, item.n || 1, prev && prev.ctaStyle)
   if (item.ctaStyle === "cek" && (!s.ctaStyle || s.ctaStyle === "rotate")) { const c0 = X.contextFor(item); if (!/fashion|rumah|olahraga|otomotif/.test((c0 && c0.category) || "")) item.ctaStyle = "link" }
   if (item.ctaStyle === "cek" && !item.facts.facts.some((f: any) => /ukuran|dimensi|size|kapasitas/i.test(f.k + " " + f.v))) item.ctaStyle = "lembut"
+  const focusName = (x: any) => A.focusOf(x.focus)?.[1]
+  const focus = A.focusOf(item.focus)
+  // the shots of this product's other videos: a silent one has no hook line to tell them apart
+  const brief = (x: any, sibling: boolean) => ({ hook: x.script.hook, angle: x.script.angle, hookType: x.script.hookType, focus: sibling ? focusName(x) : undefined, sibling, shots: sibling ? (x.script.scenes || []).map((sc: any) => sc.action).filter(Boolean).slice(0, 8) : undefined })
+  const before = sibs.map((x) => brief(x, true)).concat(prev && prev.script && !sibs.includes(prev) ? [brief(prev, false)] : [])
   const full = item.chosenFormat === "full"
-  const duration = durOf(s, item)
+  const lim = flowLimit(s), dur = durOf(s, item)
   item.facts.sales = S.salesOf(s, item)
   // Mirror Selfie with Talking / VO off (Try-on, Flat lay unless on; ASMR always): poses only, no words
   const silent = silentOf(s, item)
   const context = X.contextFor(item)
+  const hijab = ST.hijabOn(s)
+  const spoken = spokenSettings(s, item)
   return {
-    images: (s.readPhotos ? photoDataOf(item, 1) : []).concat(character ? [character] : []), character: !!character,
-    silent, usedLines: silent || s.lineMemory === false ? [] : usedLines().slice(-30), sales: item.facts.sales,
-    // Mirror Selfie: the moves of this video, drawn anew every time a script is written; nothing of it is remembered
-    choreo: item.angle === "mirror" ? ST.mirrorPlan(context, item.facts.name, { seed: Math.random(), face: s.talent === "dna", n: W.sceneCount(duration, { clipMax: full ? flowLimit(s) : clipMaxOf(s), perScene: item.chosenFormat === "scene" }) }) : null,
+    // another step plan, story and GRWM step than the videos made before (any product): videos stop sounding alike
+    plan: W.planCount(item.angle) > 1 ? MEM.nextTurn("plan:" + item.angle) % W.planCount(item.angle) : 0,
+    story: silent ? null : W.storyPick(MEM.nextTurn("story"), { sales: item.facts.sales }),
+    grwm: item.angle === "grwm" ? W.grwmPick(MEM.nextTurn("grwm"), item.facts.name, { hijab }) : null,
+    hijab, silent,
+    images: s.readPhotos ? photoDataOf(item, 2) : [],
+    // Mirror Selfie: this video's own moves, away from those of the product's other videos and of recent ones
+    choreo: item.angle === "mirror" ? ST.mirrorPlan(context, item.facts.name, { seed: item.id + ":" + (item.variant || 1), avoid: sibs.flatMap((x) => (x.script && x.script.moves) || []).concat(MEM.usedMoves()), n: W.sceneCount(full ? Math.min(dur, lim) : dur), face: s.talent === "dna", hijab }).beats : null,
+    usedLines: silent || s.lineMemory === false ? [] : MEM.usedLines().slice(-30), sales: item.facts.sales,
     affiliate: !!(s.captionAffiliate !== false && item.affiliate), ctaStyle: item.ctaStyle,
-    duration, fitSeconds: duration, multiClip: !full,
-    clipMax: full ? flowLimit(s) : clipMaxOf(s), perScene: item.chosenFormat === "scene",
-    fillVoice: !silent && audioModeOf(spokenSettings(s, item)) === "veo", language: langOf(s, item), platform: ctaPlatform(platformsOf(s)[0], item.url),
-    angle: item.angle, talent: s.talent, voiceGender: s.voiceGender, speech: speechOf(s), expressions: voSourceOf(spokenSettings(s, item)) === "aistudio" ? expressionTags(s) : [],
+    duration: full ? Math.min(dur, lim) : dur, fitSeconds: full ? P.clipLen(Math.min(dur, lim), lim) : 0,
+    fillVoice: full && audioModeOf(spoken) === "veo", language: langOf(s, item), platform: ctaPlatform(platformsOf(s)[0], item.url),
+    angle: item.angle, talent: s.talent, voiceGender: s.voiceGender, speech: speechOf(s), expressions: voSourceOf(spoken) === "aistudio" ? expressionTags(s) : [],
     hooks: Math.min(MAX_HOOKS, Number(s.hookVariants) || 0), context,
+    prev: before.length ? before : null, avoid: sibs.length ? before : null,
+    video: sibs.length ? item.variant || sibs.length + 1 : 0, of: sibs.length ? videosFor(s, item) : 0, lockAngle: !!sibs.length,
+    focus: focus ? { name: focus[1], about: focus[2] } : null,
+    prevHook: prev?.script?.hook, prevHookType: prev?.script?.hookType,
   }
 }
 
@@ -319,71 +337,71 @@ export function writeCaptions(s: any, item: any): void {
 }
 
 /**
- * Scripts + captions of the videos of one product, all written in ONE request to the brain. `made`: the product's
- * videos that have a script already; `prev`: the last video of the product before. done(i, error) after each video.
+ * Scripts + captions of the videos of one product, one after the other: every video knows the ones before it, so its
+ * format, point of view, hook and lines differ (batch.js nextVariant + scriptItem). `made`: the product's videos that have
+ * a script already; `prev`: the last video of the product before. done(i, error) after each video.
  */
 export async function writeScripts(ctx: EngineCtx, items: any[], made: any[], prev: any, done: (i: number, error: string) => void): Promise<void> {
   const s = ctx.settings
   await loadPhotos(items[0])
-  const siblings = made.filter((x) => x.script).map((x) => W.videoBrief(x.script))
-  const taken = new Set(siblings.map((x: any) => x.focus))
-  // a handful of sudut in a new order every time: written again, the same product starts from other ideas
-  const sudut = shuffle(A.FOCUS.filter((f: any) => !taken.has(f[1]))).slice(0, Math.max(8, items.length * 2))
-  const before = prev && prev.script ? [{ hook: prev.script.hook, angle: prev.script.angle, hookType: prev.script.hookType, sibling: false }] : []
-  let style: string | undefined = prev && prev.ctaStyle
-  // the story, the order of the shots and the GRWM day of each video: by chance, different ones inside one request
-  const turn = Math.floor(Math.random() * 1e6)
-  const list = items.map((item, i) => {
-    item.photoData = items[0].photoData
-    const o = scriptOptions(s, item, style, s.talent === "dna" ? ctx.character?.url || "" : "")
-    style = item.ctaStyle
-    return {
-      ...o, story: W.storyPick(turn + i, { sales: !!o.sales }), plan: turn + i,
-      grwm: item.angle === "grwm" ? W.grwmPick(turn + i, item.facts.name) : null, sudut, prev: before.length ? before : null, avoid: siblings.length ? before.concat(siblings) : null, prevHook: before[0] && before[0].hook, prevHookType: before[0] && before[0].hookType,
-    }
-  })
-  const what = items.length > 1 ? `menulis ${items.length} konsep` : "menulis naskah"
-  ctx.step(items[0], what)
-  const t0 = Date.now()
-  const timer = window.setInterval(() => ctx.tick(`${what} · ${clock(Date.now() - t0)}`), 1000)
-  // several scripts in one answer: more room and more time for it
-  const ask = async (system: string, user: any, images?: string[], count = 1) => {
+  const family = made.filter((x) => x.script)
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]
     stopCheck(ctx)
-    return (await askJSON(s, { system, user, maxTokens: 2400 * count, timeoutMs: 240000 + (count - 1) * 90000, log: ctx.log, ...(images ? { images } : {}) })).data
-  }
-  try {
-    await W.writeScripts(ask, items[0].facts, list, (i: number, r: any) => {
-      const item = items[i]
-      if (r.error) { done(i, String((r.error as Error).message || r.error)); return }
+    item.photoData = items[0].photoData
+    if (item.variant > 1 && !item.focus) {
+      // unused formats of the product first, then the least used one; every video gets its own point of view
+      const all: string[] = item.angles?.length ? item.angles : [item.angle]
+      const chosen = item.autoAngles?.length ? item.autoAngles : item.angle && !A.isRotating(item.angle) ? [item.angle] : all.filter(A.isRotating)
+      const next = A.nextAngle(chosen.length ? chosen : [item.angle], family.map((x) => ({ angle: x.angle, alt: x.script && x.script.angle, focus: x.focus })))
+      item.angle = next.angle
+      item.focus = next.focus
+    }
+    const what = items.length > 1 ? `writing script ${i + 1} of ${items.length}` : "writing the script"
+    ctx.step(item === items[0] ? item : items[0], what)
+    const t0 = Date.now()
+    const timer = window.setInterval(() => ctx.tick(`${what} · ${clock(Date.now() - t0)}`), 1000)
+    try {
+      const ask = async (system: string, user: any, images?: string[]) => {
+        stopCheck(ctx)
+        return (await askJSON(s, { system, user, maxTokens: 2400, log: ctx.log, ...(images ? { images } : {}) })).data
+      }
+      const r: any = await W.writeScript(ask, item.facts, scriptOptions(s, item, family, prev))
       const hadScript = !!item.script
       item.script = r.script
       productFolder(item.n || 1, item, ctx.folders?.())
       item.report = r.report
       item.scriptState = r.state
-      if (!r.script.silent && s.lineMemory !== false) rememberLines(r.script.scenes.map((x: any) => x.vo))
-      item.scriptFor = scriptKey(s, item)
+      if (r.script.moves) MEM.rememberMoves(r.script.moves)
+      if (!r.script.silent && s.lineMemory !== false) MEM.rememberLines(r.script.scenes.map((x: any) => x.vo))
+      item.scriptFor = durOf(s, item) + ":" + item.chosenFormat
       // a script written again: the pictures, clips and voices of the old one are not used
       if (hadScript && !item.video) { item.media = {}; item.checks = {}; item.flowProject = null; item.prompts = {} }
       writeCaptions(s, item)
-      item.approved = s.runMode === "full" && r.state === "ok"
+      item.approved = (s.runMode === "full" || !!s.autoApprove) && r.state === "ok"
       item.stage = r.state === "ok" ? "naskah" : "review"
-      item.reason = r.state === "ok" ? "" : "Naskah masih ada temuan setelah 2 kali tulis ulang"
+      item.reason = r.state === "ok" ? "" : "The script still has issues after two rewrites"
+      family.push(item)
       done(i, "")
-    })
-  } finally {
-    window.clearInterval(timer)
+    } catch (e) {
+      const msg = String((e as Error).message || e)
+      if (/dihentikan/i.test(msg)) throw e
+      done(i, msg)
+    } finally {
+      window.clearInterval(timer)
+    }
   }
 }
 
 const FLOW_OUT = /credit|kredit|quota|kuota|limit|habis|exhausted|insufficient/i
 
 /** Nexabot API (Pengaturan → Generator → Nexabot): Nano Banana Pro pictures, Omni Flash 1.2 clips (Affiauto nexabot.js). */
-async function nexabotGenerate(ctx: EngineCtx, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string, aspect = "9:16"): Promise<string> {
+async function nexabotGenerate(ctx: EngineCtx, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string): Promise<string> {
   stopCheck(ctx)
   const s = ctx.settings
-  ctx.log(kind === "video" ? `Nexabot ${NX.VIDEO_MODEL}: membuat klip (bisa beberapa menit)…` : `Nexabot ${NX.IMAGE_MODEL}: membuat gambar…`)
+  ctx.log(kind === "video" ? `Nexabot ${NX.VIDEO_MODEL}: making a clip (can take a few minutes)…` : `Nexabot ${NX.IMAGE_MODEL}: making a picture…`)
   return invoke<string>("affiliate_nexabot", {
-    kind, prompt: NX.promptText(prompt), refs: refs.filter(Boolean), startFrame: startFrame || null, aspect: aspect === "4:5" ? "3:4" : aspect,
+    kind, prompt: NX.promptText(prompt), refs: refs.filter(Boolean), startFrame: startFrame || null, aspect: "9:16",
     clip: clip ? Math.round(clip) : null, resolution: Number(s.nexabotRes) === 1080 ? 1080 : 720,
     output: `${outDir}\\${filename}.${kind === "video" ? "mp4" : "png"}`,
   })
@@ -399,18 +417,18 @@ export const resetBudget = () => { batchUsed = 0 }
 async function flowPace(ctx: EngineCtx, item: any): Promise<void> {
   const s = ctx.settings || {}
   if (s.genEngine === "nexabot") return
-  const wait = async (until: number, what: string) => { while (Date.now() < until) { stopCheck(ctx); ctx.step(item, `${what} · ${Math.ceil((until - Date.now()) / 1000)} dtk`); await new Promise((r) => setTimeout(r, Math.min(1000, until - Date.now()))) } }
+  const wait = async (until: number, what: string) => { while (Date.now() < until) { stopCheck(ctx); ctx.step(item, `${what} · ${Math.ceil((until - Date.now()) / 1000)} sec`); await new Promise((r) => setTimeout(r, Math.min(1000, until - Date.now()))) } }
   const gap = FLOW_GAP[s.flowPace] != null ? FLOW_GAP[s.flowPace] : FLOW_GAP.normal
   const last = flowSent[flowSent.length - 1] || 0
-  if (gap && last && Date.now() - last < gap) await wait(last + gap, "jeda antar generate Flow")
+  if (gap && last && Date.now() - last < gap) await wait(last + gap, "pause between Flow generates")
   const cap = Number(s.flowPerHour) || 0
   while (flowSent.length && Date.now() - flowSent[0] > 3600000) flowSent.shift()
-  if (cap && flowSent.length >= cap) { ctx.log(`Batas ${cap} generate Flow per jam tercapai: menunggu sebelum generate berikutnya.`); await wait(flowSent[flowSent.length - cap] + 3600000, `batas ${cap} generate per jam`) }
+  if (cap && flowSent.length >= cap) { ctx.log(`The limit of ${cap} Flow generates per hour is reached: waiting before the next one.`); await wait(flowSent[flowSent.length - cap] + 3600000, `limit of ${cap} generates per hour`) }
   flowSent.push(Date.now())
 }
 function count(ctx: EngineCtx): void {
   const s = ctx.settings
-  if (s.budgetOn && batchUsed + 1 > s.budget) throw new Error(`Anggaran generate batch habis (batas ${s.budget}, Pengaturan → Generator). Naikkan batasnya lalu Generate lagi.`)
+  if (s.budgetOn && batchUsed + 1 > s.budget) throw new Error(`The credit limit per batch is reached (${s.budget}, Settings → Generator). Raise it, then click Generate again.`)
   batchUsed += 1
 }
 
@@ -423,19 +441,19 @@ async function estimateFlowVideoCredits(model: string, quality: string, duration
     model,
     quality,
     video_count: 1,
-    ...(duration ? { duration: Math.max(3, Math.min(10, Math.round(duration))) } : {}),
+    ...(duration ? { duration: Math.max(3, Math.min(FLOW_MAX, Math.round(duration))) } : {}),
   }).catch(() => null)
   return typeof r?.estimatedCreditsPerVideo === "number" && r.estimatedCreditsPerVideo > 0
     ? r.estimatedCreditsPerVideo
     : 1
 }
 
-async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string, minCredits?: number, aspect = "9:16"): Promise<string> {
+async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", prompt: string, refs: string[], filename: string, outDir: string, clip?: number, startFrame?: string, minCredits?: number): Promise<string> {
   const s = ctx.settings
   await flowPace(ctx, item)
   count(ctx)
   // Nexabot (Pengaturan → Generator): Nano Banana Pro pictures and Omni Flash clips, like Affiauto's runFlow
-  if (nexabotOn(s)) return nexabotGenerate(ctx, kind, prompt, refs, filename, outDir, clip, startFrame, aspect)
+  if (nexabotOn(s)) return nexabotGenerate(ctx, kind, prompt, refs, filename, outDir, clip, startFrame)
   for (;;) {
     stopCheck(ctx)
     const profile = await ctx.pool.nextProfile("flow")
@@ -449,28 +467,31 @@ async function flowGenerate(ctx: EngineCtx, item: any, kind: "image" | "video", 
     try {
       const r: any = await tool("flow", {
         action: kind === "image" ? "generate_image" : "generate_video",
-        prompt, reference_images: refs, output_dir: outDir, filename, profile_id: profile.id, aspect_ratio: aspect,
+        prompt, reference_images: refs, output_dir: outDir, filename, profile_id: profile.id, aspect_ratio: "9:16",
         min_credits: reqCredits,
         ...(item.flowProject && item.flowProject.profile === profile.id ? { project_url: item.flowProject.url } : {}),
-        ...(kind === "video" ? { model, quality, ...(clip ? { duration: Math.max(3, Math.min(10, Math.round(clip))) } : {}) } : {}),
+        ...(kind === "video" ? { model, quality, ...(clip ? { duration: Math.max(3, Math.min(FLOW_MAX, Math.round(clip))) } : {}) } : {}),
       })
       if (r.projectUrl) item.flowProject = { url: r.projectUrl, profile: profile.id }
-      if (!r.path) throw new Error("Flow tidak mengembalikan file")
+      if (!r.path) throw new Error("Flow returned no file")
       ctx.pool.clearBusy("flow")
       return r.path as string
     } catch (e) {
       const msg = String((e as Error).message || e)
+      // Flow's own slider ends before the asked length (an account without Pro): learnt, and the video is planned again
+      const end = kind === "video" && clip ? /duration\(\d+s\): verification mismatch \(shown=Some\((\d+)\)/.exec(msg) : null
+      if (end && Number(end[1]) >= 5 && Number(end[1]) < clip!) throw Object.assign(new Error(`This Flow account makes clips of up to ${end[1]} sec, not ${clip} sec.`), { flowLimit: Number(end[1]) })
       if (FLOW_BUSY.test(msg)) {
         // another task holds this profile: the next active one, or a short wait when every profile is busy
-        if (await ctx.pool.markBusy("flow", profile.id)) { ctx.log(`Flow ${profile.name} sedang dipakai tugas lain → profil Flow berikutnya`); item.flowProject = null; continue }
+        if (await ctx.pool.markBusy("flow", profile.id)) { ctx.log(`Flow ${profile.name} is busy with another task → next Flow profile`); item.flowProject = null; continue }
         ctx.pool.clearBusy("flow")
-        ctx.log("Semua profil Flow sedang dipakai tugas lain (Flow Generation, Motion Control atau tugas sebelumnya): menunggu 30 dtk")
-        for (let t = 30; t > 0; t--) { stopCheck(ctx); ctx.step(item, `menunggu profil Flow kosong · ${t} dtk`); await new Promise((r) => setTimeout(r, 1000)) }
+        ctx.log("Every Flow profile is busy with another task (Flow Generation, Motion Control or an earlier one): waiting 30 sec")
+        for (let t = 30; t > 0; t--) { stopCheck(ctx); ctx.step(item, `waiting for a free Flow profile · ${t} sec`); await new Promise((r) => setTimeout(r, 1000)) }
         item.flowProject = null
         continue
       }
       if (FLOW_OUT.test(msg) && (await ctx.pool.skip("flow", profile.id))) {
-        ctx.log(`Flow ${profile.name}: ${msg} → profil Flow berikutnya`)
+        ctx.log(`Flow ${profile.name}: ${msg} → next Flow profile`)
         item.flowProject = null
         continue
       }
@@ -491,47 +512,45 @@ export async function downscaleUrl(dataUrl: string, max: number, quality: number
 }
 
 /** One picture + its visual check, made again while the check fails (batch.js checkedImage, max Pengaturan retries). */
-async function checkedImage(ctx: EngineCtx, item: any, key: string, label: string, prompt: string, refs: string[], filename: string, outDir: string, sheet: boolean, minCredits?: number, aspect?: string): Promise<string> {
+async function checkedImage(ctx: EngineCtx, item: any, key: string, label: string, prompt: string, refs: string[], filename: string, outDir: string, sheet: boolean, minCredits?: number): Promise<string> {
   const s = ctx.settings
   const productUrl = photoDataOf(item, 1)[0]
-  // the saved person is compared too, where a person is in the picture at all
-  const character = s.talent === "dna" && !["showcase", "flatlay"].includes(angleOfItem(item) || "") ? ctx.character?.url : undefined
   item.checks = item.checks || {}
   const tries = s.maxRetries ?? 2
   for (let attempt = 0; attempt <= tries; attempt++) {
     stopCheck(ctx)
-    ctx.step(item, label + (attempt ? ` (ulang ${attempt})` : ""))
-    const path = await flowGenerate(ctx, item, "image", prompt, refs, attempt ? `${filename}-${attempt}` : filename, outDir, undefined, undefined, minCredits, aspect)
+    ctx.step(item, label + (attempt ? ` (retry ${attempt})` : ""))
+    const path = await flowGenerate(ctx, item, "image", prompt, refs, attempt ? `${filename}-${attempt}` : filename, outDir, undefined, undefined, minCredits)
     if (!s.visualCheck || !productUrl) return path
     let chk: any = null
     // a check that does not run is tried once more, then the picture is used and marked as not checked
     for (let k = 0; k < 2 && !chk; k++) try {
       stopCheck(ctx)
-      ctx.step(item, `cek visual ${label.replace(/^membuat /, "")}${k ? " (ulang)" : ""}`)
+      ctx.step(item, `checking ${label.replace(/^making the /, "")}${k ? " (again)" : ""}`)
       const made = await invoke<string>("affiliate_read_image", { path })
-      chk = await V.compareScene(s, await downscaleUrl(productUrl, 768, 0.8), await downscaleUrl(made, sheet ? 1280 : 768, 0.8), ctx.log, { sheet, character })
+      chk = await V.compareScene(s, await downscaleUrl(productUrl, 768, 0.8), await downscaleUrl(made, sheet ? 1280 : 768, 0.8), ctx.log, { sheet })
     } catch (e) {
       if (ctx.stopped()) throw e
       const why = String((e as Error).message || e)
-      ctx.log(`cek visual tidak jalan (${why})${k ? ", gambar dipakai dengan tanda belum dicek" : ", dicoba sekali lagi"}`)
+      ctx.log(`the picture check did not run (${why})${k ? ", the picture is used unchecked" : ", trying once more"}`)
       if (k) { item.checks[key] = { verdict: "belum", checks: [], why }; return path }
     }
     item.checks[key] = chk
     if (chk.verdict !== "gagal") return path
-    ctx.log(`${label}: cek visual gagal (${(chk.checks || []).filter((c: any) => !c.ok).map((c: any) => c.k + " " + c.note).join(", ")})`)
+    ctx.log(`${label}: the picture check failed (${(chk.checks || []).filter((c: any) => !c.ok).map((c: any) => c.k + " " + c.note).join(", ")})`)
   }
-  throw new Error(`${label}: produk atau orang di gambar tetap berbeda setelah ${tries + 1} kali. Cek gambarnya, lalu matikan cek visual atau ulangi.`)
+  throw new Error(`${label}: the product in the picture still differs after ${tries + 1} tries. Turn off "Check images before making video" or try again.`)
 }
 
 /** batch.js directOf: Nexabot straight from the product photos (no storyboard sheets or scene images). */
 export const directOf = (s: any, item?: any) => !!(s && s.genEngine === "nexabot" && !s.noDirect && (s.nexabotDirect || (item ? item.chosenFormat === "scene" : s.format === "scene")))
 
-/** The main product photo: one photo, one colour, the same one the script and the visual check use; none when every
- * photo has promo stickers. */
-function productRefs(item: any): string[] {
+/** The product photos Flow gets: the clean ones, two at most (four when the clip is made straight from them); none when
+ * every photo has promo stickers. */
+function productRefs(item: any, max: number): string[] {
   const r = orderedPhotos(item)
   if (r.fallback) return []
-  return r.list.slice(0, 1).map((ph: any) => (item.photoFiles || [])[(ph.i || 1) - 1]).filter(Boolean)
+  return r.list.slice(0, max).map((ph: any) => (item.photoFiles || [])[(ph.i || 1) - 1]).filter(Boolean)
 }
 
 /** batch.js flowKit: product refs, the saved character (Talent "Orang"), the podcast asker's sheet. */
@@ -539,11 +558,11 @@ async function flowKit(ctx: EngineCtx, item: any, n: number): Promise<{ refs: st
   const s = ctx.settings
   const folder = productFolder(n, item, ctx.folders?.())
   const outDir = `${ctx.root}\\${folder}\\${RECIPE}`
-  const refs = productRefs(item)
-  if (!refs.length) throw new Error(CO.refPhotos(item.photos).fallback ? "Semua foto produk berstiker promo, jadi tidak dikirim ke Flow. Pakai link dengan foto bersih." : "Tidak ada foto produk untuk referensi")
+  const refs = productRefs(item, directOf(s, item) ? 4 : 2)
+  if (!refs.length) throw new Error(CO.refPhotos(item.photos).fallback ? "Every product photo has promo stickers or is skipped. Mark a clean photo as used in the Facts tab." : "There is no product photo to use")
   let person: string | null = null
   if (s.talent === "dna") {
-    if (!ctx.character) throw new Error('Talent "Orang dari character sheet" butuh character sheet. Pilih di kartu Video, atau pakai Talent "Tangan saja".')
+    if (!ctx.character) throw new Error("Talent Person needs a character sheet. Choose one in the Video card, or use Hands only.")
     // Flow gets the user's own file; nothing is copied
     person = ctx.character.path
   }
@@ -558,10 +577,10 @@ async function askerSheet(ctx: EngineCtx, item: any, outDir: string): Promise<st
   if (angleOfItem(item) !== "podcast") return null
   if (item.media && item.media[ASKER_KEY]) return item.media[ASKER_KEY]
   if (directOf(s, item)) {
-    if (!item.askerWordsSaid) { item.askerWordsSaid = true; ctx.log(`${String(item.n).padStart(2, "0")} · podcast: karakter penanya tanpa gambar (Nexabot langsung dari foto), dijelaskan lewat kata di prompt video`) }
+    if (!item.askerWordsSaid) { item.askerWordsSaid = true; ctx.log(`${String(item.n).padStart(2, "0")} · podcast: the interviewer has no picture of their own (Nexabot straight from the photos) and is described in words`) }
     return null
   }
-  ctx.step(item, "character sheet penanya podcast")
+  ctx.step(item, "character sheet of the podcast interviewer")
   item.media = item.media || {}
   item.media[ASKER_KEY] = await flowGenerate(ctx, item, "image", ST.askerSheetPrompt(X.contextFor(item), { voiceGender: s.voiceGender, seed: item.id }), [], "karakter-penanya", outDir)
   await ctx.save()
@@ -570,8 +589,24 @@ async function askerSheet(ctx: EngineCtx, item: any, outDir: string): Promise<st
 
 const hookLetter = (k: number) => String.fromCharCode(66 + k)
 
-/** Pictures + clips (batch.js produceVisuals with genImage / genVideo), then the videos (renderItemOnce). */
+/** Makes one video. When Flow's length slider ends earlier than planned, the limit is kept in the settings and the video
+ * is planned again in parts (what was made for the long clip is not used). */
 export async function produce(ctx: EngineCtx, item: any, n: number): Promise<void> {
+  try { await produceOnce(ctx, item, n) } catch (e) {
+    const limit = Number((e as { flowLimit?: number }).flowLimit)
+    if (!limit) throw e
+    ctx.log(`${(e as Error).message} Longer videos are made in parts from now on.`)
+    ctx.settings.flowAccountMax = limit
+    const rt = getRuntime()
+    await saveSettings({ ...rt.settings(), flowAccountMax: limit }).then(rt.refresh).catch(() => undefined)
+    item.prompts = {}
+    item.media = Object.fromEntries(Object.entries(item.media || {}).filter(([k]) => /^(audio:|image:asker)/.test(k)))
+    await produceOnce(ctx, item, n)
+  }
+}
+
+/** Pictures + clips (batch.js produceVisuals with genImage / genVideo), then the videos (renderItemOnce). */
+async function produceOnce(ctx: EngineCtx, item: any, n: number): Promise<void> {
   const s = ctx.settings
   const p = plan(item, s)
   const kit = await flowKit(ctx, item, n)
@@ -582,7 +617,7 @@ export async function produce(ctx: EngineCtx, item: any, n: number): Promise<voi
 
   /** genImage: a scene image (after the first: the first scene's image as set reference) or a storyboard sheet. */
   const genImage = async (slot: number) => {
-    const { prompt, aspect } = promptFor(item, s, slot, "image")
+    const { prompt } = promptFor(item, s, slot, "image")
     const quality = s.flowVideoQuality === "4k" ? "1080p" : `${s.flowVideoQuality || "720"}p`
     const model = s.flowVideoModel || "Omni 1.2 Flash"
     if (p.kind === "scene") {
@@ -591,12 +626,12 @@ export async function produce(ctx: EngineCtx, item: any, n: number): Promise<voi
       const x = p.list.find((y: any) => y.slot === slot)
       const r = set ? { refs: PR.withSet(own, set, person || cast[0]), prompt: PR.withSetLine(prompt) } : { refs: PR.withCast(own, cast), prompt }
       const minCredits = await estimateFlowVideoCredits(model, quality, x ? x.clip : undefined)
-      m["image:" + slot] = await checkedImage(ctx, item, "image:" + slot, `membuat gambar ${String(x ? x.label : "scene " + slot).toLowerCase()}`, r.prompt, r.refs, `scene-${slot}`, outDir, false, minCredits)
+      m["image:" + slot] = await checkedImage(ctx, item, "image:" + slot, `making the picture of ${String(x ? x.label : "scene " + slot).toLowerCase()}`, r.prompt, r.refs, `scene-${slot}`, outDir, false, minCredits)
       return
     }
     const pt = p.parts.find((y: any) => y.sheet === slot)
     const minCredits = await estimateFlowVideoCredits(model, quality, pt ? pt.clip : undefined)
-    m["sheet:" + slot] = await checkedImage(ctx, item, "sheet:" + slot, p.full ? "membuat storyboard full" : `membuat storyboard part ${pt.part}`, prompt, PR.withCast(own, cast), `storyboard-${pt.part}`, outDir, true, minCredits, aspect)
+    m["sheet:" + slot] = await checkedImage(ctx, item, "sheet:" + slot, p.full ? "making the storyboard" : `making the storyboard of part ${pt.part}`, prompt, PR.withCast(own, cast), `storyboard-${pt.part}`, outDir, true, minCredits)
   }
 
   /** genVideo: direct (Nexabot from photos), a scene clip from its own image, or a part clip from its sheet. */
@@ -607,21 +642,21 @@ export async function produce(ctx: EngineCtx, item: any, n: number): Promise<voi
     const label = x ? x.label : `Part ${pt.part}`
     const file = x ? (slot >= 200 ? `klip-hook${hookLetter(slot - 200)}` : `klip-${slot}`) : `part-${pt.part}`
     if (directOf(s, item)) {
-      ctx.step(item, `video ${label.toLowerCase()} dari foto produk (${vp.clip} dtk)`)
+      ctx.step(item, `video ${label.toLowerCase()} from the product photo (${vp.clip} sec)`)
       m["video:" + slot] = await flowGenerate(ctx, item, "video", vp.prompt, PR.directRefs(own, cast), file, outDir, vp.clip)
       return
     }
     if (x) {
       const img = imgOf(x.frame || slot)
-      if (!img) throw new Error(x.frame ? `${x.label}: buat dulu gambar Scene ${x.frame} (frame awal semua klip)` : `${x.label}: buat gambarnya dulu`)
+      if (!img) throw new Error(x.frame ? `${x.label}: the picture of scene ${x.frame} has to be made first` : `${x.label}: its picture has to be made first`)
       ctx.step(item, `video ${x.label.toLowerCase()}`)
       // Frames to Video in Affiauto: the clip starts from the scene's own picture, nothing else attached
       m["video:" + slot] = await flowGenerate(ctx, item, "video", vp.prompt, [img], file, outDir, vp.clip, img)
       return
     }
     const sh = m["sheet:" + pt.sheet]
-    if (!sh) throw new Error(`Part ${pt.part}: buat ${p.full ? "storyboard full" : "storyboard part-nya"} dulu`)
-    ctx.step(item, `video part ${pt.part} (${vp.clip} dtk, scene ${pt.scenes.join(", ")})`)
+    if (!sh) throw new Error(`Part ${pt.part}: its storyboard has to be made first`)
+    ctx.step(item, `video part ${pt.part} (${vp.clip} sec, scenes ${pt.scenes.join(", ")})`)
     // Ingredients: the storyboard, the product photo, then the character sheet while there is room (3 at most)
     m["video:" + slot] = await flowGenerate(ctx, item, "video", vp.prompt, PR.withCast([sh, own[0]], cast, 2), file, outDir, vp.clip)
   }
@@ -696,21 +731,21 @@ async function produceVo(ctx: EngineCtx, item: any, folder: string): Promise<voi
   const missing = voLines(item, s).filter((v) => v.slot < 200 && !m["audio:" + v.slot])
   if (missing.length >= 2) {
     stopCheck(ctx)
-    ctx.step(item, "VO semua scene (1x AI Studio)")
+    ctx.step(item, "voice-over of every scene")
     const t = VOT.oneTake(vs, item, missing)
     const full = await aiStudioVoice(ctx.pool, job(t.text, t.style), say, ctx.log)
     await saveData(ctx, `${folder}/vo/semua-scene.wav`, await blobToDataUrl(full)).catch(() => "")
     const parts: Blob[] | null = await splitAtPauses(full, missing.map((l) => VOT.words(l.text)))
     if (parts) {
       for (let k = 0; k < missing.length; k++) await keep(missing[k], parts[k])
-      ctx.log(`VO ${missing.length} scene dibuat sekali jalan di AI Studio, dipotong per scene`)
+      ctx.log(`voice-over of ${missing.length} scenes made in one take`)
       await ctx.save()
-    } else ctx.log("VO sekali jalan tidak bisa dipotong per scene (jeda antar kalimat tidak jelas): tiap scene dibuat sendiri")
+    } else ctx.log("the one-take voice-over could not be cut per scene: each scene is made alone")
   }
   for (const v of voLines(item, s)) {
     stopCheck(ctx)
     if (m["audio:" + v.slot]) continue
-    ctx.step(item, "VO " + v.label.toLowerCase())
+    ctx.step(item, "voice-over " + v.label.toLowerCase())
     await keep(v, await aiStudioVoice(ctx.pool, job(VOT.voText(v.text, v.expr, vs), VOT.styleFor(vs, item)), say, ctx.log))
     await ctx.save()
   }
@@ -739,14 +774,14 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string, ho
   // Storyboard full with Flow's own voice: kept whole when nothing is laid over it but a watermark
   if (item.chosenFormat === "full" && voSourceOf(s) === "flow" && !s.screenText && !s.subtitles) {
     const clip = m["video:" + p.parts[0].video]
-    if (!clip) throw new Error("Video storyboard full belum ada")
+    if (!clip) throw new Error("The video clip is not there yet")
     if (wm) {
-      ctx.step(item, "memasang watermark")
+      ctx.step(item, "adding the watermark")
       const r = await renderProduct(`${outDir}\\render`, [{ n: 1, label: "Video", video: clip, vo: null, planned: 0 }], null, { platform: s.safeZone, subtitles: false, audioMode: "veo", fit: s.fit, square: false, style: { ...STYLE_A, hook: s.hookStyle, talk: s.talkStyle }, wm, screenText: false, onProgress: (t: string) => t && ctx.step(item, t) })
       item.video = await invoke<string>("affiliate_concat", { clips: [r.final], output: `${home}\\video.mp4` })
       await dropRender(outDir)
     } else {
-      ctx.step(item, "menyimpan video Flow apa adanya (tanpa render)")
+      ctx.step(item, "saving the Flow video as it is")
       // the one clip IS the video: moved, not kept twice
       item.video = await invoke<string>("affiliate_move_file", { from: clip, to: `${home}\\video.mp4` })
       m["video:" + p.parts[0].video] = item.video
@@ -769,7 +804,7 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string, ho
         const screen = hookCaption(s, x, endOn, hook ? hook.screen : undefined)
         const line = hook ? hook.vo : x.vo
         if (!v && x.fn === "reveal" && s.realPhotoReveal && voSourceOf(s) !== "flow") { out.push({ n: x.n, photo: photo0, vo: await voOf("scene " + slot, line), screen, subtitleText: line, planned: 3 }); continue }
-        if (!v) throw new Error(`Video scene ${slot} belum ada`)
+        if (!v) throw new Error(`The clip of scene ${slot} is not there yet`)
         out.push({ n: x.n, video: v, vo: await voOf("scene " + slot, line), screen, subtitleText: line, planned: voSourceOf(s) === "flow" ? 0 : (p.list.find((y: any) => y.slot === slot) || {}).clip || 4 })
       }
       return out
@@ -777,7 +812,7 @@ async function renderVideo(ctx: EngineCtx, item: any, p: any, outDir: string, ho
     const out: any[] = []
     for (const pt of p.parts) {
       const v = m["video:" + pt.video]
-      if (!v) throw new Error(`Video part ${pt.part} belum ada`)
+      if (!v) throw new Error(`The clip of part ${pt.part} is not there yet`)
       const blobs: Blob[] = []
       for (const n of pt.scenes) { const b = await voOf("scene " + n, sc[n - 1].vo); if (b) blobs.push(b) }
       const { shots, span } = partShots(pt, sc, { screenText: s.screenText, scope: s.screenTextScope, endCard: endOn })

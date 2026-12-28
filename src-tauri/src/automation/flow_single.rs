@@ -15,7 +15,7 @@ use tauri::AppHandle;
 use super::{
     browser::{failed, Browser},
     bulk_project::{
-        clamp_bulk_duration, estimate_bulk_video_credits, expected_plain_body,
+        estimate_flow_clip_credits, expected_plain_body, FLOW_CLIP_MAX,
         normalize_asset_stem, split_prompt_mentions, PromptSegment,
     },
     flow_session::{
@@ -468,7 +468,7 @@ pub(crate) fn run(app: AppHandle, req: FlowSingleRequest) -> Result<FlowSingleRe
                 if is_image {
                     1
                 } else {
-                    estimate_bulk_video_credits(&req.model, &req.quality, req.duration)
+                    estimate_flow_clip_credits(&req.model, &req.quality, req.duration)
                 }
             });
             let mut credit_cache = None;
@@ -501,7 +501,7 @@ pub(crate) fn run(app: AppHandle, req: FlowSingleRequest) -> Result<FlowSingleRe
             if !is_image {
                 step(&browser, "videoResolution", json!(req.quality))?;
                 pause(Pace::ActionSettle, no_cancel)?;
-                if let Some((secs, _)) = clamp_bulk_duration(req.duration, &req.model) {
+                if let Some(secs) = req.duration.map(|d| d.clamp(3, FLOW_CLIP_MAX)) {
                     let has_dur = browser
                         .eval(&script("hasDurationControl", Value::Null))
                         .unwrap_or(Value::Bool(false))

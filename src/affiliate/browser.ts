@@ -41,8 +41,8 @@ export class SessionPool {
     const skip = this.skipped.get(service) || new Set<string>()
     const busy = this.busy.get(service) || new Set<string>()
     const open = list.filter((p) => !skip.has(p.id) && !busy.has(p.id))
-    if (!list.length) throw new Error(`Belum ada profil ${service} di Flowpilot.`)
-    if (!open.length) throw new Error(`Semua profil ${service} sudah dicoba (limit, kredit habis, atau perlu login).`)
+    if (!list.length) throw new Error(`No ${service} profile in Flowpilot yet.`)
+    if (!open.length) throw new Error(`Every ${service} profile was tried (limit, no credits, or sign in needed).`)
     const want = this.prefs()[service]
     return open.find((p) => p.id === want) || open[0]
   }
@@ -133,7 +133,7 @@ export class SessionPool {
       if (ok) return
       await sleep(500)
     }
-    throw new Error(`Halaman ${service} tidak siap`)
+    throw new Error(`The ${service} page is not ready`)
   }
 
   async navigate(service: BrowserService, url: string, ready: string, timeoutMs = 30000): Promise<void> {

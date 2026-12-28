@@ -10,6 +10,8 @@ import {
   type Account,
   type ServiceBookmark,
 } from "../types"
+import { Menu } from "@tauri-apps/api/menu"
+import { Icon, IconButton } from "./ui"
 import DownloadNotice from "./DownloadNotice"
 import ProfileSwitcher from "./ProfileSwitcher"
 
@@ -61,6 +63,7 @@ export default function FlowShell({
   const [bookmarkMenu, setBookmarkMenu] = useState<{ id: string; left: number; top: number } | null>(null)
   const bookmarkMenuRef = useRef<HTMLDivElement>(null)
   const bookmarkTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const [removed, setRemoved] = useState<ServiceBookmark | null>(null)
   const [closing, setClosing] = useState(false)
   const stopped = useRef(false)
   const workspaceVersion = useRef(0)
@@ -242,6 +245,17 @@ export default function FlowShell({
     }
   }
 
+  // a native menu: it draws above the service WebView, which an HTML menu cannot
+  const openCloseMenu = async () => {
+    const item = (text: string, scope: WorkspaceCloseScope) => ({ text, action: () => void closeWorkspaces(scope) })
+    try {
+      const menu = await Menu.new({ items: [item("Close current profile", "profile"), item(`Close ${service.shortName}`, "service"), item("Close all services", "all")] })
+      await menu.popup()
+    } catch (error) {
+      console.error("Close menu failed", error)
+    }
+  }
+
   const showWebview = async () => {
     const current = currentWorkspace()
     if (!current()) return
@@ -347,9 +361,10 @@ export default function FlowShell({
 
   const removeBookmark = (bookmark: ServiceBookmark) => {
     setBookmarkMenu(null)
-    if (!window.confirm(`Remove bookmark "${bookmark.name}"?`)) return
     onDeleteBookmark(bookmark.id)
     if (editingBookmarkId === bookmark.id) clearBookmarkForm()
+    // one shortcut, one click to have it back: no question first
+    setRemoved(bookmark)
   }
 
   const openBookmarkContextMenu = (event: ReactMouseEvent<HTMLButtonElement>, bookmark: ServiceBookmark) => {
@@ -403,44 +418,31 @@ export default function FlowShell({
   return (
     <div className={`flow-shell ${bookmarkService ? "has-bookmarks" : ""}`}>
       <header className="flow-bar">
-        <button type="button" className="back" disabled={closing} onClick={onBack}>
-          ‹ Accounts
+        <button type="button" className="back" disabled={closing} onClick={onBack} aria-label="Back to accounts" title="Back to accounts">
+          <Icon name="back" />
         </button>
+        <img className="flow-logo" src={service.logo} width="24" height="24" alt="" />
         <h1 className="sr-only">{service.name} workspace</h1>
+        <ProfileSwitcher accounts={accounts} activeId={account.id} disabled={closing} onSelect={onSelectAccount} onClose={onCloseProfiles} />
+        <div className="flow-controls">
+          <button type="button" className="back" disabled={closing} onClick={onAddAccount} aria-label="Add account" title="Add account">
+            <Icon name="add" />
+          </button>
+          <button type="button" className="close-workspaces" disabled={closing} aria-haspopup="menu" onClick={() => void openCloseMenu()}>
+            <Icon name="down" size={13} /> {closing ? "Closing..." : "Close"}
+          </button>
+          <button type="button" className={`fullscreen ${fullView ? "is-active" : ""}`} disabled={closing} onClick={onToggleFullView} aria-label={fullView ? "Exit full view" : "Full view"} title={fullView ? "Exit full view (Esc)" : "Full view"}>
+            <Icon name="full" />
+          </button>
+        </div>
         <span
           className={`flow-status ${status === `${service.name} workspace` ? "is-ready" : ""}`}
           role="status"
         >
           {status}
         </span>
-        <div className="flow-controls">
-          <button type="button" className="back" disabled={closing} onClick={onAddAccount}>
-            Add account
-          </button>
-          <select
-            className="close-workspaces"
-            aria-label="Close workspaces"
-            value=""
-            disabled={closing}
-            onChange={(event) => {
-              const scope = event.target.value
-              if (scope === "profile" || scope === "service" || scope === "all") void closeWorkspaces(scope)
-            }}
-          >
-            <option value="" disabled>
-              {closing ? "Closing..." : "Close current"}
-            </option>
-            <option value="profile">Close current profile</option>
-            <option value="service">Close {service.shortName}</option>
-            <option value="all">Close all services</option>
-          </select>
-          <button type="button" className="fullscreen" disabled={closing} onClick={onToggleFullView}>
-            {fullView ? "Exit Full View" : "Full View"}
-          </button>
-        </div>
       </header>
       <DownloadNotice message={downloadNotice} onDismiss={onDismissDownload} />
-      <ProfileSwitcher accounts={accounts} activeId={account.id} disabled={closing} onSelect={onSelectAccount} onClose={onCloseProfiles} />
       {bookmarkService && (
         <nav className="flow-bookmark-bar" aria-label={`${service.name} bookmarks`}>
           {(BUILTIN_TOOLS[serviceId] || []).map((tool) => (
@@ -478,7 +480,7 @@ export default function FlowShell({
             aria-label={`Manage ${service.shortName} bookmarks`}
             onClick={() => void openBookmarkManager()}
           >
-            +
+            <Icon name="add" size={12} />
           </button>
         </nav>
       )}
@@ -539,14 +541,7 @@ export default function FlowShell({
                   <h2 id="bookmark-manager-title">{service.shortName} bookmarks</h2>
                   <p>Add shortcuts for pages you use in {service.name}.</p>
                 </div>
-                <button
-                  type="button"
-                  className="bookmark-close"
-                  onClick={() => void showWebview()}
-                  aria-label="Close bookmark manager"
-                >
-                  ×
-                </button>
+                <IconButton icon="close" label="Close bookmark manager" onClick={() => void showWebview()} />
               </div>
               <div className="bookmark-form">
                 <label>
@@ -583,6 +578,12 @@ export default function FlowShell({
                   {bookmarkError}
                 </p>
               )}
+              {removed && (
+                <p className="cache-status" role="status">
+                  <span>"{removed.name}" removed.</span>
+                  <button type="button" className="secondary btn-sm" onClick={() => { onSaveBookmark(null, removed.name, removed.url); setRemoved(null) }}>Undo</button>
+                </p>
+              )}
               <div className="bookmark-list">
                 {bookmarks.length === 0 ? (
                   <p className="bookmark-empty">No bookmarks saved for {service.shortName}.</p>
@@ -597,12 +598,8 @@ export default function FlowShell({
                         <span>{bookmark.url}</span>
                       </div>
                       <div className="bookmark-row-actions">
-                        <button type="button" onClick={() => void editBookmark(bookmark)}>
-                          Edit
-                        </button>
-                        <button type="button" className="remove" onClick={() => removeBookmark(bookmark)}>
-                          Remove
-                        </button>
+                        <IconButton icon="edit" label={`Edit ${bookmark.name}`} onClick={() => void editBookmark(bookmark)} />
+                        <IconButton icon="trash" label={`Remove ${bookmark.name}`} onClick={() => removeBookmark(bookmark)} />
                       </div>
                     </div>
                   ))

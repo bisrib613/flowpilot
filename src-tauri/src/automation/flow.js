@@ -663,8 +663,9 @@
                 const max = Number(maxAttr ?? slider.max ?? 10);
                 let targetValue = data;
                 let expectedSeconds = data;
-                if (min === 0 && max === 7) {
-                    targetValue = Math.max(0, Math.min(7, data - 3));
+                if (min === 0 && (max === 7 || max === 12)) {
+                    // the slider counts from 3 s: 0-7 = 3-10 s, 0-12 = 3-15 s (Pro accounts)
+                    targetValue = Math.max(0, Math.min(max, data - 3));
                     expectedSeconds = targetValue + 3;
                 } else if (maxAttr !== null && max < data && max > 0) {
                     targetValue = Math.min(max, data);
@@ -709,8 +710,8 @@
             const min = Number(slider.getAttribute('min') ?? slider.min ?? 0);
             const max = Number(slider.getAttribute('max') ?? slider.max ?? 10);
             if (!(max > min)) return null;
-            const targetValue = (min === 0 && max === 7)
-                ? Math.max(0, Math.min(7, data - 3))
+            const targetValue = (min === 0 && (max === 7 || max === 12))
+                ? Math.max(0, Math.min(max, data - 3))
                 : Math.max(min, Math.min(max, data));
             const ratio = (targetValue - min) / (max - min);
             const targetEl = visible(sliderHost) ? sliderHost : slider;
@@ -754,7 +755,7 @@
                     if (Number.isFinite(fromAria)) seconds = fromAria;
                 }
                 if (seconds === null && Number.isFinite(sliderValue)) {
-                    seconds = (min === 0 && max === 7) ? sliderValue + 3 : sliderValue;
+                    seconds = (min === 0 && (max === 7 || max === 12)) ? sliderValue + 3 : sliderValue;
                 }
                 return { kind: 'slider', seconds, sliderValue, min, max, cost };
             }

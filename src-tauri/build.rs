@@ -114,6 +114,7 @@ fn main() {
                 "autostart_status",
                 "set_autostart",
                 "get_activity_logs",
+                "affiliate_log",
                 "clear_activity_logs",
             ]),
         ),

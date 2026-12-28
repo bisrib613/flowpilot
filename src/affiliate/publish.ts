@@ -25,7 +25,7 @@ export const WEB: { key: WebTarget; label: string; modes: Mode[] }[] = [
   { key: "pinterest", label: "Pinterest", modes: ["now", "schedule", "draft"] },
   { key: "facebook", label: "FB web", modes: ["now", "draft"] },
 ]
-export const MODE_LABEL: Record<Mode, string> = { now: "Posting sekarang", schedule: "Jadwalkan", draft: "Draf" }
+export const MODE_LABEL: Record<Mode, string> = { now: "Now", schedule: "Schedule", draft: "Draft" }
 const ADVICE: Record<WebTarget, any> = { tiktok: tt, youtube: yt, pinterest: pin, facebook: fbw }
 const PAUSE: Record<WebTarget, number[]> = { tiktok: tt.PAUSE_SEC, youtube: yt.PAUSE_SEC, pinterest: pin.PAUSE_SEC, facebook: fbw.PAUSE_SEC }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -47,7 +47,7 @@ export async function loadDests(pictures: boolean): Promise<Dest[]> {
   let pages: Dest[] = []
   try {
     const excluded = await loadExcludedPages()
-    pages = (await loadPages()).filter((p) => !excluded.includes(p.id)).map((p) => ({ key: `fb:${p.accountId}:${p.id}`, label: `FB Page · ${p.name}`, kind: "page" as const, accountId: p.accountId, pageId: p.id }))
+    pages = (await loadPages()).filter((p) => !excluded.includes(p.id)).map((p) => ({ key: `fb:${p.accountId}:${p.id}`, label: p.name, kind: "page" as const, accountId: p.accountId, pageId: p.id }))
   } catch { /* no Pages connected */ }
   const out: Dest[] = [...pages]
   if (pictures) {
@@ -64,7 +64,7 @@ export function modesFor(dests: Dest[]): Mode[] {
 }
 
 /** What one post says, per destination kind. */
-export type PostText = { caption: string; title: string; link: string; product?: string; postId?: string }
+export type PostText = { caption: string; title: string; link: string; product?: string; shortName?: string; postId?: string }
 
 /** The job of each web poster, built from the platform options like Affiauto's panel built it. */
 function webJob(target: WebTarget, t: PostText, mode: Mode, at: number | null, pictures: boolean, choice: PostingChoice): Record<string, unknown> {
@@ -72,7 +72,7 @@ function webJob(target: WebTarget, t: PostText, mode: Mode, at: number | null, p
     const o = platformOf(choice, "tiktok")
     // TikTok cannot schedule a private video: Jadwalkan never keeps "Hanya saya"
     const privacy = mode === "schedule" && o.privacy === "self" ? "everyone" : o.privacy
-    return { caption: tt.tiktokCaption(t.caption), mode, at, privacy, product: o.product ? t.product || "" : "", sound: tt.soundJob(o), aiLabel: o.aiLabel, disclose: o.disclose }
+    return { caption: tt.tiktokCaption(t.caption), mode, at, privacy, product: o.product ? t.product || "" : "", anchor: o.product && o.linkTitle === "short" ? (t.shortName || t.product || "").slice(0, 30).trim() : "", sound: tt.soundJob(o), aiLabel: o.aiLabel, disclose: o.disclose }
   }
   if (target === "youtube") return { title: yt.ytTitle(t.title, t.title), description: yt.ytDescription(t.caption + (t.link && !t.caption.includes(t.link) ? "\n\n" + t.link : "")), mode, at, altered: platformOf(choice, "youtube").altered }
   if (target === "pinterest") { const o = platformOf(choice, "pinterest"); return { title: pin.pinTitle(t.title, ""), description: pin.pinDescription(t.caption), link: o.withLink ? t.link : "", board: o.board, mode, at } }
@@ -100,7 +100,7 @@ export async function sendOne(pool: SessionPool, dest: Dest, media: { projectId:
       return { state: "terkirim", url: r?.url || "", at: Date.now() }
     }
     const file = media.video || (media.images || [])[0]
-    if (!file) throw new Error("Post ini belum punya video")
+    if (!file) throw new Error("This post has no video yet")
     const r = await postOnWeb(pool, dest.key, file, webJob(dest.key, text, mode, at, !media.video, choice), (ev) => onStep(`${ev?.phase || ""} ${ev?.pct ? ev.pct + "%" : ""}`.trim()))
     if (!r.ok) throw new Error(r.error || "gagal")
     // what the page could not do (Facebook web: no product tag, no music); the post itself is out
@@ -120,4 +120,5 @@ export async function pauseAfter(dest: Dest): Promise<void> {
   await sleep((a + Math.random() * (b - a)) * 1000)
 }
 
-export const stateText = (s?: SendState | null) => (!s ? "belum" : `${s.state}${s.at ? " " + new Date(s.at).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}${s.note ? " · " + s.note : ""}${s.error ? " · " + s.error : ""}${s.fix ? " · " + s.fix : ""}`)
+export const STATE_LABEL: Record<SendState["state"], string> = { terkirim: "Posted", terjadwal: "Scheduled", draf: "Draft", antre: "Scheduled", gagal: "Failed" }
+export const stateText = (s?: SendState | null) => (!s ? "not sent" : `${STATE_LABEL[s.state]}${s.at ? " " + new Date(s.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}${s.note ? " · " + s.note : ""}${s.error ? " · " + s.error : ""}${s.fix ? " · " + s.fix : ""}`)

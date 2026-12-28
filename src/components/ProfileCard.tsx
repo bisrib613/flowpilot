@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react"
+import { Icon } from "./ui"
 import { SERVICES } from "../services/service-registry"
 import { serviceOf, type Account } from "../types"
 
@@ -161,7 +162,7 @@ export default function ProfileCard({
             aria-label={a.favorite ? "Remove from favorites" : "Add to favorites"}
             aria-pressed={a.favorite}
           >
-            {a.favorite ? "★" : <img src="/icons/star.svg" width="16" height="16" alt="" />}
+            <Icon name="star" />
           </button>
           <div className="menu-wrap">
             <button
@@ -230,39 +231,26 @@ export default function ProfileCard({
           </div>
         </div>
       </div>
-      <div className="account-identity">
-        <div className="avatar large">
-          <img
-            src={a.avatarUrl || service.logo}
-            width="24"
-            height="24"
-            alt={`${service.name} account`}
-            draggable={false}
-          />
-        </div>
-        <div className="account-name">
-          <h2 title={a.name}>{a.name}</h2>
-          <p>
+      <button type="button" className="account-open" onClick={onOpen} title={`Open ${a.name}`}>
+        <span className="avatar large">
+          <img src={a.avatarUrl || service.logo} width="22" height="22" alt="" draggable={false} />
+        </span>
+        <span className="account-name">
+          <strong>{a.name}</strong>
+          <small>
             {a.flowSessionId ? (
               <>
                 <img src={SERVICES.flow.logo} width="12" height="12" alt="" />
-                Flow session · {sessionSource || "Source profile not in list"}
+                Flow session from {sessionSource || "a profile that is not in the list"}
               </>
-            ) : (
+            ) : a.facebookMode === "token" ? "Token" : (
               service.name
             )}
-          </p>
-        </div>
-      </div>
-      {resumable && onClose ? (
-        <button type="button" className="danger wide" onClick={onClose}>
-          Close
-        </button>
-      ) : (
-        <button type="button" className="primary wide" onClick={onOpen}>
-          {`Open ${service.shortName}`}
-        </button>
-      )}
+          </small>
+        </span>
+      </button>
+      {resumable && <span className="open-pill">Open</span>}
+      {resumable && onClose && <button type="button" className="secondary btn-sm" onClick={onClose}>Close</button>}
     </article>
   )
 }

@@ -1,22 +1,18 @@
 # Flowpilot shell revision
 
 The shell is an operational workspace, not a dashboard or a marketing surface.
-Keep the platform sidebar, flat profile rows, rounded horizontal profile switcher,
+Keep the platform sidebar, profile rows, horizontal profile switcher,
 and the service's native UI. Do not inject shell styles into service WebViews.
 
 ## Surfaces and hierarchy
 
-Canonical visual direction and liveliness dials (`ENERGY 1 / RHYTHM 2 / MOTION 1`) live in `DESIGN.md`.
+Canonical visual direction and dials (`ENERGY 2 / RHYTHM 2 / MOTION 1`) live in `DESIGN.md`, section "In Flowpilot".
 
-The shell uses low-saturation neutral surfaces: canvas `#cacdce`, content `#e1e3e3`, raised controls `#eef0ef`. Large fields carry no blue wash. Deep steel blue `#2c5478` (`4.96:1` on canvas) identifies the current profile, text actions, and keyboard focus. Interactive control borders use `#546166` (`>= 4.01:1` across canvas and sheets). Primary management actions use charcoal `#35434b`; error text uses `#a72d4d`. No theme toggle is needed to compensate for the shell palette.
+The runtime loads `src/styles/workspace.css` (with `src/styles/prompts.css` for Prompt Library). Colors come from the tokens in `:root`; components do not carry raw hex. Typography is Fredoka 400 to 700, with system monospace reserved for JSON editors, prompts, file paths, URLs and log times. Shadows are hard, without blur. Service logos keep their colors, shell icons are the inline SVGs of `src/components/ui.tsx`.
 
-The runtime loads `src/styles/workspace.css` (with `src/styles/prompts.css` extending token-based rules for Prompt Library). The retired dark theme files must not be reintroduced as an implicit component baseline. Typography stays IBM Plex Sans 400/500/600, with system monospace (`ui-monospace, 'Cascadia Mono', Consolas, monospace`) reserved for JSON editors, file paths, URLs, tokens, and log timestamps. Drop shadows (`--floating-shadow`) apply only to floating dialogs and popup menus. Native service logos retain their original colors, while shell navigation icons use `currentColor` inline SVGs.
+The sidebar lists the tools first, then the platforms with the most profiles; the rest unfold with "all platforms". Settings and Log sit at the bottom.
 
-Management and workspace outer sheets use a shared 12px horizontal gutter.
-Management content has 20px inset plus its 1px border. The first switcher tab
-aligns with that content inset; arrows occupy separate edge slots. The redundant
-visible platform heading is removed; platform context remains in sidebar and
-accessible labels. The native viewport has a thin 2px seam, not a bright bezel.
+The workspace has one bar: back, logo, profile tabs, add, Close, full view; bookmarks sit under it. The native viewport starts right below a 2px line. Close opens a native menu, because an HTML menu cannot be drawn above the service WebView.
 
 ## Switcher behavior
 
@@ -27,7 +23,7 @@ scroll buttons. Wheel events at the reached edge are not canceled. Ctrl-wheel
 zoom and Shift/native horizontal gestures are left to the browser. Home/End and
 arrow keys move keyboard focus; Enter/Space activate the focused profile.
 
-The active profile is persistently filled blue; hover and keyboard focus are
+The active profile is persistently filled yellow; hover and keyboard focus are
 separate treatments. Changing the active profile reveals it without resetting
 ordinary manual scrolling. Disabled edge arrows retain their slots to prevent
 the tabs shifting when an edge is reached. Reduced-motion preference disables

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-affiliate-log"
+description = "Enables the affiliate_log command without any pre-configured scope."
+commands.allow = ["affiliate_log"]
+
+[[permission]]
+identifier = "deny-affiliate-log"
+description = "Denies the affiliate_log command without any pre-configured scope."
+commands.deny = ["affiliate_log"]

@@ -16,11 +16,22 @@ export type ProjectInput = {
   format: string
   videosPerProduct: number
   hookVariants: number
-  /** the longest clip of a sequence or of a scene (6, 8 or 10 s; 15 s on Nexabot) */
+  /** Clip length per part of a Storyboard sequence (6, 8, 10 or 15 s; 15 needs Flow Pro or the Nexabot API) */
   clipMax: number
+  /** how many parts a sequence has: "auto" = the fewest that fit */
+  partCount: "auto" | "2" | "3"
+  /** the character sheet's person: a hijab means no hair in any script, picture or clip */
+  charLook: "" | "hijab" | "hair"
+  /** compare every picture with the product photo before it becomes a clip */
+  visualCheck: boolean
+  /** the closing of the video and how it sells (Affiauto ctaStyle, salesTalk) */
+  ctaStyle: string
+  salesTalk: string
   language: "Indonesia" | "Malaysia" | "English"
   speech: "mix" | "vo" | "talk"
-  runMode: "review" | "full"
+  /** review = the user approves every script; auto = scripts that pass the checks are approved, Generate makes them;
+   * full = one Generate runs to the finished video. A script with issues always waits. */
+  runMode: "review" | "auto" | "full"
   /** "Talking / VO" for mirror, try-on and flat lay (Affiauto mirrorTalk / fashionTalk); unset = Affiauto's default */
   talk?: boolean
 }
@@ -58,17 +69,19 @@ export type ProductItem = {
   /** a product from the TikTok showcase (no page link): its name, Product ID and price; the TikTok upload puts this
    * very product in the yellow basket */
   etalase?: { id: string; name: string; price: string }
+  /** the user's own product without a link: its photos and description are the facts */
+  manual?: { name: string; desc: string }
 }
 
 /** Per-platform options of step ③, with Affiauto's defaults (panel.js ttPlan / ytPlan / pinPlan, fbweb DEFAULT_PLAN). */
 export type PlatformOpts = {
-  tiktok: { gap: number | null; perDay: number | null; privacy: string; product: boolean; aiLabel: boolean; disclose: boolean; sound: boolean; soundOwn: boolean; soundQuery: string }
+  tiktok: { gap: number | null; perDay: number | null; privacy: string; product: boolean; aiLabel: boolean; disclose: boolean; sound: boolean; soundOwn: boolean; soundQuery: string; linkTitle: "tiktok" | "short" }
   youtube: { gap: number | null; perDay: number | null; altered: boolean }
   pinterest: { gap: number | null; perDay: number | null; board: string; withLink: boolean }
   facebook: { product: boolean; withLink: boolean; music: boolean; musicOwn: boolean; musicQuery: string; musicQuiet: boolean; fbUser: string }
 }
 export const DEFAULT_PLATFORM: PlatformOpts = {
-  tiktok: { gap: 180, perDay: 3, privacy: "everyone", product: false, aiLabel: true, disclose: true, sound: false, soundOwn: false, soundQuery: "" },
+  tiktok: { gap: 180, perDay: 3, privacy: "everyone", product: false, aiLabel: true, disclose: true, sound: false, soundOwn: false, soundQuery: "", linkTitle: "tiktok" },
   youtube: { gap: 180, perDay: 3, altered: true },
   pinterest: { gap: 180, perDay: 5, board: "", withLink: true },
   facebook: { product: true, withLink: true, music: false, musicOwn: false, musicQuery: "", musicQuiet: true, fbUser: "" },
@@ -78,8 +91,11 @@ export type PostingChoice = { dests: string[]; mode: "now" | "schedule" | "draft
   from: string; until: string; day: string
   /** several Facebook Pages: every video to one of them, or every video to all of them */
   split: "share" | "all"
+  /** "gap" = spread by the gap and the number a day; "times" = exactly these hours, for every destination */
+  pattern: "gap" | "times"
+  times: string
   platform?: Partial<{ [K in keyof PlatformOpts]: Partial<PlatformOpts[K]> }> }
-export const DEFAULT_POSTING: PostingChoice = { dests: [], mode: "schedule", gap: null, perDay: 6, auto: false, from: "08:00", until: "21:00", day: "", split: "share" }
+export const DEFAULT_POSTING: PostingChoice = { dests: [], mode: "schedule", gap: null, perDay: 6, auto: false, from: "08:00", until: "21:00", day: "", split: "share", pattern: "gap", times: "08:00, 12:00, 19:00" }
 /** One platform's options: the saved ones over Affiauto's defaults. */
 export const platformOf = <K extends keyof PlatformOpts>(choice: PostingChoice, key: K): PlatformOpts[K] => ({ ...DEFAULT_PLATFORM[key], ...((choice.platform && choice.platform[key]) || {}) }) as PlatformOpts[K]
 
@@ -130,6 +146,11 @@ export const DEFAULT_INPUT: ProjectInput = {
   videosPerProduct: 1,
   hookVariants: 1,
   clipMax: 10,
+  partCount: "auto",
+  charLook: "",
+  visualCheck: true,
+  ctaStyle: "rotate",
+  salesTalk: "auto",
   language: "Indonesia",
   speech: "vo",
   runMode: "review",
@@ -141,13 +162,13 @@ export function newProjectId(now = Date.now()): string {
 }
 
 export function defaultProjectName(now = new Date()): string {
-  return `Proyek ${now.toLocaleDateString("id-ID", { day: "numeric", month: "short" })} ${now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}`
+  return `Project ${now.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }).replace(":", ".")}`
 }
 
 export function createProject(kind: ProjectKind, from?: Pick<Project, "input" | "name">, now = Date.now()): Project {
   return {
     id: newProjectId(now),
-    name: from ? `${from.name} (salinan)` : defaultProjectName(new Date(now)),
+    name: from ? `${from.name} (copy)` : defaultProjectName(new Date(now)),
     kind,
     step: "input",
     createdAt: now,
@@ -158,16 +179,18 @@ export function createProject(kind: ProjectKind, from?: Pick<Project, "input" | 
   }
 }
 
-/** One line for the project list, e.g. "Video · 12 produk · 9 jadi · 3 terposting". */
+/** One line for the project list, e.g. "Video, 12 products, 9 done, 3 posted". */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
 export function describeProject(item: Pick<ProjectListItem, "kind" | "summary">): string {
   const s = item.summary || {}
-  const parts = [item.kind === "image" ? "Gambar" : "Video"]
-  if (s.products) parts.push(`${s.products} produk`)
-  if (s.done) parts.push(item.kind === "image" ? `${s.done} post` : `${s.done} jadi`)
-  if (s.scheduled) parts.push(`${s.scheduled} terjadwal`)
-  if (s.posted) parts.push(`${s.posted} terposting`)
-  if (parts.length === 1) parts.push("belum dimulai")
-  return parts.join(" · ")
+  const parts = [item.kind === "image" ? "Image" : "Video"]
+  if (s.products) parts.push(plural(s.products, "product"))
+  if (s.done) parts.push(item.kind === "image" ? plural(s.done, "post") : `${s.done} done`)
+  if (s.scheduled) parts.push(`${s.scheduled} scheduled`)
+  if (s.posted) parts.push(`${s.posted} posted`)
+  if (parts.length === 1) parts.push("not started")
+  return parts.join(", ")
 }
 
 export async function listProjects(): Promise<ProjectListItem[]> {
@@ -270,7 +293,7 @@ export function unpackProducts(products: ProductItem[]): ProductItem[] {
     if (!r || (r.fakta === undefined && r.naskah === undefined)) return p
     const { fakta, naskah, ...rest } = r
     // without its facts a product is read again; without its script the script is written again
-    if (!fakta && !rest.video && p.etalase) return { ...p, status: "error", error: "fakta.json hilang. Hapus produk ini, lalu tambahkan lagi dari Etalase.", result: undefined }
+    if (!fakta && !rest.video && (p.etalase || p.manual)) return { ...p, status: "error", error: "fakta.json is gone. Delete this product and add it again.", result: undefined }
     if (!fakta) return rest.video ? { ...p, result: { ...rest, ...(naskah || {}) } } : { ...p, status: "new", reading: undefined, result: undefined }
     // the pictures, clips and prompts of a lost script do not fit the one written next; a finished video stays as it is
     if (naskah === null && !rest.video) for (const k of ["media", "checks", "flowProject", "scriptFor", "scriptState", "approved", "stage", "reason", "error"]) delete rest[k]
@@ -290,7 +313,7 @@ export function mergeProducts(current: ProductItem[], rows: { url: string; key: 
       : [{ key: r.key, ...line, variant: 1, seed: newSeed(), status: "new" as const }]
   }).flat()
   // showcase products have no link line: they stay until removed with their own button
-  return [...fromLinks, ...current.filter((p) => p.etalase)]
+  return [...fromLinks, ...current.filter((p) => p.etalase || p.manual)]
 }
 
 const newSeed = () => Math.random().toString(36).slice(2, 10)
@@ -305,13 +328,13 @@ export function removeProduct(products: ProductItem[], key: string): ProductItem
 
 /** The link lines of the products (TXT columns), as the user can edit them again. */
 export function linesOf(products: ProductItem[]): string {
-  return products.filter((p) => !p.etalase && !p.root)
+  return products.filter((p) => !p.etalase && !p.manual && !p.root)
     .map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format, p.videos ? `video=${p.videos}` : ""].filter((x, i) => i === 0 || x).join(" | "))
     .join("\n")
 }
 
 /** What a video inherits from the product's first one: everything read and understood, nothing made. */
-const SHARED = ["understood", "photoFiles", "photos", "notes", "context", "facts", "angle", "wantFormat", "chosenFormat", "formatWhy"]
+const SHARED = ["understood", "photoFiles", "photos", "notes", "context", "facts", "angle", "wantFormat", "chosenFormat", "formatWhy", "angles", "autoAngles"]
 
 /**
  * The product's items for `want` videos. Only a changed number adds or removes videos (one deleted by the user stays
@@ -345,6 +368,18 @@ export function numbered(products: ProductItem[]): { p: ProductItem; n: number; 
     const n = order.indexOf(p.root || p.key) + 1
     return { p, n, label: String(n).padStart(2, "0") + (p.root || count.get(p.key)! > 1 ? ` · video ${p.variant || 1}` : "") }
   })
+}
+
+/** The user's own product: photos already saved as files, name and description as its facts (Affiauto manualItem). */
+export function ownProduct(p: { name: string; desc: string; affiliate: string }, photoFiles: string[], facts: Record<string, unknown>): ProductItem {
+  const id = newSeed()
+  return {
+    key: `own:${id}`, url: "", affiliate: p.affiliate, angle: "", duration: 0, language: "", format: "", videos: 0, variant: 1, seed: id, status: "read",
+    manual: { name: p.name, desc: p.desc },
+    reading: { site: "own product", host: "", name: p.name, price: "", images: [], specs: [], description: p.desc },
+    facts,
+    result: { photoFiles, photos: photoFiles.map((_, i) => ({ i: i + 1, clean: true })) },
+  }
 }
 
 /** `files`: the whole project folder goes too, videos included. */

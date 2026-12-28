@@ -6,13 +6,13 @@ import { useDialogFocus } from "./useDialogFocus"
 type Profile = { id: string; name: string }
 
 /**
- * The Google Flow profiles skipped in start selection and automatic credit failover. One list, shared by Flow
- * Generation and the Affiliate menu (saveExcludedBulkProfiles). With `texts` and `save` the same dialog keeps another
+ * The Google Flow profiles skipped in start selection and automatic credit failover. One list, shared by Motion
+ * Control, Flow Generation and the Affiliate menu (saveExcludedBulkProfiles). With `texts` and `save` the same dialog keeps another
  * list (the Facebook Pages left out of automation).
  */
 const FLOW_TEXTS = {
   title: "Exclude Flow Profiles",
-  note: "Checked Google Flow profiles are skipped in start selection and automatic credit failover (Flow Generation and Affiliate).",
+  note: "Checked profiles are skipped, also when another one runs out of credits. Applies to Motion Control, Flow Generation and Affiliate.",
   group: "Google Flow profiles",
   empty: "No Google Flow profiles available.",
 }

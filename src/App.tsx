@@ -18,6 +18,8 @@ import PromptLibrary from "./components/PromptLibrary"
 import SettingsView from "./components/settings/SettingsView"
 import Sidebar from "./components/Sidebar"
 import UpdateNotice from "./components/UpdateNotice"
+import MoreMenu from "./components/MoreMenu"
+import { Icon } from "./components/ui"
 import { useDialogFocus } from "./components/useDialogFocus"
 import { useBookmarks } from "./hooks/useBookmarks"
 import { useProfileDragReorder } from "./hooks/useProfileDragReorder"
@@ -54,6 +56,8 @@ import {
   type BookmarkServiceId,
 } from "./types"
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`
+
 export default function App() {
   const [downloadNotice, setDownloadNotice] = useState("")
   useEffect(() => {
@@ -74,6 +78,7 @@ export default function App() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const { bookmarksByService, saveBookmark, deleteBookmark } = useBookmarks()
   const [settingsTab, setSettingsTab] = useState("general")
+  const [logSource, setLogSource] = useState<"all" | "affiliate">("all")
   const [activeService, setActiveService] = useState<ServiceId>("flow")
   const [sortByService, setSortByService] = useState<Record<ServiceId, ProfileSort>>(() =>
     SERVICE_IDS.reduce((record, service) => {
@@ -736,6 +741,11 @@ export default function App() {
     return () => window.removeEventListener("keydown", dismiss)
   }, [])
 
+  // "View log" of a project filters the Log once; opened from the sidebar it shows everything
+  useEffect(() => {
+    if (view !== "logs") setLogSource("all")
+  }, [view])
+
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: MouseEvent) => {
@@ -784,7 +794,7 @@ export default function App() {
       <div className="app">
         <Sidebar view={view} setView={setView} accounts={accounts} activeService={activeService} onService={selectService} profile={profile} />
         <main className="content motion-page">
-          <AffiliatePage accounts={accounts} />
+          <AffiliatePage accounts={accounts} onOpenLog={() => { setLogSource("affiliate"); setView("logs") }} />
         </main>
       </div>
     )
@@ -794,7 +804,7 @@ export default function App() {
     return (
       <div className="app">
         <Sidebar view={view} setView={setView} accounts={accounts} activeService={activeService} onService={selectService} profile={profile} />
-        <main className="content settings-page prompts-page">
+        <main className="content prompts-page">
           <PromptLibrary />
         </main>
       </div>
@@ -806,7 +816,7 @@ export default function App() {
       <div className="app">
         <Sidebar view={view} setView={setView} accounts={accounts} activeService={activeService} onService={selectService} profile={profile} />
         <main className="content motion-page">
-          <ConsoleLog />
+          <ConsoleLog initial={logSource} />
         </main>
       </div>
     )
@@ -908,55 +918,48 @@ export default function App() {
         />
         <DownloadNotice message={downloadNotice} onDismiss={() => setDownloadNotice("")} />
         <header>
-          <h1 className={view === "accounts" ? "sr-only" : undefined}>
-            {view === "settings"
-              ? "Settings"
-              : view === "favorites"
-              ? "Favorite Accounts"
-              : SERVICES[activeService].name}
-          </h1>
-          {(view === "accounts" || view === "favorites") && (
+          {view === "accounts" && <img className="head-logo" src={SERVICES[activeService].logo} width="32" height="32" alt="" />}
+          <h1>{view === "settings" ? "Settings" : view === "favorites" ? "Favorites" : SERVICES[activeService].name}</h1>
+          {view !== "settings" && <span className="count-pill">{plural(view === "favorites" ? favoriteCount : serviceAccounts.length, "profile")}</span>}
+          {view === "accounts" && (
             <div className="header-actions">
-              {view === "accounts" && activeService === "flow" && (
-                <>
-                  <button
-                    className="secondary"
-                    disabled={!accountStorageReady || flowScanRunning || serviceAccounts.length === 0}
-                    onClick={() => void checkAllFlowProfiles()}
-                  >
-                    {flowScanRunning ? "Checking Flow profiles…" : "Check & Re-login All"}
-                  </button>
-                  <button
-                    className="secondary"
-                    disabled={!accountStorageReady || flowScanRunning}
-                    onClick={() => {
-                      rememberDialogTrigger()
-                      setMenu(null)
-                      setFlowImportOpen(true)
-                    }}
-                  >
-                    Bulk Add Account
-                  </button>
-                </>
-              )}
-              {view === "accounts" && supportsGoogleSession(activeService) && (
-                <button
-                  className="secondary"
-                  disabled={!accountStorageReady || bulkShareRunning || shareableSources.length === 0}
-                  onClick={openBulkShare}
-                >
-                  Bulk Add Profile
-                </button>
-              )}
-              {view === "accounts" && (
-                <button
-                  className="primary"
-                  disabled={!accountStorageReady || flowScanRunning || bulkShareRunning}
-                  onClick={handleAddAccount}
-                >
-                  + Add account
-                </button>
-              )}
+              <MoreMenu
+                items={[
+                  ...(activeService === "flow"
+                    ? [
+                        {
+                          label: flowScanRunning ? "Checking Flow profiles…" : "Check & Re-login All",
+                          note: "Checks every Flow session",
+                          disabled: !accountStorageReady || flowScanRunning || serviceAccounts.length === 0,
+                          run: () => void checkAllFlowProfiles(),
+                        },
+                        {
+                          label: "Bulk Add Account",
+                          note: "Several new profiles at once",
+                          disabled: !accountStorageReady || flowScanRunning,
+                          run: () => {
+                            rememberDialogTrigger()
+                            setMenu(null)
+                            setFlowImportOpen(true)
+                          },
+                        },
+                      ]
+                    : []),
+                  ...(supportsGoogleSession(activeService)
+                    ? [
+                        {
+                          label: "Bulk Add Profile",
+                          note: "From existing Flow profiles",
+                          disabled: !accountStorageReady || bulkShareRunning || shareableSources.length === 0,
+                          run: openBulkShare,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+              <button className="primary" disabled={!accountStorageReady || flowScanRunning || bulkShareRunning} onClick={handleAddAccount}>
+                <Icon name="add" /> Add account
+              </button>
             </div>
           )}
         </header>
@@ -1001,7 +1004,6 @@ export default function App() {
               accounts={accounts}
               serviceAccounts={serviceAccounts}
               displayed={displayed}
-              favoriteCount={favoriteCount}
               accountsLoaded={accountsLoaded}
               accountStorageReady={accountStorageReady}
               accountStorageError={accountStorageError}

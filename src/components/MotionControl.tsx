@@ -18,7 +18,10 @@ import {
 import defaultPrompt from "../../src-tauri/src/automation/motion-default.txt?raw"
 import FFmpegStatus from "./FFmpegStatus"
 import { convertFileSrc, invoke } from "@tauri-apps/api/core"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { loadExcludedBulkProfiles } from "../services/bulk-job"
+import ExcludeProfilesDialog from "./ExcludeProfilesDialog"
+import { Icon, Seg, Select, Switch } from "./ui"
 
 type Profile = { id: string; name: string }
 
@@ -34,9 +37,14 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
   const { characterImage, motionVideo, prompt, promptMode, aspectRatio, quality, model, preserveAudio, smartCompress, outputDir } = draft
   const isOverride = promptMode === "override"
   const missingOverridePrompt = isOverride && !prompt.trim()
-  const selectedProfileId = profiles.some(p => p.id === draft.profileId)
+  // one exclude list for Motion Control, Flow Generation and Affiliate: an excluded profile cannot be the start
+  const [excluded, setExcluded] = useState<string[]>([])
+  const [excludeOpen, setExcludeOpen] = useState(false)
+  const excludeBtn = useRef<HTMLButtonElement>(null)
+  const activeProfiles = profiles.filter(p => !excluded.includes(p.id))
+  const selectedProfileId = activeProfiles.some(p => p.id === draft.profileId)
     ? draft.profileId
-    : profiles[0]?.id || ""
+    : activeProfiles[0]?.id || ""
   const [ffmpegReady, setFfmpegReady] = useState(false)
   const [videoError, setVideoError] = useState(false)
   const { busy, cancelling, status, logs, resumeJob, outputPath } = useMotionJob()
@@ -72,6 +80,7 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
         }
       })
       .catch(() => {})
+    void loadExcludedBulkProfiles().then(ids => { if (active && Array.isArray(ids)) setExcluded(ids) }).catch(() => {})
     void refreshUnfinishedJobs()
     return () => {
       active = false
@@ -140,28 +149,29 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
     }
   }
 
+  const hint = profiles.length === 0
+    ? "Add a Google Flow profile to start"
+    : activeProfiles.length === 0
+      ? "Uncheck at least one excluded profile"
+      : !characterImage
+        ? "Choose a character image"
+        : !motionVideo
+          ? "Choose a motion video"
+          : !ffmpegReady
+            ? "FFmpeg is required"
+            : missingOverridePrompt
+              ? "Enter a custom prompt"
+              : ""
+
   return <section className="motion-workspace">
     <header className="motion-header-bar">
       <h1>Motion Control</h1>
-      <div className="motion-header-actions">
-        {!busy && (outputPath || outputDir) && <button type="button" className="secondary" onClick={() => void openOutputFolder()}>Open output folder</button>}
-        {!busy && <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            setUnfinishedOpen(true)
-            void refreshUnfinishedJobs()
-          }}
-        >
-          Unfinished Jobs{unfinishedJobs.length > 0 ? ` (${unfinishedJobs.length})` : ""}
-        </button>}
-      </div>
     </header>
     <form onSubmit={async event => {
       event.preventDefault()
-      const start = profiles.findIndex(profile => profile.id === selectedProfileId)
+      const start = activeProfiles.findIndex(profile => profile.id === selectedProfileId)
       if (start < 0) return
-      const profileOrder = [...profiles.slice(start), ...profiles.slice(0, start)].map(profile => profile.id)
+      const profileOrder = [...activeProfiles.slice(start), ...activeProfiles.slice(0, start)].map(profile => profile.id)
       setFileError("")
       const input: MotionJobInput = {
         profileId: selectedProfileId,
@@ -181,19 +191,19 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
     }}>
       <fieldset disabled={busy || profiles.length === 0}>
         <div className="motion-grid">
+          <div className="aff-left">
+          <div className="two-shots">
+            <section className="motion-card">
+              {characterImage ? <img className="motion-preview" src={convertFileSrc(characterImage)} alt="Selected character reference" /> : <span className="shot-empty"><Icon name="user" size={34} /></span>}
+              <FileField label="Character image" path={characterImage} onChoose={() => void choose("image", path => updateMotionDraft({ characterImage: path }))} />
+            </section>
+            <section className="motion-card">
+              {motionVideo ? <video key={motionVideo} className="motion-preview" src={convertFileSrc(motionVideo)} controls preload="metadata" aria-label="Motion reference preview" onError={() => setVideoError(true)} /> : <span className="shot-empty is-video"><Icon name="play" size={34} /></span>}
+              <FileField label="Motion video" path={motionVideo} onChoose={() => void choose("video", path => { setVideoError(false); updateMotionDraft({ motionVideo: path }) })} />
+              {videoError && <p className="dialog-error" role="status">This video cannot be previewed here. It can still be used.</p>}
+            </section>
+          </div>
           <section className="motion-card">
-            <h2>References</h2>
-            <FileField label="Character image" path={characterImage} onChoose={() => void choose("image", path => updateMotionDraft({ characterImage: path }))} />
-            {characterImage && <img className="motion-preview" src={convertFileSrc(characterImage)} alt="Selected character reference" />}
-            <FileField label="Motion video" path={motionVideo} onChoose={() => void choose("video", path => { setVideoError(false); updateMotionDraft({ motionVideo: path }) })} />
-            {motionVideo && <video key={motionVideo} className="motion-preview" src={convertFileSrc(motionVideo)} controls preload="metadata" aria-label="Motion reference preview" onError={() => setVideoError(true)} />}
-            {videoError && <p className="dialog-error" role="status">This video format or codec could not be previewed in WebView2.</p>}
-            {!isOverride && (
-              <details>
-                <summary>View default prompt</summary>
-                <p className="motion-default-prompt">{defaultPrompt.trim()}</p>
-              </details>
-            )}
             <div className="motion-field">
               <div className="motion-prompt-header">
                 <label htmlFor="motion-prompt-input">
@@ -231,9 +241,40 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
                 }
               />
             </div>
+            {!isOverride && (
+              <details>
+                <summary>View default prompt</summary>
+                <p className="motion-default-prompt">{defaultPrompt.trim()}</p>
+              </details>
+            )}
           </section>
+          </div>
           <section className="motion-card">
             <h2>Output</h2>
+            <label className="motion-field">Start profile
+              <select
+                required
+                name="profile"
+                value={selectedProfileId}
+                onChange={event => updateMotionDraft({ profileId: event.target.value })}
+              >
+                {activeProfiles.length === 0 && <option value="">{profiles.length === 0 ? "No Google Flow profiles" : "All Flow profiles excluded"}</option>}
+                {activeProfiles.map(profile => <option value={profile.id} key={profile.id}>{profile.name}</option>)}
+              </select>
+            </label>
+            <div className="motion-file">
+              <div>
+                <strong>Exclude profiles</strong>
+                <span>{activeProfiles.length} active, {profiles.length - activeProfiles.length} excluded</span>
+              </div>
+              <button ref={excludeBtn} type="button" className="secondary" disabled={profiles.length === 0} onClick={() => setExcludeOpen(true)}>Exclude</button>
+            </div>
+            <p className="muted">Continues with the next active Flow profile when credits are insufficient.</p>
+            <Seg label="Aspect ratio" value={aspectRatio} onChange={v => updateMotionDraft({ aspectRatio: v })} options={[["9:16", "9:16"], ["16:9", "16:9"]]} />
+            <Seg label="Resolution" value={quality} onChange={v => updateMotionDraft({ quality: v })} options={[["360p", "360p"], ["720p", "720p"], ["1080p", "1080p"]] as const} />
+            <Select label="Model" value={model} onChange={v => updateMotionDraft({ model: v })} options={[["Omni 1.2 Flash", "Omni 1.2 Flash"]]} />
+            <Switch label="Preserve original audio" checked={preserveAudio} onChange={on => updateMotionDraft({ preserveAudio: on })} />
+            <Switch label="Smart compress" note="Fit up to 1.5x to reduce segments" checked={smartCompress} onChange={on => updateMotionDraft({ smartCompress: on })} />
             <div className="motion-file">
               <div>
                 <strong>Output folder</strong>
@@ -250,87 +291,11 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
                 {outputDir ? "Change" : "Choose folder"}
               </button>
             </div>
-            <label className="motion-field">Start profile
-              <select
-                required
-                name="profile"
-                value={selectedProfileId}
-                onChange={event => updateMotionDraft({ profileId: event.target.value })}
-              >
-                {profiles.map(profile => <option value={profile.id} key={profile.id}>{profile.name}</option>)}
-              </select>
-            </label>
-            <p className="muted">Continues with the next Flow profile when credits are insufficient.</p>
-            <div className="motion-options">
-              <label className="motion-field">Aspect ratio
-                <select
-                  name="ratio"
-                  value={aspectRatio}
-                  onChange={event => updateMotionDraft({ aspectRatio: event.target.value })}
-                >
-                  <option value="9:16">9:16</option>
-                  <option value="16:9">16:9</option>
-                </select>
-              </label>
-              <label className="motion-field">Resolution
-                <select
-                  name="quality"
-                  value={quality}
-                  onChange={event => updateMotionDraft({ quality: event.target.value as MotionQuality })}
-                >
-                  <option value="360p">360p</option>
-                  <option value="720p">720p</option>
-                  <option value="1080p">1080p</option>
-                </select>
-              </label>
-              <label className="motion-field">Model
-                <select
-                  name="model"
-                  value={model}
-                  onChange={event => updateMotionDraft({ model: event.target.value })}
-                >
-                  <option value="Omni 1.2 Flash">Omni 1.2 Flash</option>
-                </select>
-              </label>
-            </div>
-            <label className="motion-checkbox">
-              <input
-                type="checkbox"
-                name="audio"
-                checked={preserveAudio}
-                onChange={event => updateMotionDraft({ preserveAudio: event.target.checked })}
-              /> Preserve original audio
-            </label>
-            <label className="motion-checkbox">
-              <input
-                type="checkbox"
-                name="smartCompress"
-                checked={smartCompress}
-                onChange={event => updateMotionDraft({ smartCompress: event.target.checked })}
-              /> Smart compress (fit up to 1.5x to reduce segments)
-            </label>
             <FFmpegStatus onReady={setFfmpegReady} />
-            <div className="motion-actions">
-              {!busy && (!characterImage || !motionVideo || !ffmpegReady || missingOverridePrompt) && <span className="muted">
-                {!characterImage
-                  ? "Choose a character image"
-                  : !motionVideo
-                    ? "Choose a motion video"
-                    : !ffmpegReady
-                      ? "FFmpeg is required"
-                      : "Enter a custom prompt"}
-              </span>}
-              <button type="submit" className="primary" disabled={!characterImage || !motionVideo || !ffmpegReady || missingOverridePrompt}>{busy ? "Generating..." : "Generate"}</button>
-            </div>
           </section>
         </div>
       </fieldset>
-      {profiles.length === 0 && <p role="status">Add a Google Flow profile to start.</p>}
-      {(busy || (!busy && resumeJob && !unfinishedJobs.some(item => item.jobId === resumeJob))) && <div className="motion-controls">
-        {busy && <button type="button" className="secondary" disabled={cancelling} onClick={() => void cancelMotion()}>{cancelling ? "Stopping..." : "Stop generation"}</button>}
-        {!busy && resumeJob && !unfinishedJobs.some(item => item.jobId === resumeJob) && <button type="button" className="secondary" onClick={() => void resumeMotion(resumeJob)}>Resume saved job</button>}
-      </div>}
-      {fileError && <p role="alert">{fileError}</p>}
+      {fileError && <p className="error-line" role="alert">{fileError}</p>}
       {status && <p className="motion-status" role="status">{status}</p>}
       {logs.length > 0 && <details className="motion-log-box" open={busy}>
         <summary>Activity log ({logs.length})</summary>
@@ -338,7 +303,33 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
           {logs.map((entry, idx) => <li key={`${idx}-${entry}`}>{entry}</li>)}
         </ul>
       </details>}
+      <div className="motion-actions">
+        <div className="row wrap">
+          {busy ? (
+            <button type="button" className="secondary" disabled={cancelling} onClick={() => void cancelMotion()}><Icon name="stop" size={13} /> {cancelling ? "Stopping..." : "Stop"}</button>
+          ) : (
+            <button type="button" className="secondary" onClick={() => { setUnfinishedOpen(true); void refreshUnfinishedJobs() }}>
+              Unfinished jobs{unfinishedJobs.length > 0 ? ` (${unfinishedJobs.length})` : ""}
+            </button>
+          )}
+          {!busy && resumeJob && !unfinishedJobs.some(item => item.jobId === resumeJob) && <button type="button" className="secondary" onClick={() => void resumeMotion(resumeJob)}>Resume saved job</button>}
+          {!busy && (outputPath || outputDir) && <button type="button" className="secondary" onClick={() => void openOutputFolder()}><Icon name="folder" /> Open folder</button>}
+        </div>
+        <div className="row">
+          {!busy && hint && <span className="muted">{hint}</span>}
+          <button type="submit" className="primary" disabled={busy || !!hint}>{busy ? "Generating..." : "Generate"}</button>
+        </div>
+      </div>
     </form>
+    {excludeOpen && (
+      <ExcludeProfilesDialog
+        profiles={profiles}
+        excluded={excluded}
+        returnFocus={excludeBtn as React.RefObject<HTMLElement>}
+        onClose={() => setExcludeOpen(false)}
+        onSaved={ids => { setExcluded(ids); setExcludeOpen(false) }}
+      />
+    )}
 
     {unfinishedOpen && (
       <div
@@ -406,7 +397,7 @@ export default function MotionControl({ profiles }: { profiles: Profile[] }) {
                           Clips {item.clipsDone}/{item.clipsTotal || "?"}
                         </span>
                         <span className="bulk-unfinished-sub">
-                          {item.aspectRatio} · {item.model}
+                          {item.aspectRatio}, {item.model}
                         </span>
                       </td>
                       <td className="bulk-unfinished-col-status">

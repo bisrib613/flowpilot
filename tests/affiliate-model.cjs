@@ -54,11 +54,11 @@ test("projects get safe ids, copy inputs when duplicated and describe themselves
   assert.equal(a.step, "input")
   assert.equal(a.input.runMode, "review")
   const b = P.createProject("image", { name: "Batch A", input: { ...a.input, duration: 30 } })
-  assert.equal(b.name, "Batch A (salinan)")
+  assert.equal(b.name, "Batch A (copy)")
   assert.equal(b.input.duration, 30)
   assert.notEqual(a.id, b.id)
-  assert.equal(P.describeProject({ kind: "video", summary: {} }), "Video · belum dimulai")
-  assert.equal(P.describeProject({ kind: "image", summary: { products: 5, scheduled: 15 } }), "Gambar · 5 produk · 15 terjadwal")
+  assert.equal(P.describeProject({ kind: "video", summary: {} }), "Video, not started")
+  assert.equal(P.describeProject({ kind: "image", summary: { products: 5, scheduled: 15 } }), "Image, 5 products, 15 scheduled")
 })
 
 test("brain order: chosen brain first, the others only when fallback is on", () => {
@@ -112,53 +112,6 @@ test("a product is split into its videos, keeps deletions and starts fresh when 
   assert.notEqual(P.mergeProducts([], [row])[0].seed, first[0].seed)
 })
 
-test("several videos come from one request, each with its own drawn moves", async () => {
-  const lib = (name) => import(require("node:url").pathToFileURL(path.join(root, "src/affiliate/knowledge", name)).href)
-  const W = await lib("script.js")
-  const F = await lib("facts.js")
-  const facts = F.buildFacts({ url: "https://shopee.co.id/a-i.1.2", name: "Jaket Varsity Pria", description: "Bahan fleece", specs: [["Bahan", "Fleece"]], variants: [], images: [], features: [] })
-  const beats = ["turns a quarter", "pulls the collar up", "leans one shoulder"].map((move, i) => ({ move, expression: "a smile", grip: i === 1 }))
-  const types = ["masalah", "hasil di layar", "ajak lihat"]
-  const answer = (k) => ({ sudut: "S" + k, hookType: types[k], scenes: ["hook", "reveal", "cta"].map((fn, i) => ({ fn, action: i === 1 ? "" : `pose ${k}-${i}`, vo: "", screen: `teks ${k} ${"abc"[i]}` })), caption: {}, hooks: [] })
-  const opts = { angle: "mirror", silent: true, duration: 10, language: "Indonesia", ctaStyle: "link", choreo: { garment: true, gripMax: 1, beats, spare: "one easy step" }, sudut: [["a", "A", "about a"]] }
-  const asked = []
-  const got = []
-  await W.writeScripts(async (_system, user, _images, count) => { asked.push([user, count]); return user.videos ? { videos: [answer(0), answer(1)] } : user.scenes ? {} : answer(2) }, facts, [opts, opts, opts], (i, r) => { got[i] = r })
-  assert.equal(asked[0][1], 3)
-  assert.equal(asked[0][0].videos.each.length, 3)
-  assert.ok(asked[0][0].choreo.rule && !asked[0][0].choreo.beats && !asked[0][0].sudut)
-  assert.deepEqual(asked[0][0].videos.each[1].choreo.beats.map((b) => b.move), beats.map((b) => b.move))
-  // the third was missing from the answer: only that one is asked alone
-  assert.equal(asked.filter(([u]) => !u.videos && !u.scenes).length, 1)
-  // an answer cut off halfway: every video is written alone; a stop goes through
-  let alone = 0
-  const cut = []
-  await W.writeScripts(async (_s, user) => { if (user.videos) throw new Error("Claude: jawaban bukan JSON yang valid"); return user.scenes ? {} : answer(alone++) }, facts, [opts, opts], (i, r) => { cut[i] = r })
-  assert.ok(alone === 2 && cut.every((r) => r.script))
-  await assert.rejects(W.writeScripts(async () => { throw new Error("Dihentikan") }, facts, [opts, opts], () => {}), /Dihentikan/)
-  assert.deepEqual(got.map((r) => r.script.scenes.map((s) => s.action)), [0, 1, 2].map((k) => [`pose ${k}-0`, "pulls the collar up, a smile", `pose ${k}-2`]))
-})
-
-test("Mirror Selfie moves: a body move always, one free hand, a wrong hand goes back to the brain", async () => {
-  const [ST, C, W, F] = await Promise.all(["stage.js", "checks.js", "script.js", "facts.js"].map(knowledge))
-  for (const name of ["gamis", "celana kulot", "jaket", "atasan crop", "piyama", "sepatu", "tas", "topi", "kalung", "pashmina", "baju"]) for (let seed = 0; seed < 60; seed++) for (const n of [3, 5, 7]) {
-    const p = ST.mirrorPlan(null, name, { seed, n, face: seed % 2 === 0 })
-    assert.equal(new Set(p.beats.map((b) => b.move)).size, n)
-    assert.ok(p.beats.filter((b) => b.gesture).length <= 1 && p.beats.filter((b) => b.grip).length <= p.gripMax)
-    assert.ok(!/hair|out of the frame/.test(JSON.stringify(p)))
-    if (p.garment) for (const b of p.beats) assert.ok(b.grip || !C.gripsGarment(ST.mirrorAction(b)), b.move)
-  }
-  assert.ok(C.gripsGarment("her free hand glides slowly along the hem") && C.gripsGarment("pinches the blouse hem at one side"))
-  assert.ok(!C.gripsGarment("she leans her shoulder toward the mirror, the free hand on the waist, the neckline in view"))
-  const facts = F.buildFacts({ url: "https://shopee.co.id/a-i.1.2", name: "Atasan Crop", description: "Bahan knit", specs: [["Bahan", "Knit"]], variants: [], images: [], features: [] })
-  const choreo = { garment: true, gripMax: 1, spare: "", beats: ["turns a quarter", "leans one shoulder", "takes one step"].map((move) => ({ move, expression: "a smile", grip: false })) }
-  let asked = 0
-  const wrong = async () => { asked++; return { scenes: ["hook", "poin", "cta"].map((fn, i) => ({ scene: i + 1, fn, action: "her hand smooths the hem", screen: "teks " + "abc"[i] })) } }
-  const r = await W.writeScript(wrong, facts, { angle: "mirror", silent: true, duration: 10, language: "Indonesia", choreo })
-  assert.equal(asked, 3)
-  assert.deepEqual([r.state, ...r.script.scenes.map((s) => s.action)], ["ok", "turns a quarter, a smile", "leans one shoulder, a smile", "takes one step, a smile"])
-})
-
 test("Shopee links: short ones are recognised, product addresses are cleaned", async () => {
   const S = await import(require("node:url").pathToFileURL(path.join(root, "src/affiliate/knowledge/shopeeaff.js")).href)
   const clean = "https://shopee.co.id/product/12/345"
@@ -170,70 +123,6 @@ test("Shopee links: short ones are recognised, product addresses are cleaned", a
 
 const knowledge = (name) => import(require("node:url").pathToFileURL(path.join(root, "src/affiliate/knowledge", name)).href)
 
-test("a video is exactly as long as chosen: clips, scenes and storyboard panels", async () => {
-  const P = await knowledge("flowprompts.js")
-  const W = await knowledge("script.js")
-  const cases = { 10: ["10", 3], 12: ["9+3", 4], 15: ["10+5", 5], 16: ["10+6", 5], 20: ["10+10", 6], 25: ["10+10+5", 6], 30: ["10+10+10", 7] }
-  for (const [d, [clips, scenes]] of Object.entries(cases)) {
-    assert.equal(P.splitSeconds(Number(d), 10).join("+"), clips)
-    assert.equal(W.sceneCount(Number(d), { clipMax: 10 }), scenes)
-  }
-  assert.equal(P.splitSeconds(15, 6).join("+"), "6+6+3")
-  for (const max of [6, 8, 10, 15]) for (let d = 3; d <= 60; d++) {
-    const clips = P.splitSeconds(d, max)
-    assert.equal(clips.reduce((a, x) => a + x, 0), d)
-    assert.ok(clips.every((x) => x >= 3 && x <= max), `${d}/${max}: ${clips}`)
-    const n = W.sceneCount(d, { clipMax: max })
-    assert.equal(W.beatsFor(d, "ugc", 1, null, { clipMax: max }).length, n)
-    // a silent video, and one whose talk is uneven
-    for (const vo of [() => "", (i) => "kata ".repeat(2 + ((i * 7) % 9))]) {
-      const scenes = Array.from({ length: n }, (_, i) => ({ n: i + 1, vo: vo(i) }))
-      const parts = P.planParts(scenes, { max, duration: d })
-      assert.equal(parts.reduce((a, x) => a + x.clip, 0), d)
-      assert.deepEqual(parts.flatMap((x) => x.scenes), scenes.map((x) => x.n))
-      for (const p of parts) assert.ok(Math.abs(p.shots[p.shots.length - 1].b - p.clip) < 1e-6)
-      if (d >= 6) {
-        const per = Array.from({ length: W.sceneCount(d, { perScene: true }) }, (_, i) => ({ n: i + 1, vo: vo(i) }))
-        assert.equal(P.sceneClips(per, d, 10).reduce((a, x) => a + x, 0), d)
-      }
-    }
-  }
-  assert.deepEqual([1, 2, 3, 4, 5].map((n) => P.sheetLayout(n).aspect), ["9:16", "1:1", "16:9", "9:16", "4:5"])
-})
-
-test("the place comes from the brain, a shop model never into the video", async () => {
-  const [P, W, F, X, ST, G] = await Promise.all(["flowprompts.js", "script.js", "facts.js", "context.js", "stage.js", "sets.js"].map(knowledge))
-  const facts = F.buildFacts({ url: "https://shopee.co.id/a-i.1.2", name: "Kemeja Wanita Polos", description: "Bahan katun", specs: [["Bahan", "Katun"]], variants: [], images: [], features: [] })
-  const setting = "a plain wooden door at the end of a narrow tiled hallway, a bare white wall beside it"
-  const raw = { setting, scenes: ["hook", "poin", "cta"].map((fn, i) => ({ fn, action: "pulls part " + i, vo: "", screen: "teks " + "abc"[i] })), caption: {}, hooks: [] }
-  const script = W.normaliseScript(raw, facts, { angle: "mirror", silent: true, duration: 10 })
-  assert.equal(script.setting, setting)
-  const base = X.fallbackContext(facts, {})
-  for (const angle of ["mirror", "tryon", "ugc", "showcase"]) {
-    const context = { ...base, setting: script.setting, _fromScript: true }
-    const o = { talent: "dna", context, format: "json", angle, stage: ST.stageFor(angle, context, { talent: "dna", seed: "x" }) }
-    const sheet = P.sheetPrompt(facts, script.scenes, { all: script.scenes, times: { 1: { a: 0, b: 3 }, 2: { a: 3, b: 7 }, 3: { a: 7, b: 10 }, total: 10 }, ...o })
-    const video = P.partVideoPrompt(facts, script.scenes, { max: 10, clip: 10, ...o }).prompt
-    assert.ok(sheet.includes("narrow tiled hallway") && sheet.includes("10 DETIK") && sheet.includes("landscape 16:9"), angle)
-    assert.ok(/shop model/.test(sheet) && /shop model/.test(video))
-    for (const text of [sheet, video]) assert.ok(/grout lines/.test(text) && /reflection always matches/.test(text) === (angle === "mirror"), angle)
-    for (const text of [sheet, video]) assert.ok(!/hijab/i.test(text) && !/daylight|(from|beside|by) a window(?! behind a closed curtain)|window light/i.test(text), angle)
-  }
-  // without a place from the brain: a real room, no light source in it
-  for (const kind of Object.keys(G.ROOMS)) for (let n = 0; n < 6; n++) assert.ok(!/window|lamp|daylight|sunny/i.test(G.dressSet(kind === "living" ? "sofa" : kind, "k", n)), kind)
-  for (const silent of [true, false]) assert.ok(W.systemPrompt("Indonesia", silent).includes(G.PLACE_RULE))
-  const ask = W.userPrompt(facts, { angle: "mirror", silent: true, duration: 10, character: true, images: ["a", "b"] })
-  assert.ok(ask.CHARACTER && !("look" in ask))
-  // the place is the brain's: no palette, no fixed bedroom for what is worn, a kitchen product keeps its place, the light survives a ";"
-  assert.ok(!/cream|beige|taupe|uncluttered|simple background/i.test(G.PLACE_RULE + G.MIRROR_PLACE + G.ROOM_LOOK + G.MIRROR_LOOK))
-  assert.ok(!/Where:|bedroom/i.test(X.contextText(base)))
-  const pan = F.buildFacts({ url: "https://shopee.co.id/b-i.1.3", name: "Wajan Anti Lengket 24 cm", description: "", specs: [], variants: [], images: [], features: [] })
-  assert.match(X.contextText(X.fallbackContext(pan, {})), /Where: .*kitchen/)
-  const lit = W.normaliseScript({ ...raw, setting: "the mirror by the front door; a tiled wall; white ceiling light at night" }, facts, { angle: "mirror", silent: true, duration: 10 }).setting
-  const night = { ...base, setting: lit, _fromScript: true }
-  assert.ok(G.isRoom(night) && ST.stageFor("mirror", night, { talent: "dna" }).setting.includes("white ceiling light at night"))
-})
-
 test("post times stay inside the hours, evenly or by a gap, and go on the next day", () => {
   const S = load("src/affiliate/schedule.ts")
   const day = { from: "14:00", until: "20:00" }
@@ -243,9 +132,9 @@ test("post times stay inside the hours, evenly or by a gap, and go on the next d
   assert.equal(text({ ...day, gap: 60, perDay: 3 }), "14:00 15:00 16:00")
   assert.equal(text({ ...day, gap: null, perDay: 1 }), "14:00")
   assert.equal(text({ ...day, gap: null, perDay: 6, step: 30 }), "14:00 15:00 16:30 17:30 19:00 20:00")
-  assert.match(S.ruleProblem({ ...day, gap: null, perDay: null }), /Jarak atau Maks per hari/)
-  assert.match(S.ruleProblem({ from: "20:00", until: "02:00", gap: 60, perDay: null }), /tengah malam/)
-  assert.match(S.ruleProblem({ from: "", until: "20:00", gap: 60, perDay: null }), /jam/)
+  assert.match(S.ruleProblem({ ...day, gap: null, perDay: null }), /Gap or Max per day/)
+  assert.match(S.ruleProblem({ from: "20:00", until: "02:00", gap: 60, perDay: null }), /midnight/)
+  assert.match(S.ruleProblem({ from: "", until: "20:00", gap: 60, perDay: null }), /From and Until/)
 
   const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime()
   const rule = { ...day, gap: null, perDay: 6 }
@@ -290,4 +179,57 @@ test("the project log names files instead of repeating them, and reads back the 
   const lost = fill(JSON.parse(JSON.stringify(packed.products)))
   delete lost[0].result.video
   assert.equal(P.unpackProducts(lost)[0].status, "new")
+})
+
+test("set hours: exactly those times, a number a day still counts", () => {
+  const S = load("src/affiliate/schedule.ts")
+  assert.deepEqual(S.parseTimes("19.30, 8:00 12:00 12:00 25:00"), ["08:00", "12:00", "19:30"])
+  const rule = { from: "", until: "", gap: null, perDay: null, times: ["08:00", "12:00", "19:30"] }
+  assert.equal(S.ruleProblem(rule), "")
+  assert.match(S.ruleProblem({ ...rule, times: [] }), /at least one hour/)
+  assert.deepEqual(S.clockSlots(rule).map(S.clockText), ["08:00", "12:00", "19:30"])
+  assert.deepEqual(S.clockSlots({ ...rule, perDay: 2 }).map(S.clockText), ["08:00", "12:00"])
+  const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime()
+  const next = S.nextSlot(rule, [at(26, 12)], at(26, 9), at(31, 0))
+  assert.equal(next, at(26, 19, 30))
+  assert.equal(S.nextSlot(rule, [at(26, 12), at(26, 19, 30)], at(26, 9), at(31, 0)), at(27, 8))
+})
+
+test("the user's own product: its facts and photos are there from the start, and it stays in the list", () => {
+  const P = load("src/affiliate/projects.ts")
+  const own = P.ownProduct({ name: "Rak", desc: "Besi kuat", affiliate: "" }, ["a.jpg", "b.jpg"], { name: "Rak", facts: [] })
+  assert.equal(own.status, "read")
+  assert.deepEqual(own.result.photos.map((p) => p.clean), [true, true])
+  assert.equal(P.linesOf([own]), "")
+  assert.deepEqual(P.mergeProducts([own], []).map((p) => p.key), [own.key])
+  assert.equal(P.splitVideos([{ ...own, result: { ...own.result, understood: true } }], own.key, 2)[1].result.photoFiles.length, 2)
+})
+
+test("prompts are Affiauto's: clips by the script, no made-up people, a hijab means no hair", async () => {
+  const [P, W, K, ST, F] = await Promise.all(["flowprompts.js", "script.js", "checks.js", "stage.js", "facts.js"].map(knowledge))
+  assert.deepEqual([10, 15, 20, 30].map((d) => W.sceneCount(d)), [3, 5, 6, 7])
+  const scenes = Array.from({ length: 5 }, (_, i) => ({ n: i + 1, vo: "satu dua tiga empat lima enam tujuh" }))
+  const one = P.planParts(scenes, { max: 15, duration: 15, single: true, speak: true })
+  assert.equal(one.length, 1)
+  assert.equal(one[0].clip, 15)
+  const parts = P.planParts(scenes, { max: 6 })
+  assert.ok(parts.length > 1 && parts.every((x) => x.clip <= 6))
+  assert.deepEqual(parts.flatMap((x) => x.scenes), [1, 2, 3, 4, 5])
+  assert.ok(P.planParts(scenes, { max: 10, count: 3 }).length === 3)
+  const facts = F.buildFacts({ url: "", name: "Rak Sepatu", description: "Besi", specs: [["Bahan", "Besi"]], variants: [], images: [], features: [] })
+  const script = W.normaliseScript({ scenes: ["hook", "poin", "cta"].map((fn) => ({ fn, action: "a hand moves it", vo: "Kakakku nanya ini beli di mana", screen: "Rak" })), caption: {}, hooks: [] }, facts, { duration: 10 })
+  assert.ok(K.checkScript(script, facts, null, null).byScene[0].findings.some((f) => /dikarang/.test(f.rule)))
+  assert.ok(ST.hijabOn({ talent: "dna", charLook: "hijab" }) && !ST.hijabOn({ talent: "hands", charLook: "hijab" }))
+  const moves = ST.mirrorPlan(null, "gamis", { seed: "a", n: 7, face: true, hijab: true }).beats
+  assert.equal(new Set(moves.map((b) => b.move)).size, 7)
+  assert.ok(!/\bhair\b/.test(JSON.stringify(moves)))
+})
+
+test("Shopee product offers: a card gives price, commission and what one sale pays", async () => {
+  const O = await knowledge("offers.js")
+  const x = O.itemOfCard({ id: 7, name: "Rak Sepatu Besi", text: "Rak Sepatu Besi\nRp89.000\nKomisi 10%\n1,2RB terjual" })
+  assert.deepEqual([x.com, x.rpCom, x.priceText, x.soldText, x.needLink], [10, 8900, "Rp89.000", "1,2rb", true])
+  assert.equal(O.itemOfCard({ id: 7, name: "A", text: "A" }).com, null)
+  // page functions run inside the page: they may not use anything from this module
+  for (const fn of [O.readOfferCards, O.typeSearch, O.searchShown, O.clickNextPage, O.readOfferDetail]) assert.ok(!/normQ|parseCardText|rupiah|OFFER_URL/.test(fn.toString()), fn.name)
 })

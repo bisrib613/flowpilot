@@ -23,8 +23,8 @@ export function providerOrder(s: Pick<AffiliateSettings, "textProvider" | "brain
 }
 
 /** Errors where another brain can still help; a cancel is not one of them. */
-const SWITCHABLE = /json|kuota|quota|limit|login|jaringan|network|terputus|timeout|terlalu lama|tidak memberi jawaban|belum diisi|failed to fetch|5\d\d|semua profil|belum ada profil|tidak siap|tidak bisa|tidak ditemukan|refusal|kosong/i
-const BAD_JSON = /bukan json|unexpected token|json/i
+const SWITCHABLE = /json|kuota|quota|limit|login|jaringan|network|terputus|timeout|terlalu lama|tidak memberi jawaban|belum diisi|failed to fetch|5\d\d|semua profil|belum ada profil|tidak siap|tidak bisa|tidak ditemukan|refusal|kosong|sign in|too long|no answer|not set|every .* profile|no .* profile|not ready|cannot|could not|not found|empty/i
+const BAD_JSON = /not valid json|unexpected token|json/i
 
 export type BrainDeps = {
   settings: () => AffiliateSettings
@@ -60,7 +60,7 @@ async function askOnce(deps: BrainDeps, kind: TextProvider, req: BrainRequest & 
         const msg = String((e as Error).message || e)
         const rotateOk = kind !== "geminiweb" || s.gemSwitch
         if (rotateOk && PROFILE_OUT.test(msg) && (await deps.pool.rotate(svc))) {
-          deps.log?.(`${webBrainLabel(kind)}: ${msg} → profil berikutnya`)
+          deps.log?.(`${webBrainLabel(kind)}: ${msg} → next profile`)
           continue
         }
         throw e
@@ -81,16 +81,16 @@ export function createBrain(deps: BrainDeps) {
     let last: Error | null = null
     for (const kind of order) {
       try {
-        if (kind !== order[0] && last) log?.(`Otak ${providerName(order[0])} gagal (${last.message}) → memakai ${providerName(kind)}`)
+        if (kind !== order[0] && last) log?.(`Brain ${providerName(order[0])} failed (${last.message}) → using ${providerName(kind)}`)
         // a bad JSON answer is asked again once on the same brain
         for (let again = 0; ; again++) {
           const text = await askOnce(deps, kind, req)
           try {
             return { data: extractJson(text), model: providerName(kind), provider: kind }
           } catch (e) {
-            if (again >= 1) throw new Error(`${providerName(kind)}: jawaban bukan JSON yang valid`)
+            if (again >= 1) throw new Error(`${providerName(kind)}: the answer is not valid JSON`)
             req = { ...req, user: (typeof req.user === "string" ? req.user : JSON.stringify(req.user)) + "\n\nIMPORTANT: answer with ONE valid JSON object only : no prose." }
-            log?.(`${providerName(kind)}: ${String((e as Error).message)} → diulang`)
+            log?.(`${providerName(kind)}: ${String((e as Error).message)} → asked again`)
           }
         }
       } catch (e) {
@@ -99,6 +99,6 @@ export function createBrain(deps: BrainDeps) {
         if (!SWITCHABLE.test(last.message) && !BAD_JSON.test(last.message)) throw last
       }
     }
-    throw last || new Error("Otak teks tidak tersedia")
+    throw last || new Error("No text brain is available")
   }
 }

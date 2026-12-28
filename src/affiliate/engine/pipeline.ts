@@ -16,14 +16,14 @@ import { affiautoSettings, writeCaptions } from "./video"
 
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
 
-async function readLinks(ctx: RunCtx): Promise<void> {
+async function readLinks(ctx: RunCtx, only?: string[]): Promise<void> {
   const rt = getRuntime()
-  const todo = ctx.get().products.filter((p) => p.status !== "read" && !p.etalase)
+  const todo = ctx.get().products.filter((p) => p.status !== "read" && !p.etalase && !p.manual && (!only || only.includes(p.key)))
   for (let i = 0; i < todo.length; i++) {
     if (ctx.stopped()) throw new Error("Dihentikan")
     const item = todo[i]
     const mark = (patch: Record<string, unknown>) => ctx.set({ products: ctx.get().products.map((p) => (p.key === item.key ? { ...p, ...patch } : p)) })
-    ctx.log(`membaca link ${i + 1}/${todo.length}: ${hostOf(item.url)}`)
+    ctx.log(`reading link ${i + 1}/${todo.length}: ${hostOf(item.url)}`)
     mark({ status: "reading", error: undefined })
     try {
       const reading = await readProduct(rt.pool, item.url, (line) => ctx.step(`${hostOf(item.url)}: ${line}`))
@@ -67,17 +67,18 @@ async function affiliateLinks(ctx: RunCtx): Promise<void> {
       if (!s.amazonTag) continue
       const link = amazonLink(asinOf(page(p)) ? page(p) : p.url, s.amazonTag)
       if (link) { keep(p, link); ctx.log("link Amazon Associates: " + link) }
-      else ctx.log("link Amazon tidak dibuat: " + (validTag(s.amazonTag) ? "link produk tanpa kode ASIN (/dp/…)" : `Tracking ID "${s.amazonTag}" bukan format Associates (contoh: namakamu-20)`))
+      else ctx.log("Amazon link not made: " + (validTag(s.amazonTag) ? "the product link has no ASIN code (/dp/…)" : `Tracking ID "${s.amazonTag}" is not an Associates tag (example: yourname-20)`))
     } else if (s.affAuto !== false && isShopee(productOf(page(p)) || p.url)) shopee.push({ p, from: productOf(page(p)) || p.url })
   }
   if (shopee.length) {
+    ctx.step("making Shopee affiliate links")
     try {
       const links = await makeLinks({ pool: getRuntime().pool, log: ctx.log, stopped: ctx.stopped }, shopee.map((x) => x.from))
-      for (const { p, from } of shopee) if (links[from]) { keep(p, links[from]); ctx.log(`link affiliate Shopee: ${links[from]}`) }
+      for (const { p, from } of shopee) if (links[from]) { keep(p, links[from]); ctx.log(`Shopee affiliate link: ${links[from]}`) }
     } catch (e) {
       const msg = String((e as Error).message || e)
       if (/dihentikan/i.test(msg)) throw e
-      ctx.log(`link affiliate Shopee tidak dibuat: ${msg}. Video tetap dibuat tanpa link affiliate.`)
+      ctx.log(`Shopee affiliate link not made: ${msg}. The video is made without it.`)
     }
   }
   await ctx.save()
@@ -93,7 +94,7 @@ function captionOf(it: any, platform: string): string {
 function textFor(it: any, dest: Dest): PostText {
   const name = it.facts?.shortName || it.facts?.name || it.etalase?.name || ""
   const platform = dest.kind === "web" && dest.key === "tiktok" ? "tiktok" : "shopee"
-  return { caption: captionOf(it, platform), title: [it.script?.hook, name].filter(Boolean).join(" | "), link: it.affiliate || it.url || "", product: it.etalase?.name || it.facts?.name || name }
+  return { caption: captionOf(it, platform), title: [it.script?.hook, name].filter(Boolean).join(" | "), link: it.affiliate || it.url || "", product: it.etalase?.name || it.facts?.name || name, shortName: name }
 }
 
 /** The finished videos as posts. */
@@ -114,35 +115,37 @@ export const publishVideos = (ctx: RunCtx, keys: string[], dests: Dest[], choice
 
 export const postingOf = (project: Project): PostingChoice => ({ ...DEFAULT_POSTING, ...(project.posting || {}) })
 
-/** The whole Generate of a video project. */
-export async function generateVideos(ctx: RunCtx): Promise<void> {
+/** The whole Generate of a video project. `only`: Retry on these videos. */
+export async function generateVideos(ctx: RunCtx, only?: string[]): Promise<void> {
   const rt = getRuntime()
   await rt.refresh()
   // a posting that cannot start is said now, not after the videos are made
   const plan = postingOf(ctx.get())
   if (plan.auto && plan.dests.length) {
     const wrong = scheduleProblem(plan, (await loadDests(false)).filter((d) => plan.dests.includes(d.key)))
-    if (wrong) throw new Error(`Langsung posting setelah jadi: ${wrong}`)
+    if (wrong) throw new Error(`Post as soon as a video is done: ${wrong}`)
   }
   const before = new Set(ctx.get().products.filter((p) => (p.result as any)?.video).map((p) => p.key))
   try {
-    await readLinks(ctx)
+    await readLinks(ctx, only)
     await affiliateLinks(ctx)
   } finally {
     await rt.pool.closeAll()
   }
-  if (!ctx.get().products.some((p) => p.status === "read")) throw new Error("Belum ada link yang terbaca.")
-  await runProject({ get: ctx.get, set: ctx.set, save: ctx.save, log: ctx.log, step: ctx.step, stopped: ctx.stopped })
+  if (!ctx.get().products.some((p) => p.status === "read")) throw new Error("No product link could be read.")
+  await runProject({ get: ctx.get, set: ctx.set, save: ctx.save, log: ctx.log, step: ctx.step, stopped: ctx.stopped }, only)
   if (ctx.stopped()) throw new Error("Dihentikan")
-  const waiting = ctx.get().products.filter((p) => (p.result as any)?.script && !(p.result as any)?.approved && !(p.result as any)?.video).length
-  if (waiting) ctx.log(`${waiting} naskah menunggu persetujuan: klik Setujui di produknya, video langsung dibuat.`)
+  const open = ctx.get().products.map((p) => p.result as any).filter((r) => r?.script && !r.video && !r.error)
+  const waiting = open.filter((r) => !r.approved).length, approved = open.length - waiting
+  if (waiting) ctx.log(`${waiting} script(s) waiting for you: check and approve them, then click Generate.`)
+  if (approved) ctx.log(`${approved} approved script(s) ready: click Generate to make the videos.`)
   const choice = postingOf(ctx.get())
   const fresh = ctx.get().products.filter((p) => (p.result as any)?.video && !before.has(p.key)).map((p) => p.key)
   if (choice.auto && choice.dests.length && fresh.length) {
     const dests = (await loadDests(false)).filter((d) => choice.dests.includes(d.key))
-    ctx.log(dests.length ? `langsung posting ${fresh.length} video ke ${dests.map((d) => d.label).join(", ")}` : "Tujuan posting tidak ada lagi (tidak terhubung atau di-exclude): video tidak diposting.")
+    ctx.log(dests.length ? `posting ${fresh.length} video(s) right away to ${dests.map((d) => d.label).join(", ")}` : "The chosen destinations are gone (not connected or excluded): nothing was posted.")
     if (dests.length) await publishVideos(ctx, fresh, dests, choice)
   }
   const done = ctx.get().products.filter((p) => (p.result as any)?.video).length
-  ctx.log(`selesai: ${done}/${videoTotal(ctx.get())} video jadi`)
+  ctx.log(`Done: ${done}/${videoTotal(ctx.get())} videos ready`)
 }

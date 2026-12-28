@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core"
 import { threadsText } from "./knowledge/post/threads.js"
 import { postAff as pa } from "./knowledge"
 import { loadProject, saveProject } from "./projects"
+import { getRuntime } from "./runtime"
 import { getProject, patchProject, saveNow } from "./store"
 
 type Row = { projectId: string; postId: string; at: number; accountId: string; pageId: string }
@@ -33,7 +34,7 @@ async function sendDue(): Promise<void> {
     try {
       const images = (post.images && post.images.length ? post.images : [post.image]).filter(Boolean)
       await invoke("affiliate_allow_media", { id: r.projectId, paths: images })
-      const res: any = await invoke("affiliate_threads_post", { accountId: r.accountId, pageId: r.pageId, images, text: threadsText(pa.postText(post, project.postAff?.cfg?.withLink !== false)) })
+      const res: any = await invoke("affiliate_threads_post", { accountId: r.accountId, pageId: r.pageId, images, text: threadsText(pa.postText(post, getRuntime().settings().captionAffiliate !== false)) })
       state = { state: "terkirim", url: res?.url || "", at: Date.now() }
     } catch (e) { state = { state: "gagal", error: String((e as Error).message || e), at: Date.now() } }
     // the project as it is now (the user may have edited it meanwhile), only this post's Threads state changes

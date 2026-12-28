@@ -1,5 +1,6 @@
 // Open projects and their runs, outside React: a run (reading links, scripts, Flow, render, posting) keeps going when
 // the user switches menu or project, and the page shows it again when it comes back. Only Stop ends a run.
+import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
 import { loadProject, modernProject, saveProject, type Project } from "./projects"
 
@@ -55,7 +56,7 @@ export function useProject(id: string): { project: Project | null; error: string
     const set = listeners.get(id) || new Set<Listener>()
     set.add(fn)
     listeners.set(id, set)
-    openProject(id).then(fn).catch((e) => on && setError(`Proyek tidak bisa dibuka: ${String(e)}`))
+    openProject(id).then(fn).catch((e) => on && setError(`The project could not be opened: ${String(e)}`))
     return () => { on = false; set.delete(fn) }
   }, [id])
   return { project, error }
@@ -88,13 +89,18 @@ export async function startRun(id: string, work: (ctx: RunCtx) => Promise<void>)
   await openProject(id)
   stops.set(id, false)
   setRun(id, { busy: true, step: "", stopping: false })
-  const time = () => new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+  const time = () => new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
   const ctx: RunCtx = {
     id,
     get: () => projects.get(id)!,
     set: (patch) => patchProject(id, patch),
     save: () => saveNow(id),
-    log: (text) => { const r = runs.get(id) || emptyRun; setRun(id, { log: [...r.log.slice(-299), { time: time(), text }], step: text }) },
+    log: (text) => {
+      // the same line goes to the main Log, where it stays readable from every page
+      const level = /\b(failed|stopped|could not|did not run)\b/i.test(text) ? "error" : /waiting|limit|skipped|not made|paused/i.test(text) ? "warn" : "info"
+      void invoke("affiliate_log", { level, message: `${projects.get(id)?.name || "Project"}: ${text}` }).catch(() => undefined)
+      const r = runs.get(id) || emptyRun; setRun(id, { log: [...r.log.slice(-299), { time: time(), text }], step: text })
+    },
     step: (text) => setRun(id, { step: text }),
     stopped: () => !!stops.get(id),
   }
@@ -102,7 +108,7 @@ export async function startRun(id: string, work: (ctx: RunCtx) => Promise<void>)
     await work(ctx)
   } catch (e) {
     const msg = String((e as Error).message || e)
-    ctx.log(/dihentikan/i.test(msg) ? "Dijeda. Klik Generate untuk melanjutkan dari yang sudah jadi." : `Berhenti: ${msg}`)
+    ctx.log(/dihentikan/i.test(msg) ? "Paused. Click Generate to go on from what is already made." : `Stopped: ${msg}`)
   } finally {
     await saveNow(id).catch(() => undefined)
     setRun(id, { busy: false, step: "", stopping: false })

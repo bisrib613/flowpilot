@@ -13,25 +13,31 @@ export type SlotRule = {
   perDay: number | null
   /** the clock steps the page accepts, in minutes (TikTok 5, YouTube 15, Pinterest 30) */
   step?: number
+  /** exact hours ("08:00", "19:30") instead of a gap or an even spread */
+  times?: string[]
 }
 
 const minutesOf = (clock: string): number => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(clock || "").trim())
   return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : NaN
 }
+/** "08.00, 12:00 19:30" → ["08:00", "12:00", "19:30"], sorted, each once. */
+export const parseTimes = (text: string): string[] => Array.from(new Set((String(text || "").match(/\d{1,2}[:.]\d{2}/g) || []).map((x) => x.replace(".", ":").padStart(5, "0")).filter((x) => !Number.isNaN(minutesOf(x))))).sort()
 const positive = (n: number | null | undefined): number => (Number(n) > 0 ? Number(n) : 0)
 
 /** What is wrong with a rule, in words the user can act on ("" when nothing is). */
 export function ruleProblem(rule: SlotRule): string {
+  if (rule.times) return rule.times.length ? "" : "Enter at least one hour, for example 08:00."
   const a = minutesOf(rule.from), b = minutesOf(rule.until)
-  if (Number.isNaN(a) || Number.isNaN(b)) return "Isi Dari jam dan Sampai jam."
-  if (b <= a) return "Sampai jam harus setelah Dari jam (jadwal tidak bisa lewat tengah malam)."
-  if (!positive(rule.gap) && !positive(rule.perDay)) return "Isi Jarak atau Maks per hari, minimal salah satu."
+  if (Number.isNaN(a) || Number.isNaN(b)) return "Fill in From and Until."
+  if (b <= a) return "Until must be later than From (a schedule cannot pass midnight)."
+  if (!positive(rule.gap) && !positive(rule.perDay)) return "Fill in Gap or Max per day, at least one of them."
   return ""
 }
 
 /** Minutes between two posts: the gap, or the hours shared evenly over the posts of a day (the last one at the end). */
 export function spacingOf(rule: SlotRule): number {
+  if (rule.times) return 0
   if (positive(rule.gap)) return positive(rule.gap)
   const n = Math.floor(positive(rule.perDay))
   return n > 1 ? (minutesOf(rule.until) - minutesOf(rule.from)) / (n - 1) : 0
@@ -40,6 +46,11 @@ export function spacingOf(rule: SlotRule): number {
 /** The post times of a day, as minutes after midnight. 14:00–20:00 with 6 a day: 14:00, 15:12, 16:24, 17:36, 18:48, 20:00. */
 export function clockSlots(rule: SlotRule): number[] {
   if (ruleProblem(rule)) return []
+  if (rule.times) {
+    const step = Math.max(1, rule.step || 1)
+    const all = rule.times.map((t) => Math.min(1440 - step, Math.round(minutesOf(t) / step) * step))
+    return Array.from(new Set(all)).slice(0, positive(rule.perDay) ? Math.floor(positive(rule.perDay)) : undefined)
+  }
   const a = minutesOf(rule.from), b = minutesOf(rule.until), every = spacingOf(rule), step = Math.max(1, rule.step || 1)
   const most = positive(rule.perDay) ? Math.floor(positive(rule.perDay)) : Infinity
   const out: number[] = []
@@ -71,7 +82,7 @@ export function nextSlot(rule: SlotRule, taken: number[], earliest: number, late
   if (!slots.length) return null
   const most = positive(rule.perDay) || Infinity
   // with a gap: the whole gap; with only a number a day: half the spacing, so another post in between is not hit
-  const apart = positive(rule.gap) ? positive(rule.gap) : Math.max(1, spacingOf(rule) / 2)
+  const apart = rule.times ? 1 : positive(rule.gap) ? positive(rule.gap) : Math.max(1, spacingOf(rule) / 2)
   for (let k = 0; k < 400; k++) {
     const day = midnight(earliest, k)
     if (day.getTime() > latest) return null

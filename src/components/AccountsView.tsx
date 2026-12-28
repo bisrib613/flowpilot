@@ -15,7 +15,6 @@ type AccountsViewProps = {
   accounts: Account[]
   serviceAccounts: Account[]
   displayed: Account[]
-  favoriteCount: number
   accountsLoaded: boolean
   accountStorageReady: boolean
   accountStorageError: string
@@ -56,7 +55,6 @@ export default function AccountsView({
   accounts,
   serviceAccounts,
   displayed,
-  favoriteCount,
   accountsLoaded,
   accountStorageReady,
   accountStorageError,
@@ -92,11 +90,6 @@ export default function AccountsView({
 }: AccountsViewProps) {
   return (
     <>
-      <div className="profiles-heading">
-        <div className="profiles-title">
-          <h2>Profiles</h2>
-          <span>{view === "favorites" ? favoriteCount : serviceAccounts.length}</span>
-        </div>
         <div className="profile-list-controls">
           <div className="search">
             <svg
@@ -115,7 +108,7 @@ export default function AccountsView({
               aria-label="Search accounts"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search accounts..."
+              placeholder="Search accounts"
             />
           </div>
           {view === "accounts" && (
@@ -153,7 +146,6 @@ export default function AccountsView({
             </div>
           )}
         </div>
-      </div>
 
       {accountStorageError && <div className="cache-status" role="alert">{accountStorageError}</div>}
       {cacheNotice && (
@@ -178,7 +170,7 @@ export default function AccountsView({
                 {bulkShareService !== null && requiresManualSharedSignIn(bulkShareService)
                   ? "Bulk Add Profile"
                   : "Bulk Google sign-in"}{" "}
-                {bulkShareRunning ? `· ${bulkShareProgress}` : "· completed"}
+                {bulkShareRunning ? bulkShareProgress : "completed"}
               </strong>
               <ul>
                 {accounts

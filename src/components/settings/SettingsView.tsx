@@ -1,5 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from "react"
 import FFmpegStatus from "../FFmpegStatus"
+import { Icon } from "../ui"
 import DownloadSettings from "./DownloadSettings"
 import GoogleReLoginSettings from "./GoogleReLoginSettings"
 import InfoPage from "./InfoPage"
@@ -9,11 +10,11 @@ import SettingsSheet from "./SettingsSheet"
 import UpdatesPage from "./UpdatesPage"
 
 const SETTINGS_TABS = [
-  { id: "general", label: "General" },
-  { id: "dependencies", label: "Dependencies" },
-  { id: "mcp", label: "MCP Gateway" },
-  { id: "updates", label: "Updates" },
-  { id: "help", label: "Help & info" },
+  { id: "general", label: "General", icon: "gear", tint: "--pink" },
+  { id: "dependencies", label: "Dependencies", icon: "layers", tint: "--teal" },
+  { id: "mcp", label: "MCP Gateway", icon: "link", tint: "--yellow" },
+  { id: "updates", label: "Updates", icon: "sync", tint: "--lavender" },
+  { id: "help", label: "Help & info", icon: "book", tint: "--sky" },
 ] as const
 
 export default function SettingsView({
@@ -41,8 +42,8 @@ export default function SettingsView({
     const currentIndex = SETTINGS_TABS.findIndex((tab) => tab.id === settingsTab)
     if (currentIndex < 0) return
     let nextIndex = -1
-    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % SETTINGS_TABS.length
-    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") nextIndex = (currentIndex + 1) % SETTINGS_TABS.length
+    else if (event.key === "ArrowLeft" || event.key === "ArrowUp") nextIndex = (currentIndex - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
     else if (event.key === "Home") nextIndex = 0
     else if (event.key === "End") nextIndex = SETTINGS_TABS.length - 1
     if (nextIndex < 0) return
@@ -53,8 +54,8 @@ export default function SettingsView({
   }
 
   return (
-    <div className="settings-container">
-      <div className="settings-tabs" role="tablist" aria-label="Settings sections" onKeyDown={handleTabKeyDown}>
+    <div className="settings-layout">
+      <div className="settings-tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical" onKeyDown={handleTabKeyDown}>
         {SETTINGS_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -67,6 +68,7 @@ export default function SettingsView({
             className={settingsTab === tab.id ? "active" : ""}
             onClick={() => setSettingsTab(tab.id)}
           >
+            <span className="nav-mark" style={{ background: `var(${tab.tint})` }}><Icon name={tab.icon} size={14} /></span>
             {tab.label}
           </button>
         ))}
@@ -75,14 +77,22 @@ export default function SettingsView({
         id={`settings-panel-${settingsTab}`}
         role="tabpanel"
         aria-labelledby={`settings-tab-${settingsTab}`}
-        className="settings-stack"
+        className="settings-stack settings-container"
       >
         {settingsTab === "general" ? (
           <>
+            <SettingsSheet part="profile"
+              profile={profile}
+              onAvatarChange={onAvatarChange}
+              onNameChange={onNameChange}
+              accountCount={accountCount}
+              clearingAllCaches={clearingAllCaches}
+              onClearAllCaches={onClearAllCaches}
+            />
             <DownloadSettings />
             <GoogleReLoginSettings onEnabled={onCheckFlowProfiles} />
             <NameGeneratorSettings />
-            <SettingsSheet
+            <SettingsSheet part="cache"
               profile={profile}
               onAvatarChange={onAvatarChange}
               onNameChange={onNameChange}
@@ -94,8 +104,7 @@ export default function SettingsView({
         ) : settingsTab === "dependencies" ? (
           <section className="settings-card">
             <h2>Dependencies</h2>
-            <p>Required external runtime tools managed locally by Flowpilot.</p>
-            <FFmpegStatus />
+            <FFmpegStatus always />
           </section>
         ) : settingsTab === "mcp" ? (
           <McpSettings />

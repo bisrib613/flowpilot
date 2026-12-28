@@ -548,6 +548,7 @@ pub fn run() {
             autostart_status,
             set_autostart,
             activity_log::get_activity_logs,
+            activity_log::affiliate_log,
             activity_log::clear_activity_logs
         ])
         .run(tauri::generate_context!())
