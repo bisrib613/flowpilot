@@ -31,6 +31,17 @@ test("a prompt, a chat title or a warning is not a limit", () => {
   assert.match(L.PAGE_LIMIT, /contenteditable/)
 })
 
+test("without a known sentence, Claude's Upgrade link or dialog says it", () => {
+  const page = (sentence) => new Function("document", `return ${L.PAGE_LIMIT}`)({
+    body: el("body", [sentence]),
+    querySelector: (q) => (/from=ratelimit/.test(q) && /message_limit_modal/.test(q) ? { textContent: "Upgrade", parentElement: { textContent: sentence, parentElement: null } } : null),
+  })
+  const said = page("Pesan gratis Anda habis sampai pukul 18.10")
+  assert.equal(said, "message limit reached: Pesan gratis Anda habis sampai pukul 18.10")
+  assert.equal(new Date(L.limitUntil(said)).getHours(), 18)
+  assert.equal(page("3 free messages remaining until 6:10 PM"), "")
+})
+
 test("the limit said as a normal answer is not taken as the answer", () => {
   assert.equal(L.limitReply("\ue08f\nYou\u2019ve hit your limit for Claude messages. Resets at 6:10 PM."), "You've hit your limit for Claude messages. Resets at 6:10 PM.")
   assert.equal(L.limitReply('{"hook":"kamu sudah hit your limit"}'), "")

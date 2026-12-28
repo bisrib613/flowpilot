@@ -123,8 +123,8 @@
         ].some(n => low.includes(n)) || /(?:hit|reached|exceeded) your [^.]{0,40}limit\b/.test(low);
     };
 
-    // Claude's limit banner and upgrade dialog have no test id or alert role: they are found by their text, outside the
-    // composer, the messages and the chat list. The composer stays usable, so its presence says nothing.
+    // Claude's limit is found by its sentence, outside the composer, the messages and the chat list, or by the limit
+    // dialog and the banner's Upgrade link, which are the same in every language. The composer stays usable, so its presence says nothing.
     const limitNotice = () => {
         const skip = '[contenteditable="true"], textarea, script, style, nav, aside, [hidden], [data-testid="user-message"], [data-testid="assistant-message"]';
         let out = '';
@@ -143,7 +143,12 @@
             .map(s => s.replace(/\s+/g, ' ').trim())
             .find(s => /out of (?:free )?messages|(?:hit|reached|exceeded) your [^.]{0,40}limit\b|(?:usage|message|session|weekly|5-hour) limit reached/i.test(s) && isRateLimitText(s));
         if (line) return line.slice(0, 200);
-        return document.querySelector('[data-perf-overlay="message_limit_modal"]') ? 'Message limit reached' : null;
+        const mark = document.querySelector('[data-perf-overlay="message_limit_modal"], a[href*="/upgrade"][href*="from=ratelimit"]');
+        if (!mark) return null;
+        let near = mark;
+        for (let i = 0; i < 8 && near.parentElement && near.textContent.trim().length < 30; i++) near = near.parentElement;
+        const said = near.textContent.replace(/\s+/g, ' ').trim();
+        return /approaching|remaining|\bleft\b/i.test(said) ? null : `Message limit reached: ${said}`.slice(0, 200);
     };
 
     const findSubmitButton = () => {
