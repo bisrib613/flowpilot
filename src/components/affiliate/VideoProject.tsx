@@ -1,16 +1,16 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useMemo, useRef, useState } from "react"
 import { generateVideos } from "../../affiliate/engine/pipeline"
-import { creditEstimate, projectRoot, videoRows, videoTotal } from "../../affiliate/engine/run"
+import { creditEstimate, projectRoot, videoRows, videosOf, videoTotal } from "../../affiliate/engine/run"
 import { affiautoSettings, clipMaxOf, durOf, flowLimit, formatForDuration, MAX_DURATION, MIN_CLIP, scriptStale } from "../../affiliate/engine/video"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
 import type { ShowcaseProduct } from "../../affiliate/posting"
-import { etalaseProduct, mergeProducts, removeProduct, type ProductItem, type ProjectInput } from "../../affiliate/projects"
+import { etalaseProduct, mergeProducts, removeFamily, removeProduct, type ProductItem, type ProjectInput } from "../../affiliate/projects"
 import { getRuntime } from "../../affiliate/runtime"
 import { CLIP_SECONDS, CTA_STYLES, SALES_TALKS } from "../../affiliate/settings"
-import { startRun, useRun } from "../../affiliate/store"
+import { removeItems, startRun, useRun } from "../../affiliate/store"
 import { ConfirmDialog, Icon, IconButton, Seg, Select, Switch, Tabs, type Choice } from "../ui"
-import { CharacterDialog, FindDialog, OwnProductDialog, ShowcaseDialog, TypeDialog, typeLabel } from "./dialogs"
+import { CharacterDialog, DeleteFilesDialog, FindDialog, OwnProductDialog, ShowcaseDialog, TypeDialog, typeLabel } from "./dialogs"
 import { VideoPosting } from "./Posting"
 import ProductPanel from "./ProductPanel"
 import type { ProjectProps } from "./ProjectView"
@@ -60,6 +60,19 @@ function statusOf(p: ProductItem, it: any, running: boolean): Status {
   return { text: "Queued", tone: "" }
 }
 
+type Row = ReturnType<typeof videoRows>[number]
+/** The videos of one product, as one row of the list says it. */
+function familyStatus(list: { status: Status; check: boolean }[]): { note: string; text: string; tone: string } {
+  const n = (f: (x: { status: Status; check: boolean }) => boolean) => list.filter(f).length
+  const done = n((x) => x.status.tone === "is-done"), failed = n((x) => x.status.tone === "is-fail"), check = n((x) => x.check), run = list.find((x) => x.status.tone === "is-run")
+  const note = [`${list.length} videos`, done && `${done} done`, check && `${check} to check`, failed && `${failed} failed`].filter(Boolean).join(", ")
+  if (run) return { note, text: run.status.text, tone: "is-run" }
+  if (failed) return { note, text: "Failed", tone: "is-fail" }
+  if (done === list.length) return { note, text: "Done", tone: "is-done" }
+  if (list.every((x) => x.status.tone === "is-done" || x.status.tone === "is-wait")) return { note, text: "Approved", tone: "is-wait" }
+  return { note, text: "Queued", tone: "" }
+}
+
 export default function VideoProject({ project, change, tab, onOpenLog }: ProjectProps) {
   const input = project.input
   const run = useRun(project.id)
@@ -73,6 +86,8 @@ export default function VideoProject({ project, change, tab, onOpenLog }: Projec
   const [card, setCard] = useState<"main" | "script" | "technical">("main")
   const [dialog, setDialog] = useState<"" | "find" | "showcase" | "own" | "type" | "character">("")
   const [ask, setAsk] = useState<{ only?: string[]; what: string } | null>(null)
+  const [shown, setShown] = useState<string[]>([])
+  const [removing, setRemoving] = useState<{ title: string; keys: string[]; products: ProductItem[]; folders: string[]; files: string[] } | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const rows = useMemo(() => videoRows(project.products), [project.products])
@@ -113,6 +128,22 @@ export default function VideoProject({ project, change, tab, onOpenLog }: Projec
     const r: any = p.result
     change({ products: project.products.map((x) => (x.key === p.key ? { ...x, ...(x.status === "error" && !x.etalase && !x.manual ? { status: "new" as const, error: undefined } : {}), ...(r ? { result: { ...r, error: "", stage: r.script ? "naskah" : "" } } : {}) } : x)) })
     generate([p.key])
+  }
+  const openPath = (path: string) => void invoke("open_folder_path", { path }).catch((e) => setReport(String(e)))
+  /** Photos a product's videos share may sit in the folder of a video removed earlier, or with the own products. */
+  const photosOf = (list: Row[]): string[] => {
+    const same = (path: string) => path.replace(/\//g, "\\").toLowerCase()
+    const inside = project.dir ? same(project.dir) + "\\" : ""
+    return Array.from(new Set(list.flatMap((x) => (x.it.photoFiles || []) as string[]))).filter((f) => inside && same(f).startsWith(inside))
+  }
+  const askRemove = (list: Row[], title: string, products: ProductItem[]) => setRemoving({ title, products, keys: list.map((x) => x.p.key), folders: list.map((x) => x.it.folder).filter(Boolean), files: photosOf(list) })
+  const remove = (files: boolean) => {
+    if (!removing) return
+    const { products, folders, files: photos, keys } = removing
+    setRemoving(null)
+    if (open && keys.includes(open)) setOpen(null)
+    setReport("")
+    void removeItems(project.id, { products }, files ? { folders, files: photos } : undefined).catch((e) => setReport(`Removed from the list, but its files could not all be deleted: ${String((e as Error).message || e)}`))
   }
   const openFolder = () => void projectRoot(project).then((path) => invoke("open_folder_path", { path })).catch((e) => setReport(String(e)))
 
@@ -185,6 +216,44 @@ export default function VideoProject({ project, change, tab, onOpenLog }: Projec
     </section>
   )
 
+  const nameOf = ({ p, it }: Row): string => it.facts?.shortName || it.reading?.name || it.etalase?.name || p.manual?.name || nameOfLink(p.url)
+  const stateOf = ({ p, it }: Row) => {
+    const status = statusOf(p, it, busy)
+    return { status, check: !!it.script && !it.approved && !it.video && !status.error && status.tone !== "is-run" }
+  }
+  /** One video. `sub`: its name inside the product's row; "" = the product has this one video only. */
+  const videoRow = (row: Row, sub: string) => {
+    const { p, it, label } = row
+    const name = nameOf(row)
+    const { status, check } = stateOf(row)
+    const old = scriptStale(s, it)
+    const on = open === p.key
+    const toggle = () => setOpen(on ? null : p.key)
+    const later = sub || p.root || p.made ? 0 : videosOf(project, p)
+    const note = status.error || (old ? `Script written for ${old}, it is written again` : later > 1 ? `${later} videos` : "")
+    return (
+      <div key={p.key} className={`aff-row ${on ? "is-on" : ""}`}>
+        <button type="button" className="open-area" aria-expanded={on} onClick={toggle} title={`${label} ${name}`}>
+          {!sub && <span className="aff-num">{label.slice(0, 2)}</span>}
+          <span className="name-block"><strong>{sub || name}</strong>{note && <span title={status.error}>{note}</span>}</span>
+        </button>
+        {check ? <button type="button" className={`${on ? "secondary is-active" : "primary"} btn-sm`} onClick={() => setOpen(p.key)}>Check script</button> : <span className={`pill ${status.tone}`}>{status.text}</span>}
+        {status.error && !busy && <button type="button" className="secondary btn-sm" disabled={!!run.other} onClick={() => retry(p)}><Icon name="sync" size={14} /> Retry</button>}
+        {it.video && <IconButton icon="folder" label="Open folder" onClick={() => openPath(String(it.video).replace(/[\\/][^\\/]+$/, ""))} />}
+        <IconButton icon="trash" label={sub ? "Delete this video" : "Delete product"} disabled={busy} onClick={() => askRemove([row], sub ? `Delete ${sub.toLowerCase()} of "${name}"?` : `Delete "${name}"?`, removeProduct(project.products, p.key))} />
+        <IconButton icon="right" label={on ? "Close details" : "Open details"} active={on} onClick={toggle} />
+      </div>
+    )
+  }
+  // one row per product, its videos inside
+  const families: { root: string; list: Row[] }[] = []
+  for (const row of rows) {
+    const root = row.p.root || row.p.key
+    const have = families.find((f) => f.root === root)
+    if (have) have.list.push(row)
+    else families.push({ root, list: [row] })
+  }
+
   return (
     <>
       <div className="aff-cols">
@@ -205,24 +274,26 @@ export default function VideoProject({ project, change, tab, onOpenLog }: Projec
             </div>
           </section>
           <div className="aff-list">
-            {rows.map(({ p, it, label }) => {
-              const name = it.facts?.shortName || it.reading?.name || it.etalase?.name || p.manual?.name || nameOfLink(p.url)
-              const status = statusOf(p, it, busy)
-              const check = it.script && !it.approved && !it.video && !status.error && status.tone !== "is-run"
-              const old = scriptStale(s, it)
-              const on = open === p.key
-              const toggle = () => setOpen(on ? null : p.key)
+            {families.map(({ root, list }) => {
+              if (list.length === 1) return videoRow(list[0], "")
+              const first = list[0], name = nameOf(first), number = first.label.slice(0, 2)
+              const states = list.map((x) => ({ x, ...stateOf(x) }))
+              const sum = familyStatus(states)
+              const next = states.find((x) => x.check)
+              const on = shown.includes(root)
+              const toggle = () => setShown(on ? shown.filter((k) => k !== root) : [...shown, root])
               return (
-                <div key={p.key} className={`aff-row ${on ? "is-on" : ""}`}>
-                  <button type="button" className="open-area" aria-expanded={on} onClick={toggle} title={`${label} ${name}`}>
-                    <span className="aff-num">{label.slice(0, 2)}</span>
-                    <span className="name-block"><strong>{name}{p.variant && label.length > 2 ? `, video ${p.variant}` : ""}</strong>{(status.error || old) && <span title={status.error}>{status.error || `Script written for ${old}, it is written again`}</span>}</span>
-                  </button>
-                  {check ? <button type="button" className={`${on ? "secondary is-active" : "primary"} btn-sm`} onClick={() => setOpen(p.key)}>Check script</button> : <span className={`pill ${status.tone}`}>{status.text}</span>}
-                  {status.error && !busy && <button type="button" className="secondary btn-sm" disabled={!!run.other} onClick={() => retry(p)}><Icon name="sync" size={14} /> Retry</button>}
-                  {it.video && <IconButton icon="folder" label="Open folder" onClick={() => void invoke("open_folder_path", { path: String(it.video).replace(/[\\/][^\\/]+$/, "") }).catch((e) => setReport(String(e)))} />}
-                  <IconButton icon="trash" label={it.video ? "Remove from the list (the video file stays)" : "Remove from the list"} disabled={busy} onClick={() => { if (on) setOpen(null); change({ products: removeProduct(project.products, p.key) }) }} />
-                  <IconButton icon="right" label={on ? "Close details" : "Open details"} active={on} onClick={toggle} />
+                <div key={root} className="aff-family">
+                  <div className="aff-row">
+                    <button type="button" className="open-area" aria-expanded={on} onClick={toggle} title={`${number} ${name}`}>
+                      <span className="aff-num">{number}</span>
+                      <span className="name-block"><strong>{name}</strong><span>{sum.note}</span></span>
+                    </button>
+                    {next && sum.tone !== "is-run" ? <button type="button" className="primary btn-sm" onClick={() => { if (!on) toggle(); setOpen(next.x.p.key) }}>Check script</button> : <span className={`pill ${sum.tone}`}>{sum.text}</span>}
+                    <IconButton icon="trash" label={`Delete the product and its ${list.length} videos`} disabled={busy} onClick={() => askRemove(list, `Delete "${name}" and its ${list.length} videos?`, removeFamily(project.products, root))} />
+                    <IconButton icon={on ? "down" : "right"} label={on ? "Hide the videos" : "Show the videos"} onClick={toggle} />
+                  </div>
+                  {on && <div className="aff-sub">{list.map((x) => videoRow(x, `Video ${x.p.variant || 1}`))}</div>}
                 </div>
               )
             })}
@@ -243,6 +314,7 @@ export default function VideoProject({ project, change, tab, onOpenLog }: Projec
       {dialog === "own" && <OwnProductDialog project={project} onClose={() => setDialog("")} onAdd={(p) => { change({ products: [...project.products, p] }); setDialog("") }} />}
       {dialog === "type" && <TypeDialog value={input.angle} onClose={() => setDialog("")} onPick={(v) => setInput("angle", v)} />}
       {dialog === "character" && <CharacterDialog path={project.characterPath || ""} look={input.charLook} onClose={() => setDialog("")} onSave={(characterPath, charLook) => { change({ characterPath, input: { ...input, talent: "dna", charLook } }); setDialog("") }} />}
+      {removing && <DeleteFilesDialog title={removing.title} what={removing.keys.length > 1 ? "videos" : "video"} hasFiles={removing.folders.length + removing.files.length > 0} confirm={removing.keys.length > 1 ? "Delete product" : "Delete"} onClose={() => setRemoving(null)} onConfirm={remove} />}
       {ask && <ConfirmDialog title="Use credits?" confirm={ask.only ? "Retry" : "Generate"} onClose={() => setAsk(null)} onConfirm={() => start(ask.only)}><p>{ask.what}</p></ConfirmDialog>}
     </>
   )

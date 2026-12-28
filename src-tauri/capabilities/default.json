@@ -97,6 +97,7 @@
     "allow-affiliate-project-load",
     "allow-affiliate-project-save",
     "allow-affiliate-project-delete",
+    "allow-affiliate-items-delete",
     "allow-facebook-pages-list",
     "allow-facebook-pages-connect",
     "allow-facebook-pages-disconnect",

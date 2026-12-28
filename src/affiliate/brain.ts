@@ -24,7 +24,7 @@ export function providerOrder(s: Pick<AffiliateSettings, "textProvider" | "brain
 }
 
 /** Errors where another brain can still help; a cancel is not one of them. */
-const SWITCHABLE = /json|kuota|quota|limit|login|jaringan|network|terputus|timeout|terlalu lama|tidak memberi jawaban|belum diisi|failed to fetch|5\d\d|semua profil|belum ada profil|tidak siap|tidak bisa|tidak ditemukan|refusal|kosong|sign in|too long|no answer|not set|every .* profile|no .* profile|not ready|cannot|could not|not found|empty/i
+const SWITCHABLE = /json|kuota|quota|limit|login|jaringan|network|terputus|timeout|terlalu lama|tidak memberi jawaban|belum diisi|failed to fetch|5\d\d|semua profil|belum ada profil|tidak siap|tidak bisa|tidak ditemukan|refusal|kosong|sign in|too long|no answer|not set|every .* profile|no .* profile|not ready|cannot|could not|not found|empty|in use by/i
 const BAD_JSON = /not valid json|unexpected token|json/i
 
 export type BrainDeps = {

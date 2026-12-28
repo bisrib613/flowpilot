@@ -2,7 +2,7 @@
 // the user switches menu or project, and the page shows it again when it comes back. Only Stop ends a run.
 import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
-import { loadProject, modernProject, saveProject, type Project } from "./projects"
+import { deleteItemFiles, loadProject, modernProject, saveProject, type Project } from "./projects"
 
 type Listener = () => void
 const projects = new Map<string, Project>()
@@ -40,6 +40,16 @@ export async function saveNow(id: string): Promise<void> {
   if (t !== undefined) { window.clearTimeout(t); timers.delete(id) }
   const p = projects.get(id)
   if (p) await saveProject(p)
+}
+
+/** Takes videos or posts out of the open project; with `gone` their files are deleted once the project is saved. */
+export async function removeItems(id: string, patch: Partial<Project>, gone?: { folders?: string[]; files?: string[] }): Promise<void> {
+  const folders = gone?.folders || []
+  // the folder names stay known to the project: a new product never takes one, and only known ones may be deleted
+  patchProject(id, { ...patch, usedFolders: Array.from(new Set([...(projects.get(id)?.usedFolders || []), ...folders])) })
+  if (!gone) return
+  await saveNow(id)
+  await deleteItemFiles(id, folders, gone.files)
 }
 
 /** A project closed from the list (deleted or renamed elsewhere) is read again next time. */

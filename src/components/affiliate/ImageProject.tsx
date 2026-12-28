@@ -8,9 +8,9 @@ import { influencer as inf, postAff as pa } from "../../affiliate/knowledge"
 import type { Project } from "../../affiliate/projects"
 import { STATE_LABEL, type Dest } from "../../affiliate/publish"
 import { getRuntime } from "../../affiliate/runtime"
-import { startRun, useRun, type RunCtx } from "../../affiliate/store"
-import { ConfirmDialog, Icon, IconButton, Seg, Select, Switch, Tabs, type Choice } from "../ui"
-import { Picture, ShowcaseDialog } from "./dialogs"
+import { removeItems, startRun, useRun, type RunCtx } from "../../affiliate/store"
+import { Icon, IconButton, Seg, Select, Switch, Tabs, type Choice } from "../ui"
+import { DeleteFilesDialog, Picture, ShowcaseDialog } from "./dialogs"
 import { PostingPage } from "./Posting"
 import type { ProjectProps } from "./ProjectView"
 import RunBar from "./RunBar"
@@ -56,6 +56,13 @@ export default function ImageProject({ project, change, tab, onOpenLog }: Projec
   const items = useMemo(() => postItems(st), [project.postAff]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Record<string, unknown>) => change({ postAff: { ...st, cfg: pa.normalise({ cfg: { ...c, ...patch } }).cfg } })
   const setPost = (id: string, patch: Record<string, unknown>) => change({ postAff: { ...st, posts: st.posts.map((p) => (p.id === id ? { ...p, ...patch } : p)) } })
+  const filesOf = (p: any): string[] => Array.from(new Set([p.image, ...(p.images || []), ...(p.raw || []), p.video].filter(Boolean)))
+  const remove = (files: boolean) => {
+    const p = removing
+    setRemoving(null)
+    if (openId === p.id) setOpenId(null)
+    void removeItems(project.id, { postAff: { ...st, posts: st.posts.filter((x) => x.id !== p.id) } }, files ? { files: filesOf(p) } : undefined).catch((e) => setError(`Removed from the list, but its files could not all be deleted: ${String(e?.message || e)}`))
+  }
   const sw = (k: string, label: string, note?: string) => <Switch label={label} note={note} checked={!!c[k]} disabled={busy} onChange={(on) => set({ [k]: on })} />
   const seg = <T extends string | number>(k: string, label: string, options: readonly Choice<T>[], note?: string) => <Seg label={label} note={note} value={c[k] as T} options={options} disabled={busy} onChange={(v) => set({ [k]: v })} />
   const select = (k: string, label: string, options: readonly Choice<string>[]) => <Select label={label} value={String(c[k])} options={options} disabled={busy} onChange={(v) => set({ [k]: v })} />
@@ -198,7 +205,7 @@ export default function ImageProject({ project, change, tab, onOpenLog }: Projec
         <button type="button" className="primary" disabled={!!run.other || !!missing} onClick={generate}>Generate</button>
       </RunBar>
       {shelf && <ShowcaseDialog projectId={project.id} onClose={() => setShelf(false)} onAdd={(list) => { set({ shelf: list.map((x) => ({ id: x.id, name: x.name, price: x.price, img: x.img || x.thumb || "" })) }); setShelf(false) }} />}
-      {removing && <ConfirmDialog title="Delete this post?" danger confirm="Delete post" onClose={() => setRemoving(null)} onConfirm={() => { if (openId === removing.id) setOpenId(null); change({ postAff: { ...st, posts: st.posts.filter((p) => p.id !== removing.id) } }); setRemoving(null) }}><p>"{removing.name}" leaves the list. Its pictures stay in the project folder, and a post that is already out stays online.</p></ConfirmDialog>}
+      {removing && <DeleteFilesDialog title={`Delete "${removing.name}"?`} what="pictures" hasFiles={filesOf(removing).length > 0} confirm="Delete post" note={removing.sent?.threads?.state === "antre" ? "Its scheduled Threads post will not be sent." : undefined} onClose={() => setRemoving(null)} onConfirm={remove} />}
     </>
   )
 }

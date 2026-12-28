@@ -326,6 +326,9 @@ export function removeProduct(products: ProductItem[], key: string): ProductItem
   return heir ? rest.map((p) => (p === heir ? { ...p, key, root: undefined, made: gone!.made } : p)) : rest
 }
 
+/** A product with all its videos taken out of the list. */
+export const removeFamily = (products: ProductItem[], rootKey: string): ProductItem[] => products.filter((p) => (p.root || p.key) !== rootKey)
+
 /** The link lines of the products (TXT columns), as the user can edit them again. */
 export function linesOf(products: ProductItem[]): string {
   return products.filter((p) => !p.etalase && !p.manual && !p.root)
@@ -385,6 +388,11 @@ export function ownProduct(p: { name: string; desc: string; affiliate: string },
 /** `files`: the whole project folder goes too, videos included. */
 export async function deleteProject(id: string, files = false): Promise<void> {
   await invoke("affiliate_project_delete", { id, files })
+}
+
+/** Files of removed videos (their folders) and picture posts. The project must be saved without them first. */
+export async function deleteItemFiles(id: string, folders: string[], files: string[] = []): Promise<void> {
+  if (folders.length || files.length) await invoke("affiliate_items_delete", { id, folders, files })
 }
 
 /** A TikTok showcase product as a project product: name, price and photo are its facts (Affiauto etalaseItem). */

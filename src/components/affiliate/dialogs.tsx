@@ -9,7 +9,19 @@ import { ownProduct, projectFolder, type Project, type ProductItem } from "../..
 import { huntProducts } from "../../affiliate/reader"
 import { getRuntime } from "../../affiliate/runtime"
 import { startRun, stopRun, useRun } from "../../affiliate/store"
-import { Dialog, Icon, Seg, Select } from "../ui"
+import { ConfirmDialog, Dialog, Icon, Seg, Select } from "../ui"
+
+/** Deleting from a project: out of the list, and its files too when the box is ticked (off at first). */
+export function DeleteFilesDialog({ title, what, hasFiles, confirm, note, onConfirm, onClose }: { title: string; what: string; hasFiles: boolean; confirm: string; note?: string; onConfirm: (files: boolean) => void; onClose: () => void }) {
+  const [files, setFiles] = useState(false)
+  return (
+    <ConfirmDialog title={title} confirm={confirm} danger onClose={onClose} onConfirm={() => onConfirm(files)}>
+      {hasFiles && <label className="row"><input type="checkbox" className="tick" checked={files} onChange={(e) => setFiles(e.target.checked)} /> Also delete the {what} from this computer</label>}
+      <p className="hint" style={{ marginTop: 10 }}>{!hasFiles ? "Nothing was made for it yet." : files ? "The files are deleted. This cannot be undone. What is already posted or scheduled stays online." : "The files stay in the project folder."}</p>
+      {note && <p className="hint">{note}</p>}
+    </ConfirmDialog>
+  )
+}
 
 // ---- content types ---------------------------------------------------------------------------------------------------
 const LABELS: Record<string, string> = {

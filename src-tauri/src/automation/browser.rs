@@ -24,7 +24,9 @@ use windows::core::{PCWSTR, PWSTR};
 
 use super::AutomationError;
 
-static ACTIVE_PROFILES: LazyLock<Mutex<HashSet<PathBuf>>> =
+/// Browser folders with an automation window, per service: Claude, Pinterest … use the folder of a Flow profile, and
+/// their windows may be open next to Flow's. Two tasks of one service in one folder may not.
+static ACTIVE_PROFILES: LazyLock<Mutex<HashSet<(PathBuf, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
 struct PendingDownload {
@@ -35,7 +37,7 @@ struct PendingDownload {
 pub(crate) struct Browser {
     app: AppHandle,
     label: String,
-    profile: PathBuf,
+    profile: (PathBuf, String),
     hosts: &'static [&'static str],
     download_slot: Arc<Mutex<Option<PendingDownload>>>,
     suggested_download_name: Arc<Mutex<Option<String>>>,
@@ -53,18 +55,19 @@ fn on_open_host(url: &tauri::Url) -> bool {
 }
 
 struct ProfileReservation {
-    profile: Option<PathBuf>,
+    profile: Option<(PathBuf, String)>,
 }
 
 impl ProfileReservation {
-    fn acquire(profile: PathBuf) -> Result<Self, AutomationError> {
+    fn acquire(folder: PathBuf, service: &str) -> Result<Self, AutomationError> {
+        let profile = (folder, service.trim().to_ascii_lowercase());
         if !ACTIVE_PROFILES.lock().map_err(failed)?.insert(profile.clone()) {
             return Err(failed("This browser profile already has an automation task"));
         }
         Ok(Self { profile: Some(profile) })
     }
 
-    fn commit(mut self) -> PathBuf {
+    fn commit(mut self) -> (PathBuf, String) {
         self.profile.take().expect("reservation active")
     }
 }
@@ -151,7 +154,7 @@ impl Browser {
             let (profile, args) =
                 crate::webview_manager::automation_profile_directory(&app, &service, &account)
                     .map_err(failed)?;
-            let reservation = ProfileReservation::acquire(profile.clone())?;
+            let reservation = ProfileReservation::acquire(profile.clone(), &service)?;
             let label = format!("flowpilot-job-{}", uuid::Uuid::new_v4());
             let allow_any_host = hosts.is_empty();
             let download_slot = Arc::new(Mutex::new(None::<PendingDownload>));
@@ -883,6 +886,25 @@ impl Drop for Browser {
     }
 }
 
+/// Any service has an automation window open in this browser folder.
 pub(crate) fn profile_in_use(path: &Path) -> bool {
-    ACTIVE_PROFILES.lock().map(|profiles| profiles.contains(path)).unwrap_or(true)
+    ACTIVE_PROFILES.lock().map(|profiles| profiles.iter().any(|(folder, _)| folder == path)).unwrap_or(true)
+}
+
+#[cfg(test)]
+mod reservation_tests {
+    use super::*;
+
+    #[test]
+    fn services_share_a_browser_folder_but_one_service_holds_it_once() {
+        let folder = PathBuf::from("reservation-test-folder");
+        let flow = ProfileReservation::acquire(folder.clone(), "flow").unwrap();
+        let claude = ProfileReservation::acquire(folder.clone(), "claude").unwrap();
+        assert!(ProfileReservation::acquire(folder.clone(), "Claude").is_err());
+        drop(flow);
+        assert!(profile_in_use(&folder));
+        drop(claude);
+        assert!(!profile_in_use(&folder));
+        assert!(ProfileReservation::acquire(folder, "claude").is_ok());
+    }
 }

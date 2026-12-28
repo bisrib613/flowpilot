@@ -513,6 +513,7 @@ pub fn run() {
             affiliate::projects::affiliate_project_load,
             affiliate::projects::affiliate_project_save,
             affiliate::projects::affiliate_project_delete,
+            affiliate::projects::affiliate_items_delete,
             affiliate::threads::affiliate_threads_me,
             affiliate::threads::affiliate_threads_post,
             affiliate::nexabot::affiliate_nexabot,

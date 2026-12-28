@@ -10,6 +10,7 @@ export function tool<T = any>(name: string, args: Record<string, unknown> = {}):
   return invoke<T>("affiliate_browser", { tool: name, args })
 }
 
+const BRAINS: BrowserService[] = ["claude", "chatgpt", "gemini", "aistudio"]
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Session = { id: string; service: BrowserService; profileId: string; profileName: string }
@@ -55,12 +56,29 @@ export class SessionPool {
     return open.find((p) => p.id === want) || open[0]
   }
 
+  /** A text brain moves on from a profile another task holds. A shop or posting account is never swapped for another. */
+  private async open(service: BrowserService, url?: string): Promise<{ profile: ProfileRow; r: { session_id: string } }> {
+    for (;;) {
+      const profile = await this.nextProfile(service)
+      try {
+        const r = await tool<{ session_id: string }>("browser_open", { service, profile_id: profile.id, ...(url ? { url } : {}) })
+        this.clearBusy(service)
+        return { profile, r }
+      } catch (e) {
+        if (!BRAINS.includes(service) || !/already (has an automation task|busy with another automation task)/i.test(String((e as Error).message || e))) throw e
+        if (await this.markBusy(service, profile.id)) continue
+        this.clearBusy(service)
+        // not "Every … profile": that means used up, and would be tried again at once
+        throw new Error(`All ${service} accounts are in use by other tasks`)
+      }
+    }
+  }
+
   /** The service's session, opened on the next usable profile when there is none. */
   async session(service: BrowserService, url?: string): Promise<Session> {
     const have = this.sessions.get(service)
     if (have) return have
-    const profile = await this.nextProfile(service)
-    const r = await tool<{ session_id: string }>("browser_open", { service, profile_id: profile.id, ...(url ? { url } : {}) })
+    const { profile, r } = await this.open(service, url)
     const s = { id: r.session_id, service, profileId: profile.id, profileName: profile.name }
     this.sessions.set(service, s)
     return s

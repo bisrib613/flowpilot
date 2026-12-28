@@ -79,6 +79,7 @@ fn main() {
                 "affiliate_project_load",
                 "affiliate_project_save",
                 "affiliate_project_delete",
+                "affiliate_items_delete",
                 "affiliate_threads_me",
                 "affiliate_threads_post",
                 "affiliate_nexabot",

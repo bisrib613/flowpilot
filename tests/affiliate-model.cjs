@@ -233,3 +233,10 @@ test("Shopee product offers: a card gives price, commission and what one sale pa
   // page functions run inside the page: they may not use anything from this module
   for (const fn of [O.readOfferCards, O.typeSearch, O.searchShown, O.clickNextPage, O.readOfferDetail]) assert.ok(!/normQ|parseCardText|rupiah|OFFER_URL/.test(fn.toString()), fn.name)
 })
+
+test("a product goes with all its videos, one video goes alone", () => {
+  const P = load("src/affiliate/projects.ts")
+  const list = [{ key: "k", variant: 1 }, { key: "k#v2", root: "k", variant: 2 }, { key: "z", variant: 1 }]
+  assert.deepEqual(P.removeFamily(list, "k").map((p) => p.key), ["z"])
+  assert.deepEqual(P.removeProduct(list, "k#v2").map((p) => p.key), ["k", "z"])
+})

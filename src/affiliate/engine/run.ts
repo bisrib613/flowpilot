@@ -26,6 +26,9 @@ export function itemOf(p: ProductItem, n: number): any {
 /** Every video of the list as the engine sees it, with its product number and label. */
 export const videoRows = (products: ProductItem[]) => numbered(products).map((x) => ({ ...x, it: itemOf(x.p, x.n) }))
 
+/** How many videos a product that is not split yet will get. */
+export const videosOf = (project: Project, p: ProductItem): number => videosFor({ videosPerProduct: project.input.videosPerProduct }, p)
+
 /** How many videos the project makes in all: products not split yet count with the videos they will get. */
 export function videoTotal(project: Project): number {
   const s = { videosPerProduct: project.input.videosPerProduct }

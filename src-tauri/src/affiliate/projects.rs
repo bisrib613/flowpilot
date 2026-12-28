@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -397,6 +397,109 @@ fn delete_project(root: &Path, id: &str, files: bool) -> Result<(), String> {
     gone(fs::remove_file(legacy_file(root, id)))
 }
 
+/// One spelling for a path in the project folder: the log mixes both slashes.
+fn path_key(path: &Path) -> String {
+    path.to_string_lossy().replace('/', "\\").to_lowercase()
+}
+
+/// Every file the log still names: absolute paths (photos, pictures, videos) and `{"$file": …}` marks.
+fn named_files(value: &Value, dir: &Path, out: &mut BTreeSet<String>) {
+    match value {
+        Value::String(s) => {
+            let path = Path::new(s);
+            if path.is_absolute() {
+                out.insert(path_key(path));
+            }
+        }
+        Value::Object(map) => {
+            if let Some(rel) = map.get("$file").and_then(Value::as_str) {
+                out.insert(path_key(&dir.join(rel)));
+            }
+            map.values().for_each(|v| named_files(v, dir, out));
+        }
+        Value::Array(list) => list.iter().for_each(|v| named_files(v, dir, out)),
+        _ => {}
+    }
+}
+
+/// Removes everything in `folder` that is not in `keep`, then the folder when it is empty.
+fn clear_folder(folder: &Path, keep: &BTreeSet<String>) -> std::io::Result<()> {
+    let entries = match fs::read_dir(folder) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_type()?.is_dir() {
+            clear_folder(&entry.path(), keep)?;
+        } else if !keep.contains(&path_key(&entry.path())) {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    if fs::read_dir(folder)?.next().is_none() {
+        fs::remove_dir(folder)?;
+    }
+    Ok(())
+}
+
+/// Deletes the files of videos or picture posts that were taken out of the project (its log is saved without them
+/// first). Videos of one product share its photos and facts: a file the log still names stays.
+#[tauri::command]
+pub async fn affiliate_items_delete<R: Runtime>(app: AppHandle<R>, id: String, folders: Vec<String>, files: Vec<String>) -> Result<(), String> {
+    if !valid_project_id(&id) {
+        return Err("Invalid project id.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = STORE_LOCK.lock().map_err(|_| "Affiliate storage lock unavailable")?;
+        delete_items(&root(&app)?, &id, &folders, &files)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn delete_items(root: &Path, id: &str, folders: &[String], files: &[String]) -> Result<(), String> {
+    let (log, dir) = read_log(root, id)?;
+    let dir = dir.ok_or("The project folder was not found.")?;
+    if log.get("id").and_then(Value::as_str) != Some(id) {
+        return Err("This folder belongs to another project.".into());
+    }
+    let known = product_folders(&log);
+    let used: Vec<&str> = log.get("products").and_then(Value::as_array).into_iter().flatten().filter_map(|p| p.get("result")?.get("folder")?.as_str()).collect();
+    if let Some(bad) = folders.iter().find(|f| !known.contains(f) || used.contains(&f.as_str())) {
+        return Err(format!("Not a folder of a removed video: {bad}"));
+    }
+    let mut keep = BTreeSet::new();
+    named_files(&log, &dir, &mut keep);
+    let inside = format!("{}\\", path_key(&dir));
+    for raw in files {
+        let path = Path::new(raw);
+        let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+        let plain = path.components().all(|c| !matches!(c, std::path::Component::ParentDir));
+        if !path.is_absolute() || !plain || !path_key(path).starts_with(&inside) || !["jpg", "jpeg", "png", "webp", "mp4"].contains(&ext.as_str()) {
+            return Err(format!("Not a file of this project: {raw}"));
+        }
+        if keep.contains(&path_key(path)) {
+            continue;
+        }
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{raw} could not be deleted: {e}")),
+            _ => {}
+        }
+        // folders left empty go too (remove_dir never takes one that still has a file)
+        let mut parent = path.parent();
+        while let Some(folder) = parent.filter(|p| path_key(p).starts_with(&inside)) {
+            if fs::remove_dir(folder).is_err() {
+                break;
+            }
+            parent = folder.parent();
+        }
+    }
+    for name in folders {
+        clear_folder(&dir.join(name), &keep).map_err(|e| format!("The folder {name} could not be deleted: {e}"))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -451,6 +554,46 @@ mod tests {
         delete_project(&root, "e", true).unwrap();
         assert!(old.join("liburan.jpg").is_file() && !old.join("01-rak").exists() && !old.join(LOG_FILE).exists());
         assert_eq!(folder_name("  Proyek: 25 Des 15.30. "), "Proyek 25 Des 15.30");
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn a_removed_video_takes_only_its_own_files() {
+        let tmp = std::env::temp_dir().join(format!("fp-affiliate-{}", uuid::Uuid::new_v4().simple()));
+        let (root, base) = (tmp.join("app"), tmp.join("out"));
+        let dir = project_dir(&root, "a", "Kaos", || Ok(base)).unwrap();
+        let put = |rel: &str| {
+            let file = dir.join(rel);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, b"x").unwrap();
+            file
+        };
+        let photo = put("01-kaos/recipe/foto-1.jpg");
+        put("01-kaos/video.mp4");
+        put("01-kaos/recipe/clip/1.mp4");
+        put("01-kaos-v2/video.mp4");
+        let slide = put("postaff/slide-1.jpg");
+        let shared = put("postaff/shared.jpg");
+        let text = |p: &Path| p.to_string_lossy().replace('\\', "/");
+        // video 1 is gone from the log, video 2 still uses its photo
+        let log = json!({"id": "a", "usedFolders": ["01-kaos", "01-kaos-v2"], "postAff": {"posts": [{"image": text(&shared)}]},
+            "products": [{"result": {"folder": "01-kaos-v2", "photoFiles": [text(&photo)], "fakta": {"$file": "01-kaos-v2/recipe/fakta.json"}}}]});
+        write_project(&root, "a", &dir, &log, &[]).unwrap();
+        let del = |folders: &[&str], files: &[String]| delete_items(&root, "a", &folders.iter().map(|f| f.to_string()).collect::<Vec<_>>(), files);
+        // a folder still in use, one the project never made, and files outside are refused before anything goes
+        for bad in ["01-kaos-v2", "..", "postaff"] {
+            assert!(del(&[bad], &[]).is_err(), "{bad}");
+        }
+        let outside = put("../luar.jpg");
+        assert!(del(&[], &[dir.join("../luar.jpg").to_string_lossy().into_owned()]).is_err());
+        assert!(outside.is_file());
+        del(&["01-kaos"], &[text(&slide), text(&shared)]).unwrap();
+        assert!(photo.is_file() && !dir.join("01-kaos/video.mp4").exists() && !dir.join("01-kaos/recipe/clip").exists());
+        assert!(dir.join("01-kaos-v2/video.mp4").is_file() && !slide.exists() && shared.is_file());
+        // the last video goes: its folder and what was kept for it too
+        write_project(&root, "a", &dir, &json!({"id": "a", "usedFolders": ["01-kaos", "01-kaos-v2"], "products": []}), &[]).unwrap();
+        del(&["01-kaos-v2"], &[text(&photo)]).unwrap();
+        assert!(!dir.join("01-kaos").exists() && !dir.join("01-kaos-v2").exists() && dir.join(LOG_FILE).is_file());
         fs::remove_dir_all(&tmp).unwrap();
     }
 

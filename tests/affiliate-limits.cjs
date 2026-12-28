@@ -83,3 +83,31 @@ test("Claude's prompt is inserted, never pasted", () => {
   const chat = fs.readFileSync(path.join(root, "src-tauri/src/automation/scripts/claude.js"), "utf8")
   assert.doesNotMatch(chat, /new ClipboardEvent/)
 })
+
+test("a brain moves on from a profile another task holds; a posting account is never swapped", async () => {
+  const opened = []
+  const held = new Set(["a"])
+  const B = load("src/affiliate/browser.ts", { "@tauri-apps/api/core": { invoke: async (_c, { tool, args }) => {
+    if (tool === "service_list_profiles") return { profiles: [{ id: "a", name: "A" }, { id: "b", name: "B" }] }
+    if (tool === "browser_open") {
+      opened.push(args.profile_id)
+      if (held.has(args.profile_id)) throw 'Failed("This browser profile already has an automation task")'
+      return { session_id: "s" + opened.length }
+    }
+    return {}
+  } } })
+  const pool = new B.SessionPool(() => ({}))
+  assert.equal((await pool.session("claude")).profileId, "b")
+  assert.deepEqual(opened, ["a", "b"])
+  await assert.rejects(pool.session("tiktok"), (e) => /already has an automation task/.test(String(e)))
+  assert.equal(opened.length, 3)
+  held.add("b")
+  // the reason must not read as "used up", or the brain would try the same profiles again without end
+  const busy = await new B.SessionPool(() => ({})).session("claude").catch((e) => e.message)
+  const webBrains = fs.readFileSync(path.join(root, "src/affiliate/webBrains.ts"), "utf8")
+  const brain = fs.readFileSync(path.join(root, "src/affiliate/brain.ts"), "utf8")
+  const regex = (src, name) => new Function(`return ${new RegExp(`${name} = (/.*/i)`).exec(src)[1]}`)()
+  assert.match(busy, /in use by other tasks/)
+  assert.doesNotMatch(busy, regex(webBrains, "PROFILE_OUT"))
+  assert.match(busy, regex(brain, "SWITCHABLE"))
+})

@@ -1259,6 +1259,9 @@ input[type="checkbox"]:checked::after { content: ""; width: 5px; height: 10px; b
 .aff-row.is-on { background: var(--hover); }
 .aff-row .icon-btn { min-width: 34px; min-height: 34px; }
 .aff-row > .open-area { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 0; text-align: left; }
+.aff-family { display: grid; gap: 8px; min-width: 0; }
+.aff-sub { display: grid; gap: 8px; min-width: 0; margin-left: 20px; padding-left: 14px; border-left: 2px solid var(--line); }
+.aff-sub .aff-row { min-height: 44px; }
 .list-title { margin: 0; font-size: 17px; font-weight: 700; }
 .list-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-step { display: block; margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
