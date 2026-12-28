@@ -155,7 +155,7 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 30,
-                        "description": "Optional clip duration in seconds. Omni 1.2 Flash bills per second over 3-10s; Veo 3.1 uses fixed per-clip pricing and ignores duration."
+                        "description": "Optional clip duration in seconds. Omni 1.2 Flash bills per second over 3-15s (above 10s needs a Pro account); Veo 3.1 uses fixed per-clip pricing and ignores duration."
                     },
                     "video_count": {
                         "type": "integer",
@@ -463,8 +463,13 @@ pub(super) fn list_core_tools() -> Vec<ToolDefinition> {
                     "duration": {
                         "type": "integer",
                         "minimum": 3,
-                        "maximum": 10,
-                        "description": "Optional clip duration in seconds for Omni video models (ignored for Veo 3.1 and generate_image)."
+                        "maximum": 15,
+                        "description": "Optional clip duration in seconds for Omni video models: 3-10 on every account, up to 15 on Pro accounts (ignored for Veo 3.1 and generate_image)."
+                    },
+                    "min_credits": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "Optional minimum Flow credits required on the active profile before submitting (checked before generation; fails with InsufficientCredits if below this threshold)."
                     }
                 },
                 "required": ["action"],

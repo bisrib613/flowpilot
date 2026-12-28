@@ -2,6 +2,7 @@
 // Selectors were checked on the live pages (docs/rencana-affiliate.md, Lampiran A). Every request starts a new chat,
 // attaches the product photos, pastes the prompt, sends, waits until the answer stops growing, and reads it back.
 import type { BrowserService, SessionPool } from "./browser"
+import { LimitError, PAGE_LIMIT, limitReply } from "./limits"
 
 export type WebBrain = "claudeweb" | "chatgptweb" | "geminiweb" | "aistudio"
 
@@ -31,7 +32,16 @@ const PASTE = `
   const box = PROMPT; if (!box) return false; box.focus();
   const dt = new DataTransfer(); dt.setData('text/plain', text);
   box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  // the editor shows a paste a moment later: typing too early would put the prompt in twice
+  for (let i = 0; i < 20 && !(box.innerText || '').trim(); i++) await new Promise((r) => setTimeout(r, 100));
   if (!(box.innerText || '').trim()) document.execCommand('insertText', false, text);
+  return (box.innerText || '').trim().length > 0;`
+
+// Claude turns a long paste into a "Pasted text" attachment and leaves the box empty: its prompt is inserted, not pasted
+const INSERT = `
+  const box = PROMPT; if (!box) return false; box.focus();
+  document.execCommand('insertText', false, text);
+  for (let i = 0; i < 30 && !(box.innerText || '').trim(); i++) await new Promise((r) => setTimeout(r, 100));
   return (box.innerText || '').trim().length > 0;`
 
 const DRIVERS: Record<WebBrain, Driver> = {
@@ -41,7 +51,7 @@ const DRIVERS: Record<WebBrain, Driver> = {
     newChatUrl: () => "https://claude.ai/new",
     ready: `document.querySelector('[data-testid="chat-input"], div.ProseMirror[aria-label="Write your prompt to Claude"]')`,
     fileInput: 'input[type="file"]',
-    type: PASTE.replace("PROMPT", `document.querySelector('[data-testid="chat-input"], div.ProseMirror[aria-label="Write your prompt to Claude"]')`),
+    type: INSERT.replace("PROMPT", `document.querySelector('[data-testid="chat-input"], div.ProseMirror[aria-label="Write your prompt to Claude"]')`),
     send: `const b = document.querySelector('button[aria-label="Send message"], button[aria-label="Send Message"], button[data-testid="send-button"]') || [...document.querySelectorAll('button[aria-label]')].find((x) => /^(send|kirim)/i.test(x.getAttribute('aria-label'))); if (!b || b.disabled) return false; b.click(); return true;`,
     busy: `!!document.querySelector('button[aria-label*="Stop" i], button[data-testid="stop-button"]') || !!document.querySelector('[data-is-streaming="true"]')`,
     count: `document.querySelectorAll('[data-testid="assistant-message"]').length`,
@@ -109,10 +119,52 @@ export const webBrainLabel = (k: WebBrain) => DRIVERS[k].label
 export const webBrainService = (k: WebBrain) => DRIVERS[k].service
 
 /** Errors after which the next profile of the same service may still answer. */
-export const PROFILE_OUT = /limit|login|masuk|out of (free )?messages|too many requests|usage cap|capacity|kuota|quota|tidak ada akses|semua profil/i
-const PAGE_LIMIT = `(() => { const t = document.body ? document.body.innerText.slice(-4000) : '';
-  const m = t.match(/[^.\\n]*(usage limit|out of (free )?messages|message limit|reached (our|the|your) .{0,20}limit|usage cap|too many requests|try again (later|in)|batas (pesan|pemakaian)|you've reached)[^.\\n]*/i);
-  return m ? m[0].trim().slice(0, 200) : ''; })()`
+export const PROFILE_OUT = /limit|login|sign in|masuk|out of (free )?messages|too many requests|usage cap|capacity|kuota|quota|tidak ada akses|every .* profile/i
+/** Page code: empties the prompt box; Claude keeps an unsent prompt as a draft and puts it back in the next new chat. */
+const clearBox = (ready: string) => `const box = ${ready}; if (!box) return false;
+  const text = () => (box.value ?? box.innerText ?? '').trim();
+  // a long draft goes in steps: Claude only keeps the part on screen in the page
+  for (let i = 0; i < 60 && text(); i++) {
+    box.focus();
+    if ('value' in box) { box.select(); document.execCommand('delete'); }
+    else { getSelection().selectAllChildren(box); await new Promise((r) => setTimeout(r, 60)); document.execCommand('delete'); }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return !text();`
+/** Stops before the prompt is sent when Claude says the account is out of messages (its send button still looks usable). */
+async function checkLimit(pool: SessionPool, brain: WebBrain): Promise<void> {
+  if (brain !== "claudeweb") return
+  const said = await pool.eval<string>(DRIVERS[brain].service, `return ${PAGE_LIMIT};`)
+  if (said) throw new LimitError(DRIVERS[brain].label, said)
+}
+
+/** Page code: the remove buttons of the pictures attached to the prompt box (not of anything else on the page). */
+const removeButtons = (ready: string) => `(() => { const box = ${ready}; if (!box) return [];
+  let root = box.closest('form, fieldset, input-area-v2, ms-prompt-box, ms-chunk-input');
+  if (!root) { root = box; for (let i = 0; i < 5 && root.parentElement && root.parentElement !== document.body; i++) root = root.parentElement; }
+  return [...root.querySelectorAll('button[aria-label]')].filter((b) => /^(remove|delete|hapus)(\\s+(this\\s+)?(file|image|photo|picture|attachment|media|pasted text|gambar|foto|lampiran|berkas)\\b.*|\\s+.*\\.jpe?g.*|)$/i.test((b.getAttribute('aria-label') || '').trim())); })()`
+
+/** Leftover pictures of an earlier request are taken out, so the brain never judges another product's photo. */
+async function clearAttachments(pool: SessionPool, svc: BrowserService, ready: string, label: string): Promise<void> {
+  const left = await pool.eval<number>(svc, `for (let i = 0; i < 12; i++) { const b = ${removeButtons(ready)}; if (!b.length) return 0; b[0].click(); await new Promise((r) => setTimeout(r, 300)); } return ${removeButtons(ready)}.length;`, 20)
+  if (left) throw new Error(`${label}: ${left} old attachments are still in the chat box, the prompt was not sent`)
+}
+
+/**
+ * Waits until exactly `want` pictures are attached. A page whose attachments have no readable remove button (0 the whole
+ * time) cannot be counted: false. More or fewer than wanted: an error, the prompt is not sent.
+ */
+async function countAttachments(pool: SessionPool, svc: BrowserService, ready: string, label: string, want: number): Promise<boolean> {
+  let n = 0
+  for (let i = 0; i < 20; i++) {
+    n = await pool.eval<number>(svc, `return ${removeButtons(ready)}.length;`)
+    if (n === want) return true
+    if (n > want || (n === 0 && i >= 5)) break
+    await sleep(1000)
+  }
+  if (n === 0) return false
+  throw new Error(`${label}: ${n} images attached instead of ${want}, the prompt was not sent`)
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -124,7 +176,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
   const svc = d.service
   const targetUrl = d.newChatUrl(ask.temp !== false)
   const hadSession = !!pool.current(svc)
-  ask.log?.(`${d.label}: membuka halaman chat baru…`)
+  ask.log?.(`${d.label}: opening a new chat…`)
   await pool.session(svc, targetUrl)
   if (!hadSession) {
     // session() just opened targetUrl; avoid a redundant second reload
@@ -132,15 +184,17 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
   } else {
     await pool.navigate(svc, targetUrl, d.ready, 45000)
   }
-  if (await pool.eval<boolean>(svc, `return !!(${d.login});`)) throw new Error(`${d.label}: login dulu di profil ini`)
+  if (await pool.eval<boolean>(svc, `return !!(${d.login});`)) throw new Error(`${d.label}: sign in on this profile first`)
   if (svc === "aistudio") {
     // privacy choice on the cookie banner
     await pool.eval(svc, `const b = [...document.querySelectorAll('button')].find((x) => (x.innerText || '').trim() === 'No thanks'); if (b) b.click(); return true;`).catch(() => undefined)
   }
 
+  await checkLimit(pool, brain)
   const images = (ask.images || []).slice(0, 4)
+  await clearAttachments(pool, svc, d.ready, d.label)
   if (images.length) {
-    ask.log?.(`${d.label}: melampirkan ${images.length} gambar…`)
+    ask.log?.(`${d.label}: attaching ${images.length} images…`)
     const files = images.map((base64, i) => ({ base64, filename: `foto-${i + 1}.jpg` }))
     let attached = false
     if (d.fileInput) {
@@ -157,7 +211,7 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
         attached = true
       } catch (e) {
         if (brain !== "claudeweb") throw e
-        ask.log?.(`${d.label}: upload input gagal (${(e as Error).message}), mencoba paste langsung…`)
+        ask.log?.(`${d.label}: upload failed (${(e as Error).message}), trying to paste…`)
       }
     }
     if (!attached) {
@@ -183,24 +237,27 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
           await new Promise((r) => setTimeout(r, 500));
         }
         return false;`, 45)
-      if (!pasted) throw new Error(`${d.label}: foto tidak terlampir`)
+      if (!pasted) throw new Error(`${d.label}: the photos were not attached`)
     }
     await sleep(1800)
+    if (!(await countAttachments(pool, svc, d.ready, d.label, images.length))) ask.log?.(`${d.label}: the number of attachments cannot be read on this page, the brain checks it`)
   }
 
-  ask.log?.(`${d.label}: mengetik dan mengirim prompt…`)
+  ask.log?.(`${d.label}: typing and sending the prompt…`)
   const prompt = (ask.system ? "INSTRUCTIONS (follow exactly):\n" + ask.system + "\n\n---\n\nREQUEST:\n" : "") + ask.user +
     "\n\nReply with ONE JSON object only, inside a ```json code block."
+  if (!(await pool.eval<boolean>(svc, clearBox(d.ready), 30))) throw new Error(`${d.label}: an old draft is still in the chat box, the prompt was not sent`)
   const typed = await pool.eval<boolean>(svc, `const text = ${JSON.stringify(prompt)};\n${d.type}`)
-  if (!typed) throw new Error(`${d.label}: prompt tidak bisa diketik`)
+  if (!typed) throw new Error(`${d.label}: the prompt could not be typed`)
+  await checkLimit(pool, brain)
   const n0 = await pool.eval<number>(svc, `return ${d.count};`)
   let sent = false
   for (let i = 0; i < 40 && !sent; i++) {
     sent = await pool.eval<boolean>(svc, d.send)
     if (!sent) await sleep(500)
   }
-  if (!sent) throw new Error(`${d.label}: tombol kirim tidak bisa ditekan`)
-  ask.log?.(`${d.label}: menunggu jawaban…`)
+  if (!sent) throw new Error(`${d.label}: the send button could not be pressed`)
+  ask.log?.(`${d.label}: waiting for the answer…`)
 
   const limit = ask.timeoutMs || 240000
   const t0 = Date.now()
@@ -211,14 +268,16 @@ export async function askWeb(pool: SessionPool, brain: WebBrain, ask: WebAsk): P
     await sleep(1500)
     const state = await pool.eval<{ busy: boolean; n: number; text: string; limit: string }>(svc,
       `return { busy: !!(${d.busy}), n: ${d.count}, text: (() => { ${d.read} })() || '', limit: ${PAGE_LIMIT} };`)
-    if (state.limit && !state.busy && state.n <= n0) throw new Error(`${d.label}: ${state.limit}`)
+    if (state.limit && !state.busy && state.n <= n0) throw new LimitError(d.label, state.limit)
     if (state.n > n0 && !state.busy && state.text.trim()) {
+      const said = limitReply(state.text)
+      if (said) throw new LimitError(d.label, said)
       same = state.text === text ? same + 1 : 0
       text = state.text
       // stopped growing for ~3 s
       if (same >= 2) break
     }
   }
-  if (!text.trim()) throw new Error(`${d.label} terlalu lama menjawab`)
+  if (!text.trim()) throw new Error(`${d.label} took too long to answer`)
   return { text, profile: pool.current(svc)?.profileName || "" }
 }

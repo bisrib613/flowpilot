@@ -376,7 +376,11 @@
   const rowsOf = (m) => qa('tbody tr', m).filter(vis).map((tr) => ({ tr, name: C.textOf(tr.querySelector('.product-name') || tr.querySelector('td') || tr), radio: tr.querySelector('input[type="radio"]') }));
 
   async function searchProducts(m, q, check) {
-    const input = qa('input', m).find((i) => /search|cari/i.test(i.placeholder || ''));
+    // the list is drawn again after the tab switch (React): the box is looked up in the modal shown now, and waited for
+    const findInput = () => qa('input', selModal() || m).filter(vis).find((i) => /search|cari/i.test(i.placeholder || '')) || qa('input').filter(vis).find((i) => /search products|cari produk/i.test(i.placeholder || '')) || null;
+    let input = await C.waitFor(findInput, { timeout: 8000, label: 'kotak Search products', isAborted: check }).catch(() => null);
+    // still on "My shop" (no search box there when it is empty): the showcase tab once more
+    if (!input && !check()) { await toShowcaseTab(selModal() || m, check).catch(() => false); input = await C.waitFor(findInput, { timeout: 8000, label: 'kotak Search products', isAborted: check }).catch(() => null); }
     if (!input) throw stuck('kotak "Search products"');
     await trusted(input);
     input.focus();
@@ -394,7 +398,7 @@
   /** The showcase row whose name matches the video's product: TikTok's search first, then every showcase page. */
   async function findProduct(m, name, check) {
     let best = null;
-    const good = () => { const b = bestRow(m, name); if (b && (!best || b.s > best.s)) best = b; return !!(b && b.s >= GOOD && b === best); };
+    const good = () => { const b = bestRow(selModal() || m, name); if (b && (!best || b.s > best.s)) best = b; return !!(b && b.s >= GOOD && b === best); };
     for (const q of queriesOf(name)) {
       await searchProducts(m, q, check);
       if (good()) return best;
@@ -403,17 +407,63 @@
     for (let p = 0; p < 30; p++) {
       if (check()) throw new Error('aborted');
       if (good()) return best;
-      const act = C.textOf(m.querySelector('[class*="pagination-item-is-active"]'));
-      const nxt = m.querySelector('[class*="pagination-item-right-arrow"]');
+      const mm = selModal() || m;
+      const act = C.textOf(mm.querySelector('[class*="pagination-item-is-active"]'));
+      const nxt = mm.querySelector('[class*="pagination-item-right-arrow"]');
       if (!nxt || /disabled/i.test(String(nxt.className)) || nxt.getAttribute('aria-disabled') === 'true') break;
       C.clickEl(nxt); await sleep(1500);
-      if (C.textOf(m.querySelector('[class*="pagination-item-is-active"]')) === act) break;
+      if (C.textOf((selModal() || m).querySelector('[class*="pagination-item-is-active"]')) === act) break;
     }
     return null;
   }
   async function cancelDialogs() {
     for (let i = 0; i < 3; i++) { const d = dialogs().pop(); const c = d && findBtn(/^(cancel|batal)$/i, d); if (!c) return; C.clickEl(c); await sleep(500); }
   }
+  /** An account with its own TikTok Shop opens the list on the "Toko saya" / "My shop" tab: the affiliate showcase is
+   * the "Produk etalase" / "Showcase products" tab next to it. → true when that tab was clicked (false: no tabs, or
+   * already on it). */
+  const SHOWCASE_TAB = /^(produk etalase|etalase( produk)?|showcase products?|showcase)$/i, SHOP_TAB = /^(toko saya|my shop|produk toko( saya)?|shop products?)$/i;
+  const tabOn = (t) => t.getAttribute('aria-selected') === 'true' || /(^|[-_\s])(active|selected|checked)(\b|$)|is-active|--active|_active/i.test(String(t.className || ''));
+  function tabsOf(m) {
+    const all = qa('[role="tab"], button, [class*="tab" i], div, span', m).filter(vis);
+    const pick = (re) => all.filter((e) => re.test(C.textOf(e))).filter((e, _, arr) => !arr.some((o) => o !== e && e.contains(o)))[0] || null;
+    return { shop: pick(SHOP_TAB), show: pick(SHOWCASE_TAB) };
+  }
+  async function toShowcaseTab(m, check) {
+    // an empty list ("No products in your shop"): the tab bar may come a moment later, so it is waited for a little
+    if (!rowsOf(selModal() || m).length) await C.waitFor(() => { const t = tabsOf(selModal() || m); return (t.show && t.shop) || null; }, { timeout: 4000, label: 'tab etalase', isAborted: check }).catch(() => null);
+    // live page (Dec 2026): BUTTON.TUXTabBar-itemTitle(--active) "My shop" / "Showcase products", the text in a DIV inside.
+    // The tab's own button decides (never the whole tab bar, whose class may say active for either tab)
+    // the tab item of a label: its button, else the largest box around it that does not hold the other tab
+    const own = (el, other) => {
+      const b = el.closest('button, [role="tab"]');
+      if (b && !(other && b.contains(other))) return b;
+      let x = el;
+      while (x.parentElement && x.parentElement !== document.body && !(other && x.parentElement.contains(other)) && qa('button, [role="tab"], div, span', x.parentElement).length < 12) x = x.parentElement;
+      return x;
+    };
+    const fresh = () => tabsOf(selModal() || m);
+    let { shop, show } = fresh();
+    const on = (el, other) => !!el && (tabOn(el) || tabOn(own(el, other)));
+    const btn = (el, other) => el.closest('button, [role="tab"]') || own(el, other);
+    if (!show) return false;
+    if (on(show, shop) && !(shop && on(shop, show))) return false;
+    // React may draw the list again after a click: every try looks the tabs up again, the later tries click as a person
+    for (let i = 0; i < 4; i++) {
+      ({ shop, show } = fresh());
+      if (!show) break;
+      if (i === 0) C.clickEl(btn(show, shop)); else await trusted(btn(show, shop));
+      const ok = await C.waitFor(() => { const t = fresh(); return (t.show && on(t.show, t.shop) && !(t.shop && on(t.shop, t.show))) || null; }, { timeout: 5000, label: 'tab Produk etalase', isAborted: check }).catch(() => null);
+      if (ok) break;
+      if (check()) throw new Error('aborted');
+    }
+    if (check()) throw new Error('aborted');
+    const t = fresh();
+    if (t.shop && t.show && on(t.shop, t.show) && !on(t.show, t.shop)) { await cancelDialogs(); throw new Error('TikTok tetap di tab "My shop" / "Toko saya" (kosong); tab "Showcase products" / "Produk etalase" tidak mau terbuka. Coba lagi, atau pasang produknya sendiri di TikTok Studio. [' + snapshot() + ']'); }
+    await sleep(800);
+    return true;
+  }
+
   /** Add link → Products → the "Add product links" list (the showcase). → the list's modal */
   async function openShowcase(check) {
     const box = document.querySelector('[data-e2e="anchor_container"]') || qa('div').filter(vis).find((d) => /^add link|^tambah(kan)? link/i.test(C.textOf(d)) && qa('button', d).length === 1);
@@ -433,11 +483,13 @@
       await trusted(nextBtn(d1));
     }
     const m = await C.waitFor(selModal, { timeout: 15000, label: 'etalase', isAborted: check }).catch(async () => { await cancelDialogs(); throw new Error('TikTok tidak membuka daftar produk Etalase. Akun ini mungkin belum bisa memasang link produk (perlu TikTok Shop atau Affiliate). [' + snapshot() + ']'); });
-    await C.waitFor(() => rowsOf(m).length || null, { timeout: 15000, label: 'produk', isAborted: check }).catch(() => {});
-    return m;
+    await C.waitFor(() => rowsOf(m).length || tabsOf(m).show || null, { timeout: 15000, label: 'produk', isAborted: check }).catch(() => {});
+    // "Toko saya" open first (accounts with their own shop): go to "Produk etalase", where the affiliate products are
+    if (await toShowcaseTab(m, check)) await C.waitFor(() => rowsOf(selModal() || m).length || null, { timeout: 15000, label: 'produk etalase', isAborted: check }).catch(() => {});
+    return selModal() || m;
   }
   /** Add link → Products → the showcase product matching `name` → Next → Add. → the showcase name chosen */
-  async function addProduct(name, check) {
+  async function addProduct(name, check, ownTitle) {
     const m = await openShowcase(check);
     const best = await findProduct(m, name, check);
     if (!best) { await cancelDialogs(); throw new Error('Produk "' + String(name).slice(0, 70) + '" tidak ada di Etalase TikTok (tidak ada nama produk yang cocok). Tambahkan produknya ke Etalase dulu, atau matikan "Pasang keranjang kuning".'); }
@@ -449,7 +501,11 @@
     // live page: the first "Add link" dialog stays open behind (no-mask) while "Product name" shows; Add closes both
     const nameDlg = () => dialogs().find((d) => !d.classList.contains('product-selector-modal') && addBtn(d) && (qa('input', d).length || /product name|nama produk/i.test(C.textOf(d))));
     const d3 = await C.waitFor(nameDlg, { timeout: 10000, label: 'nama produk', isAborted: check }).catch(async () => { await cancelDialogs(); throw stuck('jendela nama produk (tombol Add)'); });
-    const title = ((qa('input', d3)[0] || {}).value || best.name).trim();
+    // the title on the yellow basket: TikTok fills in the product name; the user's own text (max 30) when set
+    const inp = qa('input', d3)[0];
+    const own = String(ownTitle || '').trim().slice(0, 30);
+    if (own && inp) { C.setText(inp, own); await sleep(400); if (inp.value.trim() !== own) { await cancelDialogs(); throw new Error('Judul keranjang kuning "' + own + '" tidak bisa diisi di kolom Product name. Video tidak diposting.'); } }
+    const title = ((inp || {}).value || best.name).trim();
     // the product shows under Add link (and on the preview) once TikTok took it: that, not a closed dialog, is success
     const anchor = () => document.querySelector('[data-e2e="anchor_container"]');
     const chips0 = C.textOf(anchor());
@@ -751,7 +807,7 @@
       if (job.photos && job.title) { progress({ phase: 'caption' }); await writeTitle(job.title, check); }
       progress({ phase: 'caption' });
       const tags = await writeCaption(job.caption, check);
-      if (job.product && !job.photos) { progress({ phase: 'product' }); product = await addProduct(job.product, check); }
+      if (job.product && !job.photos) { progress({ phase: 'product' }); product = await addProduct(job.product, check, job.anchor); }
       await setPrivacy(job.privacy);
       let labels = { ai: false, disclose: false };
       if (job.aiLabel || job.disclose) { progress({ phase: 'labels' }); labels = await setLabels(job, check); }

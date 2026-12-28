@@ -28,9 +28,20 @@ export const isShopee = (url) => !!countryOf(url);
 /** The clean product link (shop/item id) on its own country's site, so tracking query parts never go into the affiliate link. */
 export function cleanProduct(url) {
   const u = String(url || '');
-  const m = u.match(/-i\.(\d+)\.(\d+)/) || u.match(/\/product\/(\d+)\/(\d+)/);
-  return m ? 'https://' + C(countryOf(u) || 'id').site + '/product/' + m[1] + '/' + m[2] : u.split('?')[0];
+  return productOf(u) || u.split('?')[0];
 }
+/** The clean product link when the address names a shop and an item (…-i.1.2, /product/1/2, /<shop>/1/2), else ''. */
+export function productOf(url) {
+  const u = String(url || '');
+  if (!countryOf(u)) return '';
+  const path = u.split(/[?#]/)[0];
+  const m = path.match(/-i\.(\d+)\.(\d+)/) || path.match(/^https?:\/\/[^/]+\/[^/]+\/(\d+)\/(\d+)\/?$/);
+  return m ? 'https://' + C(countryOf(u)).site + '/product/' + m[1] + '/' + m[2] : '';
+}
+/** An affiliate short link of Shopee's Custom Link page (s.shopee.co.id/…, s.shopee.com.my/…). */
+export const isAffShort = (url) => /^https?:\/\/s\.shopee\.(co\.id|com\.my)\/\S+/i.test(String(url || ''));
+/** Any Shopee short link: its redirect says which product it is. */
+export const isShort = (url) => isAffShort(url) || /^https?:\/\/([a-z0-9-]+\.)?(shope|shp)\.ee\/\S+/i.test(String(url || ''));
 
 /** Runs inside the affiliate page (MAIN world): fill, press "Buat Link", read the short links. */
 export function fillAndRead(urls) {

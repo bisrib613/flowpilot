@@ -1,62 +1,105 @@
-# Flowpilot Design Direction
+# Design Guidelines: Neobrutalism
 
-Reading this as: multi-account desktop automation workspace for power operators, in a low-glare industrial slate language, dial ENERGY 1 / RHYTHM 2 / MOTION 1.
+Reading this as: a desktop workspace people use for hours, in a playful neo brutalist dress. The style never costs a click: one topic per page, few choices, plain words.
 
-Dial: ENERGY 1 / RHYTHM 2 / MOTION 1
+Dial: ENERGY 2 / RHYTHM 2 / MOTION 1
 
-## Identity & Mood
+## In Flowpilot
 
-Flowpilot is an operational desktop shell for managing isolated WebView2 sessions, Bulk Video pipelines, Motion Control jobs, and local MCP gateway endpoints. It is a utility instrument, not a marketing page. Surfaces stay muted and low-luminance so operators can run long sessions and view embedded third-party web apps without glare or competing chrome.
+The part below this section is the reference style. These are the choices the app made from it (`src/styles/workspace.css`, `src/components/ui.tsx`); where they differ, this section wins.
 
-## Three Dials
+- **Colors**: canvas `#F3F2FF` with a quiet `#E1DFF7` grid, sidebar `#E6E2FF`, white cards, ink `#111111`, secondary text `#555555`. Primary action pink `#F9A8C9`, chosen or active yellow `#FFE58A`, done or on teal `#8FDCCB`, waiting lavender `#D5C6FA`, information sky `#BDE3FF`, danger `#B42318`. Text on every pastel is ink.
+- **Font**: Fredoka 400 to 700, bundled. Body 14px, helper text 12px, page title 26px in lowercase.
+- **Borders and shadows**: 2px ink borders, radius 10 to 16px, hard shadows without blur: 2px small, 4px cards and main buttons, 8px dialogs. Lists and inputs stay flat or use the small one.
+- **Tilt**: only the sidebar cards, under one degree, straight on hover.
+- **Pressing**: a button moves toward its shadow on hover and lands on it when pressed.
+- **Page**: title and tabs on top, content in the middle, one run bar at the bottom with one pink action. While something runs the bar shows the step, the progress, View log and Stop.
+- **Dialogs**: a colored title strip with a close button, a lavender veil behind. Browser confirm and prompt boxes are not used.
+- **Language**: English everywhere in the interface. Scripts, captions and product names stay in the language of the audience.
+- **Where an option lives**: felt in the result and changed often: in the project. Asked once and remembered: in a dialog. About the machine: in Settings. Never in two places.
 
-- **ENERGY 1 (Calm)**: Low-saturation cool slate surfaces (`#cacdce` canvas, `#e1e3e3` sheet, `#eef0ef` raised controls) prevent eye fatigue across multi-hour sessions.
-- **RHYTHM 2 (Balanced)**: Shared `228px` sidebar and `12px` sheet gutters anchor every view, while inner layouts adapt to each task: flat `56px` rows for Accounts, full-bleed viewport for active WebViews, two-column form plus live log for automation, and an auto-fill card grid for Prompt Library.
-- **MOTION 1 (Hover & State Only)**: `140ms` color/background transitions on controls and smooth arrow scrolling in the profile switcher; zero entrance choreography or endless loops; disabled under `prefers-reduced-motion: reduce`.
+## Visual Style
+- **Aesthetic**: Playful, handcrafted brutalism: warm cream backgrounds, bold black borders, pastel accent colors, rounded corners, scattered decorative elements (stars, blobs, sparkles)
+- **Mood**: Friendly, energetic, approachable: brutalist structure with a joyful, indie personality. Feels like a zine made digital
+- **Inspiration**: parastoo.ui, Neo Brutalism UI component library, Gumroad, indie SaaS
 
-## Liveliness Levers
+## Color Palette
+- **Background**: `#FAFADF`: warm cream, not white and not bright yellow
+- **Surface / Card**: `#FFFFFF`: white cards on cream background
+- **Border + Shadow**: `#111111`: all borders and hard shadows use this
+- **Primary / CTA**: `#E8635A`: coral, buttons and primary actions
+- **Secondary**: `#7B6CF6`: purple, secondary buttons and icon backgrounds
+- **Teal**: `#4ECDC4`: mint, accent buttons and decoration
+- **Yellow**: `#FFE566`: tags, badges, decorative stars
+- **Pink**: `#F9A8B8`: soft accent, CTA blocks, testimonial borders
+- **Lavender**: `#C4B5FD`: CTA section backgrounds, secondary borders
+- **Text Primary**: `#111111`
+- **Text Secondary**: `#555555`: body copy inside cards
 
-- **One focal point per screen**: Filled steel-blue active tab (`--accent`) in Workspace and Accounts; single charcoal primary button (`--action`) in forms and headers.
-- **Hierarchical contrast**: `22px/600` view title, `16px/600` section heading, `14px/400-600` body and controls, `12px/400-500` metadata.
-- **Whitespace as structure**: `12px` outer sheet margin and `20px` sheet padding separate shell chrome from account rows and embedded service WebViews.
-- **One deliberate accent**: Deep steel blue (`--accent: #2c5478`) is reserved for the active profile tab, interactive text actions, and `2px` `:focus-visible` rings.
-- **Identity motif**: Inset slate sheet (`12px` radius, `1px` `--line` border) paired with `IBM Plex Sans` `tabular-nums` on all counts, ports, versions, and log timestamps.
+## Typography
+- **Primary Font**: DM Sans (preferred): friendly geometric sans-serif. Alternatives: Space Grotesk, Nunito
+- **Headings**: Weight 700–800, `clamp(2.5rem, 6vw, 5rem)` for h1, `line-height: 1.1`, `letter-spacing: -0.01em`. **Default to lowercase**: "services i provide" not "SERVICES I PROVIDE"
+- **Body**: Regular 400, `0.95rem`, `line-height: 1.65`, color `#555555`
+- **Labels / Nav**: Medium 500–600, `0.9rem`, normal case (not uppercase)
+- **Annotations**: Handwritten-style (Caveat or similar) used sparingly for callouts
 
-## Palette & Contrast Tokens
+## Spacing & Layout
+- **Overall feel**: Airy: generous padding, elements breathe
+- **Section padding**: `60–80px` vertical, `24–40px` horizontal
+- **Card padding**: `24px`
+- **Grid**: 2-column card layout (services, projects), max-width `960–1100px`, centered
+- **Decorative layer**: Stars, blob splashes, sparkle icons positioned `absolute` around sections: adds handcrafted energy without affecting the layout grid
+- **Mobile**: Single column stack, responsive
 
-Active palette: 2 core neutrals/charcoal (`--canvas`/`--surface`/`--raised` slate base + `--action: #35434b` charcoal) + 1 deliberate accent (`--accent: #2c5478`), plus semantic feedback tokens.
+## Borders & Radius
+- **Border radius**: `10–12px` on cards and containers: rounded, not sharp. `999px` pill on badges and CTA buttons. `50%` on icon circles. **Never `0px`**
+- **Borders**: `2px solid #111111` on cards, buttons, inputs, nav: consistent and always visible
 
-| Token | Hex | Contrast & Role |
-| --- | --- | --- |
-| `--canvas` | `#cacdce` | Outer window frame, sidebar, and workspace top bars |
-| `--surface` | `#e1e3e3` | Inset management sheets, cards, menus, and modal dialogs |
-| `--raised` | `#eef0ef` | Inputs, search field, log viewports, and secondary control fills |
-| `--selected` | `#d1dbe4` | Resumable row highlight, active sidebar/settings state, and control hover |
-| `--line` | `#b8bfc0` | Non-interactive card and sheet dividers |
-| `--rule` | `#cbd0d0` | Subtle row separators and disabled bulk primary fill |
-| `--control` | `#546166` | Interactive input, select, button, and idle-tab borders (`4.01:1` on canvas, `4.97:1` on surface) |
-| `--text` | `#252c30` | Primary copy and headings (`8.87:1` on canvas, `11.00:1` on surface) |
-| `--muted` | `#4e595f` | Secondary metadata and idle nav labels (`4.50:1` on canvas, `5.59:1` on surface) |
-| `--accent` | `#2c5478` | Active profile fill, interactive links, and focus ring (`4.96:1` on canvas, `6.16:1` on surface) |
-| `--action` | `#35434b` | Primary management/submit buttons with `#f4f6f6` label (`9.42:1`) |
-| `--danger` | `#a72d4d` | Destructive actions and error alerts (`5.21:1` on surface, `6.72:1` with `#ffffff`) |
+## Shadows & Elevation
+- **Hard offset shadow**: `box-shadow: 4px 4px 0px 0px #111111`: zero blur, zero spread. This is the signature rule
+- **Small variant**: `3px 3px 0px 0px #111111`: for badges, tags, small elements
+- **Large variant**: `6px 6px 0px 0px #111111`: for CTA blocks and high-prominence elements
+- **Shadows are selective**: prominent cards get a shadow, flat supporting cards use border only. Not everything gets a shadow
+- **Colored shadow variant**: Occasionally shadow uses an accent color (e.g. focus state uses `4px 4px 0px 0px #E8635A`)
+- **No soft or blurred shadows anywhere**
 
-Prompt Library user-selected color markers (`default`, `blue`, `purple`, `green`, `orange`, `red`) apply only to the `4px` top border of a saved prompt card (`--tag-*`, all `>= 3.6:1` on `--surface`) so operators can visually group reusable prompts without altering card backgrounds.
+## Buttons
+- **Primary**: Coral `#E8635A` bg, white text, `font-weight: 700`, `border-radius: 10px`, `2px solid #111`, `4px 4px 0 #111` shadow
+- **Ghost**: Transparent bg, black border and shadow: fills with `#FAFADF` on hover
+- **Pill CTA**: `border-radius: 999px`, coral or pink bg, black border and shadow: used for solo prominent CTAs
+- **Hover**: `transform: translate(2px, 2px)` + shadow shrinks to `2px 2px 0 #111`
+- **Active / press**: `transform: translate(4px, 4px)` + shadow collapses to `none`: feels like a physical button press
 
-## Typography & Scale
+## Icons
+- Line icons inside colored circular containers: `border: 2px solid #111`, `box-shadow: 3px 3px 0 #111`, pastel fill
+- Icon size: ~20–24px inside a 48px circular container (`border-radius: 50%`)
+- Style: Lucide or similar clean line icons, stroke ~1.5–2px
+- Decorative: 4-point star SVG, wavy lines, blob shapes: scattered as non-functional decoration
 
-- **Primary UI font**: Bundled `IBM Plex Sans` (`400`, `500`, `600`) for legible dense UI labels and `tabular-nums` alignment.
-- **Technical monospace**: `ui-monospace, 'Cascadia Mono', Consolas, monospace` at `11px-12px` strictly for JSON payloads, file paths, HTTP endpoints, bearer/OAuth tokens, and log timestamps.
-- **Radius scale**: `--radius-xs: 4px` (service logos, log tags), `--radius-sm: 6px` (status pills, menu items), `--radius-md: 8px` (buttons, inputs, selects, tabs, sub-panels), `--radius-lg: 12px` (sheets, cards), `--radius-xl: 16px` (modal dialogs).
-- **Elevation**: `--floating-shadow` (`0 10px 24px rgb(25 35 40 / 16%)`) is applied exclusively to floating overlays (`.dialog`, `.account-menu`, `.bookmark-context-menu`).
+## Components Spotted
+- **Navbar**: White bg, `2px solid #111` border on all sides, `4px 4px 0 #111` shadow, `10px` radius, logo + icon left, nav links center, CTA right. Floats sticky with `top: 16px`
+- **Service / Feature Cards**: White, `2px solid #111` border, **no shadow** (flat), `10px` radius, `24px` padding, circular icon top-left, bold lowercase title, muted body text
+- **Project Cards**: White, `2px solid #111`, `4px 4px 0 #111` shadow, `10px` radius, image fills top, title + tag labels below
+- **Testimonials**: Slightly rotated (`rotate(-2deg)` / `rotate(1.5deg)`), browser-chrome dots (`● ● ●`) at top, colored border (lavender or pink), `4px 4px 0 #111` shadow, stacked/collage layout
+- **Tags / Badges**: Outlined pill (`border-radius: 999px`, `2px solid #111`, white bg) or filled with accent color, `font-weight: 600`
+- **Inputs**: White, `2px solid #111`, `6px` radius, `3px 3px 0 #111` shadow: focus shifts border and shadow to accent color with `translate(-1px, -1px)` nudge
+- **CTA Section Block**: Full-width, lavender or pink bg, `2px solid #111`, `14px` radius, `6px 6px 0 #111` shadow, centered text + pill button
 
-## One-Line Decision Log (R-31)
+## Imagery & Illustration
+- Product screenshots in hard-bordered frames (`2px solid #111`, `10px` radius): no soft device mockups
+- Sketch/wireframe-style placeholder images with construction corner marks
+- **Scattered SVG decoratives** (core to the style): 4-point star badges in yellow/pink/purple/green, pink and green blob splashes, sparkle icons: positioned absolutely around sections
+- Hand-drawn annotation arrows + handwriting-font callouts ("it's me, hi!") for personality
 
-- **Color**: Muted slate surfaces reduce desktop glare while `#2c5478` accent (`4.96:1`) and `#546166` borders (`>= 4.01:1`) meet WCAG AA text and non-text contrast across every surface.
-- **Layout**: Persistent left platform rail plus inset task sheet keeps service switching one click away without encroaching on native WebView bounds.
-- **Typography**: `IBM Plex Sans` provides crisp distinction at `12px-14px` with `tabular-nums`, while system monospace isolates machine strings (JSON, paths, URLs, tokens, timestamps).
-- **Spacing**: Shared `12px` outer sheet gutter and `16px-20px` internal card rhythm group related controls without dead scrolling whitespace.
-- **Cards & Rows**: Accounts use flat `56px` rows for high-density scanning; cards are reserved for distinct multi-control functional groups in Settings, Motion Control, Bulk Video, and Prompt Library.
-- **Icons**: Shell navigation uses uniform `18px` `1.6px`-stroke `currentColor` inline SVGs so icons track rest, hover, and active text states, while platform entries keep authentic brand marks.
-- **Tap Targets**: Interactive buttons, selects, tabs, and checkbox rows maintain a `44px` minimum target height for reliable pointer and touch operation.
-- **Shadow**: Drop shadows mark only true z-index overlays (dialogs and popup menus) so in-flow sheets and rows sit grounded on the canvas.
+## Overall Replication Notes
+Key things an AI coding tool must know to nail this style:
+
+- **Rounded corners are required**: `10–12px` on cards. `border-radius: 0` is wrong for this style
+- **The shadow rule**: `box-shadow: 4px 4px 0px 0px #111111`: zero blur, always. Single most important rule
+- **Press-down on every interactive element**: `translate(2px,2px)` + shadow shrink on hover; `translate(4px,4px)` + shadow none on click
+- **Background is warm cream `#FAFADF`**: not pure white, not bright yellow
+- **Headings are lowercase by default**: casual and handcrafted, not aggressive
+- **All accent colors coexist**: coral, purple, mint, yellow, pink can all appear in one design; define all 5 as CSS tokens even if not all prominent
+- **Scatter decorative elements**: 3–6 absolute-positioned stars/blobs per section; this is what makes it feel alive and handcrafted, not just "cards with borders"
+- **Shadows are selective**: not every card gets one; flat cards (border only) are intentional and mix with shadowed cards
+- **Fonts feel friendly**: DM Sans, Space Grotesk, Nunito. Not condensed, not ultra-heavy display

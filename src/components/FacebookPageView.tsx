@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core"
 import { useEffect, useState } from "react"
 import type { ProfileCloseMode } from "../services/workspace-policy"
 import type { Account } from "../types"
+import { SERVICES } from "../services/service-registry"
+import { ConfirmDialog, Icon, IconButton, Tabs } from "./ui"
+import ExcludePages from "./ExcludePages"
 import ProfileSwitcher from "./ProfileSwitcher"
 
 type PageInfo = { id: string; name: string; expiresAt: number | null }
@@ -82,7 +85,6 @@ export default function FacebookPageView({
   const [tokenOpen, setTokenOpen] = useState(false)
   const [token, setToken] = useState("")
   const [message, setMessage] = useState("")
-  const [link, setLink] = useState("")
   const [photos, setPhotos] = useState<string[]>([])
   const [video, setVideo] = useState<string | null>(null)
   const [scheduleAt, setScheduleAt] = useState("")
@@ -184,9 +186,8 @@ export default function FacebookPageView({
       done
     )
 
+  const [asking, setAsking] = useState<{ kind: "delete" | "publish"; post: Post } | null>(null)
   const remove = (post: Post) => {
-    const preview = (post.message || "this post").slice(0, 80)
-    if (!window.confirm(`Delete "${preview}" from ${page?.name ?? "the Page"}? This cannot be undone.`)) return
     void runOnPost(post.id, () => invoke("facebook_post_delete", { accountId: account.id, pageId, postId: post.id }), "Post deleted.")
   }
 
@@ -201,11 +202,9 @@ export default function FacebookPageView({
       if (files.length === 0) return
       if (kind === "photo") {
         setVideo(null)
-        setLink("")
         setPhotos((current) => [...current, ...files.filter((file) => !current.includes(file))].slice(0, 10))
       } else {
         setPhotos([])
-        setLink("")
         setVideo(files[0])
       }
     } catch (reason) {
@@ -227,13 +226,12 @@ export default function FacebookPageView({
         accountId: account.id,
         pageId,
         message,
-        link: link.trim() || null,
+        link: null,
         photos,
         video,
         scheduleAt: schedule,
       })
       setMessage("")
-      setLink("")
       setPhotos([])
       setVideo(null)
       setScheduleAt("")
@@ -270,23 +268,16 @@ export default function FacebookPageView({
   return (
     <div className="flow-shell">
       <header className="flow-bar">
-        <button type="button" className="back" onClick={onBack}>
-          ‹ Accounts
-        </button>
+        <button type="button" className="back" onClick={onBack} aria-label="Back to accounts" title="Back to accounts"><Icon name="back" /></button>
+        <img className="flow-logo" src={SERVICES.facebook.logo} width="24" height="24" alt="" />
         <h1 className="sr-only">Facebook Pages</h1>
-        <span className="flow-status is-ready" role="status">
-          Facebook · Token
-        </span>
+        <ProfileSwitcher accounts={accounts} activeId={account.id} onSelect={onSelectAccount} onClose={onCloseProfiles} />
         <div className="flow-controls">
-          <button type="button" className="back" onClick={onAddAccount}>
-            Add account
-          </button>
-          <button type="button" className="back" onClick={() => setTokenOpen((open) => !open)}>
-            Replace token
-          </button>
+          <button type="button" className="back" onClick={onAddAccount} aria-label="Add account" title="Add account"><Icon name="add" /></button>
+          <span className="pill is-done">Token</span>
+          <button type="button" className="close-workspaces" aria-expanded={tokenOpen} onClick={() => setTokenOpen((open) => !open)}><Icon name="key" /> Replace token</button>
         </div>
       </header>
-      <ProfileSwitcher accounts={accounts} activeId={account.id} onSelect={onSelectAccount} onClose={onCloseProfiles} />
       <div className="fb-page-view">
         <aside className="fb-page-list" aria-label="Pages">
           <h2>Pages</h2>
@@ -307,83 +298,46 @@ export default function FacebookPageView({
                   if (tab === "add") setTab("recent")
                 }}
               >
-                {candidate.name}
+                <span className="letter" aria-hidden="true">{candidate.name.slice(0, 1).toUpperCase()}</span>
+                <span className="grow">{candidate.name}</span>
               </button>
             ))
           )}
+          <ExcludePages refresh={pages} />
         </aside>
         <section className="fb-page-main">
           {tokenOpen && (
-            <div className="fb-token-box">
-              <label className="field-label" htmlFor="fb-replace-token">
+            <form className="fb-token-card" onSubmit={(event) => { event.preventDefault(); void replaceToken() }}>
+              <label className="field">
                 New access token
+                <input type="password" autoComplete="off" autoFocus spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste a Page or user access token" />
               </label>
-              <input
-                id="fb-replace-token"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
-                placeholder="Paste a Page or user access token"
-              />
-              <div className="fb-actions">
-                <button type="button" className="primary" disabled={!token.trim() || busyId === "token"} onClick={() => void replaceToken()}>
-                  {busyId === "token" ? "Connecting…" : "Save token"}
-                </button>
-                <button type="button" className="secondary" onClick={() => { setTokenOpen(false); setToken("") }}>
-                  Cancel
-                </button>
+              <div className="row">
+                <button type="button" className="secondary push" onClick={() => { setTokenOpen(false); setToken("") }}>Cancel</button>
+                <button type="submit" className="primary" disabled={!token.trim() || busyId === "token"}>{busyId === "token" ? "Connecting…" : "Save token"}</button>
               </div>
-            </div>
+            </form>
           )}
           {!page ? (
             <p className="session-note">{pages.length > 1 ? "Choose a Page to see its posts." : ""}</p>
           ) : (
             <>
               <div className="fb-page-head">
-                <h2>{page.name}</h2>
-                <span className={expiryLabel(page.expiresAt).warn ? "dialog-error" : "session-note"}>{expiryLabel(page.expiresAt).text}</span>
-                <button type="button" className="secondary" onClick={() => openPost(`https://www.facebook.com/${page.id}`)}>
-                  Open Page in browser
-                </button>
+                <div className="name-block"><h2>{page.name}</h2><span className={expiryLabel(page.expiresAt).warn ? "issue" : ""}>{expiryLabel(page.expiresAt).text}</span></div>
+                <IconButton icon="globe" label="Open Page in browser" onClick={() => openPost(`https://www.facebook.com/${page.id}`)} />
               </div>
-              <div className="fb-tabs" role="tablist">
-                {(["recent", "scheduled", "add"] as const).map((name) => (
-                  <button
-                    type="button"
-                    role="tab"
-                    key={name}
-                    aria-selected={tab === name}
-                    className={tab === name ? "active" : ""}
-                    onClick={() => {
-                      setTab(name)
-                      setNotice("")
-                    }}
-                  >
-                    {name === "recent" ? "Recent posts" : name === "scheduled" ? "Scheduled" : "Add post"}
-                  </button>
-                ))}
-              </div>
-              {error && <p className="dialog-error" role="alert">{error}</p>}
+              <Tabs label="Posts" value={tab} onChange={(name) => { setTab(name); setNotice("") }} options={[["recent", "Recent posts"], ["scheduled", "Scheduled"], ["add", "Add post"]]} />
+              {error && <p className="error-line" role="alert">{error}</p>}
               {notice && <p className="settings-feedback" role="status">{notice}</p>}
               {tab === "add" ? (
                 <div className="fb-compose">
-                  <label className="field-label" htmlFor="fb-message">Text</label>
-                  <textarea id="fb-message" rows={6} value={message} maxLength={60000} onChange={(event) => setMessage(event.target.value)} />
-                  {photos.length === 0 && !video && (
-                    <>
-                      <label className="field-label" htmlFor="fb-link">Link (optional)</label>
-                      <input id="fb-link" type="url" value={link} placeholder="https://…" onChange={(event) => setLink(event.target.value)} />
-                    </>
-                  )}
-                  <div className="fb-actions">
-                    <button type="button" className="secondary" disabled={!!video || photos.length >= 10} onClick={() => void chooseMedia("photo")}>
-                      Add photos
-                    </button>
-                    <button type="button" className="secondary" disabled={photos.length > 0} onClick={() => void chooseMedia("video")}>
-                      {video ? "Change video" : "Add video"}
-                    </button>
+                  <label className="field">
+                    Text
+                    <textarea rows={6} value={message} maxLength={60000} placeholder="Write your post" onChange={(event) => setMessage(event.target.value)} />
+                  </label>
+                  <div className="row wrap">
+                    <button type="button" className="secondary btn-sm" disabled={!!video || photos.length >= 10} onClick={() => void chooseMedia("photo")}><Icon name="image" /> Add photos</button>
+                    <button type="button" className="secondary btn-sm" disabled={photos.length > 0} onClick={() => void chooseMedia("video")}><Icon name="video" /> {video ? "Change video" : "Add video"}</button>
                   </div>
                   {(photos.length > 0 || video) && (
                     <ul className="fb-media">
@@ -401,14 +355,16 @@ export default function FacebookPageView({
                       )}
                     </ul>
                   )}
-                  <label className="field-label" htmlFor="fb-schedule">Schedule (optional)</label>
-                  <input id="fb-schedule" type="datetime-local" min={minSchedule} value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} />
-                  <p className="session-note">Leave empty to publish now. Scheduled posts must be at least 10 minutes ahead.</p>
-                  <div className="fb-actions">
+                  <label className="field">
+                    Schedule (optional)
+                    <input type="datetime-local" min={minSchedule} value={scheduleAt} onChange={(event) => setScheduleAt(event.target.value)} />
+                  </label>
+                  <div className="row">
+                    <span className="hint grow">Leave empty to publish now. Scheduled posts must be at least 10 minutes ahead.</span>
                     <button
                       type="button"
                       className="primary"
-                      disabled={publishing || (!message.trim() && !link.trim() && photos.length === 0 && !video)}
+                      disabled={publishing || (!message.trim() && photos.length === 0 && !video)}
                       onClick={() => void publish()}
                     >
                       {publishing ? "Posting…" : scheduleAt ? "Schedule post" : "Publish now"}
@@ -423,7 +379,7 @@ export default function FacebookPageView({
                   )}
                   {list.posts.map((post) => (
                     <article className="fb-post" key={post.id}>
-                      {post.picture && <img src={post.picture} alt="" width={120} height={120} loading="lazy" referrerPolicy="no-referrer" />}
+                      {post.picture && <img src={post.picture} alt="" width={58} height={58} loading="lazy" referrerPolicy="no-referrer" />}
                       <div className="fb-post-body">
                         {editing?.id === post.id ? (
                           <textarea rows={4} value={editing.text} onChange={(event) => setEditing({ id: post.id, text: event.target.value })} />
@@ -436,7 +392,7 @@ export default function FacebookPageView({
                             : post.created_time
                               ? new Date(post.created_time).toLocaleString()
                               : ""}
-                          {tab === "recent" && ` · ♥ ${post.reactions ?? 0} · 💬 ${post.comments ?? 0} · ↗ ${post.shares ?? 0}`}
+                          {tab === "recent" && `, ${post.reactions ?? 0} likes, ${post.comments ?? 0} comments, ${post.shares ?? 0} shares`}
                         </p>
                         {rescheduling?.id === post.id && (
                           <div className="fb-actions">
@@ -452,54 +408,22 @@ export default function FacebookPageView({
                             <button type="button" className="secondary" onClick={() => setRescheduling(null)}>Cancel</button>
                           </div>
                         )}
-                        <div className="fb-actions">
-                          {editing?.id === post.id ? (
-                            <>
-                              <button
-                                type="button"
-                                className="primary"
-                                disabled={busyId === post.id}
-                                onClick={() => void update(post.id, { message: editing.text }, "Post updated.")}
-                              >
-                                Save
-                              </button>
-                              <button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel</button>
-                            </>
-                          ) : (
-                            <button type="button" className="secondary" disabled={busyId === post.id} onClick={() => setEditing({ id: post.id, text: post.message || "" })}>
-                              Edit
-                            </button>
-                          )}
-                          {tab === "scheduled" && (
-                            <>
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={busyId === post.id}
-                                onClick={() => {
-                                  if (window.confirm("Publish this post now?")) void update(post.id, { publishNow: true }, "Post published.")
-                                }}
-                              >
-                                Publish now
-                              </button>
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={busyId === post.id}
-                                onClick={() => setRescheduling({ id: post.id, at: post.scheduled_publish_time ? toLocalInput(post.scheduled_publish_time) : "" })}
-                              >
-                                Reschedule
-                              </button>
-                            </>
-                          )}
-                          <button type="button" className="secondary" onClick={() => openPost(post.url)}>
-                            Open in browser
-                          </button>
-                          <button type="button" className="secondary danger-item" disabled={busyId === post.id} onClick={() => remove(post)}>
-                            Delete
-                          </button>
-                        </div>
+                        {editing?.id === post.id && (
+                          <div className="row">
+                            <button type="button" className="primary btn-sm" disabled={busyId === post.id} onClick={() => void update(post.id, { message: editing.text }, "Post updated.")}>Save</button>
+                            <button type="button" className="secondary btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+                          </div>
+                        )}
                       </div>
+                      {tab === "scheduled" && (
+                        <>
+                          <button type="button" className="secondary btn-sm" disabled={busyId === post.id} onClick={() => setAsking({ kind: "publish", post })}>Publish now</button>
+                          <IconButton icon="calendar" label="Reschedule" disabled={busyId === post.id} onClick={() => setRescheduling({ id: post.id, at: post.scheduled_publish_time ? toLocalInput(post.scheduled_publish_time) : "" })} />
+                        </>
+                      )}
+                      <IconButton icon="edit" label="Edit text" disabled={busyId === post.id} onClick={() => setEditing({ id: post.id, text: post.message || "" })} />
+                      <IconButton icon="globe" label="Open in browser" onClick={() => openPost(post.url)} />
+                      <IconButton icon="trash" label="Delete post" disabled={busyId === post.id} onClick={() => setAsking({ kind: "delete", post })} />
                     </article>
                   ))}
                   {list.next && (
@@ -515,6 +439,22 @@ export default function FacebookPageView({
           {!page && notice && <p className="settings-feedback" role="status">{notice}</p>}
         </section>
       </div>
+      {asking && (
+        <ConfirmDialog
+          title={asking.kind === "delete" ? "Delete this post?" : "Publish this post now?"}
+          confirm={asking.kind === "delete" ? "Delete post" : "Publish now"}
+          danger={asking.kind === "delete"}
+          onClose={() => setAsking(null)}
+          onConfirm={() => {
+            const { kind, post } = asking
+            setAsking(null)
+            if (kind === "delete") remove(post)
+            else void update(post.id, { publishNow: true }, "Post published.")
+          }}
+        >
+          <p>"{(asking.post.message || "Post without text").slice(0, 120)}" on {page?.name ?? "the Page"}.{asking.kind === "delete" ? " This cannot be undone." : " It goes out right away instead of at its scheduled time."}</p>
+        </ConfirmDialog>
+      )}
     </div>
   )
 }

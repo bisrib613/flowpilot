@@ -80,6 +80,8 @@ jobs:
           $tauriConfigPath = "src-tauri/tauri.conf.json"
           $tauriConfig = Get-Content $tauriConfigPath -Raw | ConvertFrom-Json
           $tauriConfig.version = $version
+          # The in-app updater needs the signed installer and latest.json; PR builds have no signing key and leave this off.
+          $tauriConfig.bundle.createUpdaterArtifacts = $true
           $tauriConfig | ConvertTo-Json -Depth 100 | Set-Content $tauriConfigPath -Encoding utf8NoBOM
 
           $cargoPath = "src-tauri/Cargo.toml"
@@ -88,6 +90,11 @@ jobs:
           $resolvedCargoPath = (Resolve-Path $cargoPath).Path
           $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
           [System.IO.File]::WriteAllText($resolvedCargoPath, $cargo, $utf8NoBom)
+
+          # Shown in the app under Settings, Updates.
+          $notesPath = "docs/releases/$tag.md"
+          $notes = if (Test-Path $notesPath) { (Get-Content $notesPath -Raw).Trim() } else { "Flowpilot $tag" }
+          "notes<<FLOWPILOT_NOTES`n$notes`nFLOWPILOT_NOTES" >> $env:GITHUB_OUTPUT
 
       - name: Build and publish release
         uses: tauri-apps/tauri-action@v0.6
@@ -98,7 +105,28 @@ jobs:
         with:
           tagName: ${{ steps.version.outputs.tag }}
           releaseName: Flowpilot ${{ steps.version.outputs.tag }}
-          releaseBody: Flowpilot ${{ steps.version.outputs.tag }}
-          releaseDraft: false
+          releaseBody: ${{ steps.version.outputs.notes }}
+          releaseCommitish: ${{ github.sha }}
+          # published by the next step, once the update files are there
+          releaseDraft: true
           prerelease: ${{ inputs.prerelease || contains(github.event.head_commit.message, '[prerelease]') }}
           includeUpdaterJson: true
+
+      - name: Check the update files and publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease || contains(github.event.head_commit.message, '[prerelease]') }}
+        run: |
+          # A release without latest.json would break "Check for updates" in every installed Flowpilot: it stays a draft.
+          gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern latest.json --dir update-check
+          if ($LASTEXITCODE -ne 0) { throw "latest.json is missing: the release stays a draft." }
+          $latest = Get-Content "update-check/latest.json" -Raw | ConvertFrom-Json
+          $win = $latest.platforms.'windows-x86_64'
+          if ("v$($latest.version)" -ne $env:TAG) { throw "latest.json names version $($latest.version), not $env:TAG." }
+          if ([string]::IsNullOrWhiteSpace($win.signature)) { throw "latest.json has no signature for Windows." }
+          if ($win.url -notlike "*/releases/download/$env:TAG/*.exe") { throw "latest.json points to $($win.url)." }
+          $state = if ($env:PRERELEASE -eq 'true') { @('--prerelease') } else { @('--prerelease=false', '--latest') }
+          gh release edit $env:TAG --repo $env:GITHUB_REPOSITORY --draft=false @state
+          if ($LASTEXITCODE -ne 0) { throw "The release could not be published." }

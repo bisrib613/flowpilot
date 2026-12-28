@@ -775,6 +775,20 @@ pub(crate) fn clamp_bulk_duration(requested: Option<u32>, _model: &str) -> Optio
     Some((clamped, clamped != raw))
 }
 
+/// The longest clip one generate can make: Flow's Omni slider ends at 15 s on Pro accounts, at 10 s on the others.
+pub(crate) const FLOW_CLIP_MAX: u32 = 15;
+
+/// Credits of one clip that may use the whole slider (single generations: the `flow` tool and Affiliate).
+pub(crate) fn estimate_flow_clip_credits(model: &str, quality: &str, duration: Option<u32>) -> u64 {
+    match duration {
+        Some(secs) if secs > 10 && model.to_ascii_lowercase().contains("omni") => {
+            let secs = secs.min(FLOW_CLIP_MAX) as u64;
+            if quality.eq_ignore_ascii_case("360p") { secs } else { secs * 3 }
+        }
+        _ => estimate_bulk_video_credits(model, quality, duration),
+    }
+}
+
 /// Live-verified Google Flow credit cost (`Output count: x1`, `Video + Ingredients`).
 /// `1080p` uses the `720p` generation tier because Flow generates at 720p and upscales on download.
 pub(crate) fn estimate_bulk_video_credits(model: &str, quality: &str, duration: Option<u32>) -> u64 {
@@ -810,6 +824,10 @@ mod tests {
         assert_eq!(estimate_bulk_video_credits("Omni 1.2 Flash", "720p", Some(3)), 9);
         assert_eq!(estimate_bulk_video_credits("Omni 1.2 Flash", "720p", Some(8)), 24);
         assert_eq!(estimate_bulk_video_credits("Omni 1.2 Flash", "1080p", Some(12)), 30);
+        assert_eq!(super::estimate_flow_clip_credits("Omni 1.2 Flash", "360p", Some(15)), 15);
+        assert_eq!(super::estimate_flow_clip_credits("Omni 1.2 Flash", "720p", Some(20)), 45);
+        assert_eq!(super::estimate_flow_clip_credits("Omni 1.2 Flash", "720p", Some(8)), 24);
+        assert_eq!(super::estimate_flow_clip_credits("Veo 3.1 - Lite", "720p", Some(15)), 10);
 
         // Veo 3.1 fixed tiers
         assert_eq!(estimate_bulk_video_credits("Veo 3.1 - Lite", "720p", Some(10)), 10);

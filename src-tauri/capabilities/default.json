@@ -77,7 +77,12 @@
     "allow-affiliate-nexabot",
     "allow-affiliate-nexabot-status",
     "allow-affiliate-allow-media",
+    "allow-affiliate-project-dir",
+    "allow-affiliate-move-file",
+    "allow-affiliate-drop-render",
+    "allow-affiliate-choose-image",
     "allow-affiliate-fetch-image",
+    "allow-affiliate-resolve-link",
     "allow-affiliate-save-file",
     "allow-affiliate-concat",
     "allow-affiliate-media-duration",
@@ -92,6 +97,7 @@
     "allow-affiliate-project-load",
     "allow-affiliate-project-save",
     "allow-affiliate-project-delete",
+    "allow-affiliate-items-delete",
     "allow-facebook-pages-list",
     "allow-facebook-pages-connect",
     "allow-facebook-pages-disconnect",
@@ -99,6 +105,8 @@
     "allow-facebook-post-update",
     "allow-facebook-post-delete",
     "allow-facebook-choose-media",
+    "allow-facebook-excluded-pages",
+    "allow-facebook-exclude-pages",
     "allow-facebook-publish",
     "allow-facebook-open-url",
     "allow-list-prompts",
@@ -114,6 +122,7 @@
     "allow-autostart-status",
     "allow-set-autostart",
     "allow-get-activity-logs",
+    "allow-affiliate-log",
     "allow-clear-activity-logs"
   ]
 }

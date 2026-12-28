@@ -137,7 +137,7 @@ export async function mergeNative(dir: string, clips: RenderClip[], opts: { audi
         break
       } catch (e) { lastError = String(e) }
     }
-    if (!ok) throw new Error(`ffmpeg gagal memproses ${c.label || "scene " + c.n}: ${lastError}`)
+    if (!ok) throw new Error(`ffmpeg could not process ${c.label || "scene " + c.n}: ${lastError}`)
     segs.push(out)
     if (c.text) srt.push(`${srt.length + 1}\n${srtTime(t)} --> ${srtTime(t + (voDur || plan.dur))}\n${c.text}\n`)
     t += plan.dur
@@ -199,7 +199,7 @@ export async function renderProduct(dir: string, clips: RenderInput[], end: { ph
 export async function slideVideoNative(dir: string, frames: Blob[], opts: { holds?: number[]; hold?: number; slide?: number } = {}): Promise<string> {
   const slide = opts.slide || 0.35
   const n = frames.length
-  if (!n) throw new Error("Tidak ada gambar untuk video slide")
+  if (!n) throw new Error("There is no picture for the slide video")
   const holds = Array.from({ length: n }, (_, i) => Math.max(1, Number(Array.isArray(opts.holds) ? opts.holds[i] : 0) || Number(opts.hold) || 3.5))
   const at = (i: number) => holds.slice(0, i).reduce((a, b) => a + b, 0)
   const args: string[] = []

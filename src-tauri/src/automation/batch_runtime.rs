@@ -22,7 +22,7 @@ use super::{
     bulk_project::{clamp_bulk_duration, estimate_bulk_video_credits, normalize_asset_stem},
     bulk_settings::load_settings,
     flow_session::{
-        clear_blocking_modal, download_flow_media, is_credit_error, read_credits,
+        clear_blocking_modal, download_flow_media, ensure_credits, is_credit_error,
         rename_canvas_image, sanitize_media_id_stem, script, set_duration, step, wait_stage,
     },
     flow_single::{
@@ -479,24 +479,7 @@ fn ensure_profile_credits(
     cache: &mut Option<u64>,
     required: u64,
 ) -> Result<(), AutomationError> {
-    if required == 0 {
-        return Ok(());
-    }
-    let remaining = match *cache {
-        Some(c) => c,
-        None => match read_credits(browser, check_cancelled) {
-            Ok(c) => {
-                *cache = Some(c);
-                c
-            }
-            Err(AutomationError::Cancelled) => return Err(AutomationError::Cancelled),
-            Err(_) => return Ok(()),
-        },
-    };
-    if remaining < required {
-        return Err(AutomationError::InsufficientCredits { remaining, required });
-    }
-    Ok(())
+    ensure_credits(browser, cache, required, check_cancelled).map(|_| ())
 }
 
 fn format_auto_err(err: &AutomationError) -> String {

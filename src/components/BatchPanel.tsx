@@ -10,6 +10,7 @@ import {
   type BatchSpreadsheetPreview,
 } from "../services/batch-job"
 import MentionTextarea, { type MentionSuggestion } from "./MentionTextarea"
+import { Seg } from "./ui"
 import PromptPickerModal from "./PromptPickerModal"
 
 type FlowProfile = {
@@ -639,32 +640,12 @@ export default function BatchPanel({
                 </button>
               </div>
 
-              <div className="batch-output-toggle">
-                <span>Output</span>
-                <div className="bulk-template-switch" role="group" aria-label="Output type">
-                  <button
-                    type="button"
-                    className={`secondary ${isVideo ? "is-active" : ""}`}
-                    aria-pressed={isVideo}
-                    onClick={() =>
-                      updateBatchDraft({
-                        outputType: "video",
-                        aspectRatio: draft.aspectRatio === "16:9" ? "16:9" : "9:16",
-                      })
-                    }
-                  >
-                    Video
-                  </button>
-                  <button
-                    type="button"
-                    className={`secondary ${!isVideo ? "is-active" : ""}`}
-                    aria-pressed={!isVideo}
-                    onClick={() => updateBatchDraft({ outputType: "image" })}
-                  >
-                    Image
-                  </button>
-                </div>
-              </div>
+              <Seg
+                label="Output"
+                value={isVideo ? "video" : "image"}
+                options={[["video", "Video"], ["image", "Image"]]}
+                onChange={(v) => updateBatchDraft(v === "video" ? { outputType: "video", aspectRatio: draft.aspectRatio === "16:9" ? "16:9" : "9:16" } : { outputType: "image" })}
+              />
 
               <div className="motion-options">
                 {(!isVideo || useStep1Image) && (
@@ -693,20 +674,6 @@ export default function BatchPanel({
                     </select>
                   </label>
                 )}
-
-                <label className="motion-field">
-                  Aspect ratio
-                  <select
-                    value={draft.aspectRatio}
-                    onChange={(e) => updateBatchDraft({ aspectRatio: e.target.value })}
-                  >
-                    <option value="9:16">9:16</option>
-                    <option value="16:9">16:9</option>
-                    {!isVideo && <option value="3:4">3:4</option>}
-                    {!isVideo && <option value="4:5">4:5</option>}
-                    {!isVideo && <option value="1:1">1:1</option>}
-                  </select>
-                </label>
 
                 {isVideo && (
                   <label className="motion-field">
@@ -738,6 +705,12 @@ export default function BatchPanel({
                   </label>
                 )}
               </div>
+              <Seg
+                label="Aspect ratio"
+                value={draft.aspectRatio}
+                options={(isVideo ? ["9:16", "16:9"] : ["9:16", "16:9", "3:4", "4:5", "1:1"]).map((r) => [r, r] as const)}
+                onChange={(v) => updateBatchDraft({ aspectRatio: v })}
+              />
 
               <div className="motion-file">
                 <div className="bulk-file-meta">

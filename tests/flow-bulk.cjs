@@ -623,3 +623,14 @@ test('flow.js: settings step clicks the project prompt box trigger, not the agen
   assert.ok(env.clicks.includes(projectTrigger), 'project settings trigger should be clicked')
   assert.ok(!env.clicks.includes(panelTrigger), 'agent panel trigger must not be clicked')
 })
+
+test('flow.js: the length slider counts from 3 s, up to 10 s or, on Pro accounts, 15 s', () => {
+  for (const [max, ask, value, seconds] of [['7', 8, 5, 8], ['12', 8, 5, 8], ['12', 15, 12, 15], ['7', 15, 7, 10]]) {
+    const slider = el('input', { type: 'range', 'aria-label': 'Length', min: '0', max, value: '0' })
+    const env = createEnv([el('flow-prompt-box-settings', {}, '', [slider])])
+    env.run('duration', ask)
+    assert.equal(Number(slider.value), value, `max ${max}, ${ask} s`)
+    // an account that ends at 10 s says so: the caller learns the limit before anything is generated
+    assert.equal(env.run('readDurationState', null).seconds, seconds)
+  }
+})

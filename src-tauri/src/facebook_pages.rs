@@ -61,6 +61,50 @@ pub(crate) fn load_index<R: Runtime>(app: &AppHandle<R>) -> Result<PageIndex, St
     read_index(&index_path(app)?)
 }
 
+fn excluded_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    app.path()
+        .resolve("facebook-pages-excluded.json", BaseDirectory::AppLocalData)
+        .map_err(|e| e.to_string())
+}
+
+fn read_excluded(file: &Path) -> Result<Vec<String>, String> {
+    match fs::read(file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "The excluded Facebook Page list is corrupt.".to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(_) => Err("Unable to read the excluded Facebook Page list.".into()),
+    }
+}
+
+/// Page ids that automation (Affiliate, MCP posting) skips. A local list only: the tokens stay saved, nothing is
+/// changed on Facebook, and a Page can be included again at any time.
+pub(crate) fn load_excluded<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<String>, String> {
+    let _guard = INDEX_LOCK.lock().map_err(|_| "Facebook Page storage lock unavailable")?;
+    read_excluded(&excluded_path(app)?)
+}
+
+/// The connected Pages without the excluded ones.
+pub(crate) fn without_excluded(mut index: PageIndex, excluded: &[String]) -> PageIndex {
+    for pages in index.values_mut() {
+        pages.retain(|page| !excluded.contains(&page.id));
+    }
+    index
+}
+
+#[tauri::command]
+pub fn facebook_excluded_pages<R: Runtime>(app: AppHandle<R>) -> Result<Vec<String>, String> {
+    load_excluded(&app)
+}
+
+#[tauri::command]
+pub fn facebook_exclude_pages<R: Runtime>(app: AppHandle<R>, page_ids: Vec<String>) -> Result<Vec<String>, String> {
+    let mut ids: Vec<String> = page_ids.into_iter().filter(|id| valid_page_id(id)).collect();
+    ids.sort();
+    ids.dedup();
+    let _guard = INDEX_LOCK.lock().map_err(|_| "Facebook Page storage lock unavailable")?;
+    crate::atomic_store::write(&excluded_path(&app)?, &serde_json::to_vec(&ids).map_err(|e| e.to_string())?)?;
+    Ok(ids)
+}
+
 fn valid_account_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
 }
@@ -878,6 +922,8 @@ mod tests {
         index.insert("fb-1".into(), vec![PageInfo { id: "123".into(), name: "Toko".into(), expires_at: Some(0) }]);
         write_index(&file, &index).unwrap();
         assert_eq!(read_index(&file).unwrap(), index);
+        assert!(without_excluded(index.clone(), &["123".into()])["fb-1"].is_empty());
+        assert_eq!(without_excluded(index.clone(), &["9".into()]), index);
         fs::remove_file(&file).unwrap();
         assert!(valid_page_id("1234567890"));
         assert!(!valid_page_id("12/34"));

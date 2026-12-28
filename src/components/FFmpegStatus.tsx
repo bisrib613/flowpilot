@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react"
 
 type Source = "managed" | "path" | "missing" | "unsupported"
 
-export default function FFmpegStatus({ onReady }: { onReady?: (ready: boolean) => void }) {
+export default function FFmpegStatus({ onReady, always = false }: { onReady?: (ready: boolean) => void; always?: boolean }) {
   const [source, setSource] = useState<Source>()
   const [installing, setInstalling] = useState(false)
   const [error, setError] = useState("")
@@ -21,7 +21,7 @@ export default function FFmpegStatus({ onReady }: { onReady?: (ready: boolean) =
   const ready = source === "managed" || source === "path"
   useEffect(() => { onReady?.(ready) }, [onReady, ready])
 
-  if (ready && !installing && !error) {
+  if (ready && !installing && !error && !always) {
     return null
   }
 
@@ -43,7 +43,8 @@ export default function FFmpegStatus({ onReady }: { onReady?: (ready: boolean) =
       <div><strong>FFmpeg</strong>
         <span role="status">{installing ? "Downloading and verifying FFmpeg…" : source === "managed" ? "Installed by Flowpilot" : source === "path" ? "Available on system PATH" : source === "missing" ? "Required to prepare and assemble clips" : source === "unsupported" ? "Available on Windows" : error ? "Could not check FFmpeg" : "Checking availability…"}</span>
       </div>
-      {source === "missing" && <button className="secondary" type="button" disabled={installing} onClick={() => void install()}>{installing ? "Installing…" : "Install FFmpeg · 115 MB"}</button>}
+      {ready && <span className="settings-status-pill is-on">Ready</span>}
+      {source === "missing" && <button className="secondary" type="button" disabled={installing} onClick={() => void install()}>{installing ? "Installing…" : "Install FFmpeg (115 MB)"}</button>}
     </div>
     {error && <p className="dialog-error" role="alert">{error}</p>}
   </div>

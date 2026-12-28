@@ -1,424 +1,321 @@
 import { invoke } from "@tauri-apps/api/core"
 import { useMemo, useRef, useState } from "react"
-import { generateVideos, postingOf, publishVideos, unsentKeys } from "../../affiliate/engine/pipeline"
-import { creditEstimate, itemOf, projectRoot } from "../../affiliate/engine/run"
-import { affiautoSettings, directOf, plan, promptFor, scriptStale, silentOf } from "../../affiliate/engine/video"
+import { generateVideos } from "../../affiliate/engine/pipeline"
+import { creditEstimate, projectRoot, videoRows, videosOf, videoTotal } from "../../affiliate/engine/run"
+import { affiautoSettings, clipMaxOf, durOf, flowLimit, formatForDuration, MAX_DURATION, MIN_CLIP, scriptStale } from "../../affiliate/engine/video"
 import { facts as factsLib, links } from "../../affiliate/knowledge"
-import { MARKETS as HUNT_MARKETS, rankProducts } from "../../affiliate/knowledge/hunter.js"
-import { readShowcase, type ShowcaseProduct } from "../../affiliate/posting"
-import { etalaseProduct, mergeProducts, type Project, type ProductItem, type ProjectInput } from "../../affiliate/projects"
-import { stateText } from "../../affiliate/publish"
-import { huntProducts } from "../../affiliate/reader"
+import type { ShowcaseProduct } from "../../affiliate/posting"
+import { etalaseProduct, mergeProducts, removeFamily, removeProduct, type ProductItem, type ProjectInput } from "../../affiliate/projects"
 import { getRuntime } from "../../affiliate/runtime"
-import { startRun, stopRun, useRun, type RunCtx } from "../../affiliate/store"
-import ContentTypeSelect from "./ContentTypeSelect"
-import { PostingCard, RunBar, RunLog, ScriptPanel, useDests } from "./parts"
+import { CLIP_SECONDS, CTA_STYLES, SALES_TALKS } from "../../affiliate/settings"
+import { removeItems, startRun, useRun } from "../../affiliate/store"
+import { ConfirmDialog, Icon, IconButton, Seg, Select, Switch, Tabs, type Choice } from "../ui"
+import { CharacterDialog, DeleteFilesDialog, FindDialog, OwnProductDialog, ShowcaseDialog, TypeDialog, typeLabel } from "./dialogs"
+import { VideoPosting } from "./Posting"
+import ProductPanel from "./ProductPanel"
+import type { ProjectProps } from "./ProjectView"
+import RunBar from "./RunBar"
 
-type Props = { project: Project; change: (patch: Partial<Project>) => void; head: React.ReactNode }
-
-const DURATIONS = [[10, "10 dtk"], [15, "15 dtk"], [20, "20 dtk"], [30, "30 dtk"]] as const
-const PLATFORMS = [["tiktok", "TikTok Shop"], ["shopee", "Shopee Video"], ["both", "TikTok Shop + Shopee"]] as const
-const FORMATS = [["auto", "Otomatis"], ["scene", "Per scene"], ["sequence", "Storyboard sequence"], ["full", "Storyboard full"]] as const
-const LANGUAGES = [["Indonesia", "Indonesia"], ["Malaysia", "Malaysia"], ["English", "English"]] as const
-const SPEECH = [["vo", "Voice over saja"], ["mix", "Voice over + talking"], ["talk", "Talking: avatar bicara"]] as const
-const COUNTS = [1, 2, 3, 5, 10] as const
-const HOOKS = [[0, "Tidak"], [1, "+1"], [2, "+2"], [3, "+3"], [5, "+5"]] as const
-const RUN_MODES = [["full", "Full auto"], ["review", "Cek naskah dulu"]] as const
-/** Content types where the people may talk or stay silent (Affiauto's "Talking / VO" switch). */
+const PLATFORMS = [["both", "TikTok + Shopee"], ["tiktok", "TikTok Shop"], ["shopee", "Shopee Video"]] as const
+const LANGUAGES = [["Indonesia", "Indonesian"], ["Malaysia", "Malay"], ["English", "English"]] as const
+const SPEECH = [["vo", "Voice over only"], ["mix", "Voice over + talking"], ["talk", "Talking: the person speaks"]] as const
+const MODES: [ProjectInput["runMode"], string, string][] = [
+  ["review", "Check every script", "You approve each one, then click Generate"],
+  ["auto", "Only scripts with issues", "The rest are approved, then click Generate"],
+  ["full", "Full auto", "Runs to the finished video"],
+]
+/** Content types where the people may talk or stay silent. */
 const TALK_ANGLES = ["mirror", "tryon", "flatlay"]
-
-const pad = (n: number) => String(n).padStart(2, "0")
-const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, "") } catch { return u } }
-
-async function downscale(file: File, max = 1280): Promise<string> {
-  const bitmap = await createImageBitmap(file)
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
-  const canvas = document.createElement("canvas")
-  canvas.width = Math.round(bitmap.width * scale)
-  canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  return canvas.toDataURL("image/jpeg", 0.86)
-}
-
-/** Pictures and clips made out of the plan's total. */
-function progressOf(it: any, s: any): { images: [number, number]; videos: [number, number] } {
-  const media = it.media || {}
-  const made = (prefix: string) => Object.keys(media).filter((k) => k.startsWith(prefix) && media[k]).length
-  let images = 0
-  let videos = 0
+const OTHER = -1
+/** A name for a link that was not read yet: the words in its address, else the shop. */
+const nameOfLink = (u: string) => {
   try {
-    const pl = plan(it, s)
-    if (pl.kind === "parts") { images = pl.oneSheet ? 1 : pl.parts.length; videos = pl.parts.length }
-    else { images = pl.list.filter((x: any) => x.slot < 200 && !x.frame).length; videos = pl.list.filter((x: any) => x.slot < 200).length }
-  } catch { /* no script yet */ }
-  if (directOf(s, it)) images = 0
-  return { images: [Math.min(images, made("sheet:") + made("image:")), images], videos: [Math.min(videos, made("video:")), videos] }
+    const url = new URL(u)
+    const words = decodeURIComponent(url.pathname).replace(/-i\.\d+\.\d+.*$/, "").split("/").filter((x) => /[a-z]{3}/i.test(x) && x.includes("-")).sort((a, b) => b.length - a.length)[0]
+    return words ? words.replace(/[-_]+/g, " ").trim().slice(0, 80) : url.hostname.replace(/^www\./, "") + url.pathname.slice(0, 24)
+  } catch { return u }
 }
 
-type Badge = { text: string; tone: "run" | "need" | "done" | "fail" | "wait" }
-function badgeOf(p: ProductItem, it: any, running: boolean): Badge {
-  if (it.video) return { text: "Jadi", tone: "done" }
-  if (running && (it.status || p.status === "reading") && it.status !== "dijeda") return { text: "Berjalan", tone: "run" }
-  if (it.status === "dijeda" || /dihentikan/i.test(it.error || "")) return { text: "Dijeda", tone: "wait" }
-  if (p.status === "error") return { text: "Link gagal dibaca", tone: "fail" }
-  if (it.stage === "gagal" || it.error) return { text: "Gagal", tone: "fail" }
-  if (it.script && !it.approved) return { text: "Naskah perlu disetujui", tone: "need" }
-  if (p.status !== "read") return { text: "Antre", tone: "wait" }
-  return { text: it.script ? "Menunggu video" : "Menunggu naskah", tone: "wait" }
-}
-
-/** Every Flow job of a product in order, as the engine sends it (batch.js plan): label, key, slot, kind. */
-type FlowJob = { key: string; label: string; slot: number; kind: "image" | "video"; from?: number }
-function jobsOf(it: any, s: any): FlowJob[] {
-  let pl: any
-  try { pl = plan(it, s) } catch { return [] }
-  const out: FlowJob[] = []
-  const direct = directOf(s, it)
-  if (pl.kind === "scene") {
-    for (const x of pl.list) {
-      if (x.photo) continue
-      if (!direct && !x.frame) out.push({ key: "image:" + x.slot, label: `Gambar ${x.label}`, slot: x.slot, kind: "image" })
-      out.push({ key: "video:" + x.slot, label: `Video ${x.label}`, slot: x.slot, kind: "video", from: x.frame || x.slot })
-    }
-  } else {
-    if (!direct) for (const pt of pl.parts) if (!out.some((j) => j.key === "image:" + pt.sheet)) out.push({ key: "image:" + pt.sheet, label: pl.full ? "Storyboard full" : `Storyboard part ${pt.part}`, slot: pt.sheet, kind: "image" })
-    for (const pt of pl.parts) out.push({ key: "video:" + pt.video, label: pl.full ? "Video" : `Video part ${pt.part}`, slot: pt.video, kind: "video", from: pt.sheet })
-  }
-  return out
-}
-
-/** Scene screen → Prompt (Affiauto): the prompt each Flow job gets, editable; an edit drops what that job made. */
-function PromptList({ it, s, busy, onSave }: { it: any; s: any; busy: boolean; onSave: (key: string, prompt: string | null, drop: string[]) => void }) {
-  const [open, setOpen] = useState<string | null>(null)
-  const [draft, setDraft] = useState("")
-  const jobs = jobsOf(it, s)
-  if (!jobs.length) return null
-  const textOf = (j: { slot: number; kind: "image" | "video" }) => { try { return promptFor(it, s, j.slot, j.kind).prompt } catch (e) { return String((e as Error).message || e) } }
-  // the media keys a job made: an image drops its own clip too (the clip started from it)
-  const dropOf = (j: { key: string; slot: number; kind: string }) => {
-    const media = Object.keys(it.media || {})
-    if (j.kind === "video") return [j.key]
-    const own = media.filter((k) => k === j.key || k === "sheet:" + j.slot)
-    // the clips that started from this picture (a shared frame or one storyboard feeds several)
-    const clips = jobs.filter((x) => x.kind === "video" && x.from === j.slot).map((x) => x.key)
-    return own.concat(clips)
-  }
+/** A few common numbers and "Other" with a box to type one. */
+function Count({ label, note, list, value, min, max, disabled, onChange }: { label: string; note?: string; list: readonly number[]; value: number; min: number; max: number; disabled: boolean; onChange: (n: number) => void }) {
+  const [own, setOwn] = useState(!list.includes(value))
+  const [text, setText] = useState(String(value))
+  const options: Choice<number>[] = [...list.map((n) => [n, String(n)] as const), [OTHER, "Other"]]
   return (
-    <div className="affiliate-prompts">
-      <b>Prompt Flow</b>
-      {jobs.map((j) => {
-        const own = it.prompts && it.prompts[`${j.kind}:${j.slot}`]
-        const made = !!(it.media && (it.media[j.key] || it.media["sheet:" + j.slot]))
-        return (
-          <div key={j.key} className="motion-file affiliate-caption">
-            <div>
-              <strong>{j.label}{own ? " · diedit" : ""}{made ? " · sudah jadi" : ""}</strong>
-              {open === j.key
-                ? <textarea rows={10} value={draft} disabled={busy} spellCheck={false} onChange={(e) => setDraft(e.target.value)} />
-                : <pre className="affiliate-pre affiliate-prompt">{textOf(j)}</pre>}
-            </div>
-            <div className="affiliate-inline-actions">
-              {open === j.key ? (
-                <>
-                  <button type="button" className="primary" disabled={busy} onClick={() => { onSave(`${j.kind}:${j.slot}`, draft.trim() || null, made ? dropOf(j) : []); setOpen(null) }}>Simpan{made ? " & buat ulang" : ""}</button>
-                  {own && <button type="button" className="secondary" disabled={busy} onClick={() => { onSave(`${j.kind}:${j.slot}`, null, made ? dropOf(j) : []); setOpen(null) }}>Pakai otomatis</button>}
-                  <button type="button" className="secondary" onClick={() => setOpen(null)}>Batal</button>
-                </>
-              ) : <button type="button" className="secondary" disabled={busy} onClick={() => { setDraft(textOf(j)); setOpen(j.key) }}>Edit</button>}
-            </div>
-          </div>
-        )
-      })}
-    </div>
+    <>
+      <Seg label={label} note={note} options={options} value={own ? OTHER : value} disabled={disabled} onChange={(v) => { if (v === OTHER) { setOwn(true); setText(String(value)) } else { setOwn(false); onChange(v) } }} />
+      {own && <label className="field"><span className="hint">{label}, {min} to {max}</span><input type="number" min={min} max={max} value={text} disabled={disabled} onChange={(e) => { setText(e.target.value); const n = Math.round(Number(e.target.value)); if (n >= min && n <= max) onChange(n) }} onBlur={() => setText(String(value))} /></label>}
+    </>
   )
 }
 
-const chip = (label: string, state: "ok" | "part" | "no", detail = "") => (
-  <span className={`affiliate-chip is-${state}`}>{label}{detail ? ` ${detail}` : state === "ok" ? " ✓" : ""}</span>
-)
+type Status = { text: string; tone: string; error?: string }
+function statusOf(p: ProductItem, it: any, running: boolean): Status {
+  if (it.video) return { text: "Done", tone: "is-done" }
+  if (running && p.status === "reading") return { text: "Reading page", tone: "is-run" }
+  if (running && it.status && it.status !== "dijeda") return { text: /script/.test(it.status) ? "Writing script" : /storyboard|picture/.test(it.status) ? "Making image" : /video|clip/.test(it.status) ? "Making video" : /voice/.test(it.status) ? "Making voice" : "Working", tone: "is-run" }
+  const error = p.status === "error" ? p.error : it.error
+  if (error) return { text: "Failed", tone: "is-fail", error }
+  if (it.script && it.approved) return { text: "Approved", tone: "is-wait" }
+  return { text: "Queued", tone: "" }
+}
 
-export default function VideoProject({ project, change, head }: Props) {
+type Row = ReturnType<typeof videoRows>[number]
+/** The videos of one product, as one row of the list says it. */
+function familyStatus(list: { status: Status; check: boolean }[]): { note: string; text: string; tone: string } {
+  const n = (f: (x: { status: Status; check: boolean }) => boolean) => list.filter(f).length
+  const done = n((x) => x.status.tone === "is-done"), failed = n((x) => x.status.tone === "is-fail"), check = n((x) => x.check), run = list.find((x) => x.status.tone === "is-run")
+  const note = [`${list.length} videos`, done && `${done} done`, check && `${check} to check`, failed && `${failed} failed`].filter(Boolean).join(", ")
+  if (run) return { note, text: run.status.text, tone: "is-run" }
+  if (failed) return { note, text: "Failed", tone: "is-fail" }
+  if (done === list.length) return { note, text: "Done", tone: "is-done" }
+  if (list.every((x) => x.status.tone === "is-done" || x.status.tone === "is-wait")) return { note, text: "Approved", tone: "is-wait" }
+  return { note, text: "Queued", tone: "" }
+}
+
+export default function VideoProject({ project, change, tab, onOpenLog }: ProjectProps) {
   const input = project.input
   const run = useRun(project.id)
   const busy = run.busy
-  const dests = useDests(false)
-  const [text, setText] = useState(() => project.products.filter((p) => !p.etalase).map((p) => [p.url, p.affiliate, p.angle, p.duration || "", p.language, p.format].filter((x, i) => i === 0 || x).join(" | ")).join("\n"))
-  const [report, setReport] = useState("")
-  const [open, setOpen] = useState<string | null>(null)
-  const [panel, setPanel] = useState<"" | "hunt" | "showcase">("")
-  const [hunt, setHunt] = useState<{ market: string; keyword: string; list: any[] }>({ market: "shopee", keyword: "", list: [] })
-  const [showcase, setShowcase] = useState<{ list: ShowcaseProduct[]; pick: Record<string, boolean> }>({ list: [], pick: {} })
-  const fileRef = useRef<HTMLInputElement>(null)
-  const charRef = useRef<HTMLInputElement>(null)
-
   const s = affiautoSettings(getRuntime().settings(), input)
   const setInput = <K extends keyof ProjectInput>(k: K, v: ProjectInput[K]) => change({ input: { ...input, [k]: v } })
-  const setProduct = (key: string, patch: Partial<ProductItem>) => change({ products: project.products.map((p) => (p.key === key ? { ...p, ...patch } : p)) })
 
-  const applyText = (value: string) => {
-    const parsed = links.parseTxt(value) as { rows: any[]; dupes: any[]; invalid: any[] }
-    change({ products: mergeProducts(project.products, parsed.rows) })
-    setReport([`${parsed.rows.length} link terbaca`, parsed.dupes.length ? `${parsed.dupes.length} dobel dibuang` : "", parsed.invalid.length ? `${parsed.invalid.length} baris bukan link` : ""].filter(Boolean).join(" · "))
-  }
+  const [text, setText] = useState("")
+  const [report, setReport] = useState("")
+  const [open, setOpen] = useState<string | null>(null)
+  const [card, setCard] = useState<"main" | "script" | "technical">("main")
+  const [dialog, setDialog] = useState<"" | "find" | "showcase" | "own" | "type" | "character">("")
+  const [ask, setAsk] = useState<{ only?: string[]; what: string } | null>(null)
+  const [shown, setShown] = useState<string[]>([])
+  const [removing, setRemoving] = useState<{ title: string; keys: string[]; products: ProductItem[]; folders: string[]; files: string[] } | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
 
-  const rows = useMemo(() => project.products.map((p, i) => ({ p, it: itemOf(p, i + 1), n: i + 1 })), [project.products])
-  const credits = creditEstimate(project)
-  const unread = project.products.filter((p) => p.status !== "read" && !p.etalase).length
-  const waiting = rows.filter((x) => x.it.script && !x.it.approved && !x.it.video).length
+  const rows = useMemo(() => videoRows(project.products), [project.products])
   const done = rows.filter((x) => x.it.video).length
-  const chosenDests = dests.filter((d) => postingOf(project).dests.includes(d.key))
-  const unsent = unsentKeys(project, chosenDests).length
-  const showTalk = TALK_ANGLES.includes(input.angle) || project.products.some((p) => TALK_ANGLES.includes(p.angle))
+  const total = videoTotal(project)
+  const waiting = rows.filter((x) => x.it.script && !x.it.approved && !x.it.video)
+  const credits = creditEstimate(project)
+  const openRow = rows.find((x) => x.p.key === open)
 
-  const generate = () => {
-    if (s.confirmGenerate !== false && credits.images + credits.videos > 0) {
-      const what = s.genEngine === "nexabot"
-        ? `±${credits.videos} klip${s.nexabotDirect ? "" : ` + ±${credits.images} gambar`} di Nexabot (kredit API Nexabot)`
-        : `±${credits.images} gambar + ${credits.videos} video di Google Flow`
-      if (!window.confirm(`Generate memakai kredit: ${what}. Lanjutkan?`)) return
-    }
-    void startRun(project.id, generateVideos)
+  /** Links are added to the end of the list; the products already there are not touched. */
+  const addLinks = (value: string) => {
+    const parsed = links.parseTxt(value) as { rows: any[]; dupes: any[]; invalid: any[] }
+    if (!parsed.rows.length) { setReport(value.trim() ? "No product link found in this text." : ""); return }
+    const fresh = parsed.rows.filter((r) => !project.products.some((p) => p.key === r.key || p.url === r.url))
+    change({ products: [...project.products, ...mergeProducts([], fresh)] })
+    setText("")
+    setReport([`${fresh.length} added`, parsed.rows.length - fresh.length ? `${parsed.rows.length - fresh.length} already in the list` : "", parsed.invalid.length ? `${parsed.invalid.length} lines without a link` : ""].filter(Boolean).join(", "))
   }
-  const approve = (keys: string[]) => {
-    change({ products: project.products.map((p) => (keys.includes(p.key) && (p.result as any)?.script ? { ...p, result: { ...p.result, approved: true } } : p)) })
-    // approving goes straight on: the video is made without another click
-    if (!busy && !run.other) void startRun(project.id, generateVideos)
-  }
-  const post = (start: number) => {
-    const choice = postingOf(project)
-    void startRun(project.id, async (ctx: RunCtx) => {
-      await publishVideos(ctx, unsentKeys(ctx.get(), chosenDests), chosenDests, choice, start)
-      ctx.log("posting selesai")
-    })
-  }
-  const openFolder = async () => {
-    try { await invoke("open_folder_path", { path: await projectRoot(project) }) } catch (e) { setReport(String(e)) }
-  }
-
-  const readEtalase = () => {
-    setPanel("showcase")
-    void startRun(project.id, async (ctx) => {
-      ctx.log("membaca Etalase TikTok (video pancingan diunggah lalu dibuang, tidak diposting)…")
-      try {
-        const list = await readShowcase(getRuntime().pool, (ev) => ctx.step(ev?.phase === "showcase" ? `Membaca Etalase · ${ev.n || 0} produk` : ev?.phase === "upload" ? `Upload video pancingan${ev.pct ? " " + ev.pct + "%" : ""}` : "Memasukkan video pancingan"))
-        setShowcase({ list, pick: {} })
-        ctx.log(list.length ? `${list.length} produk Etalase terbaca: centang yang mau dibuatkan video` : "Etalase kosong")
-      } finally { await getRuntime().pool.closeAll() }
-    })
-  }
-  const addShowcase = () => {
+  const addShowcase = (list: ShowcaseProduct[]) => {
     const have = new Set(project.products.map((p) => p.key))
-    const defaults = { angle: "", duration: 0, language: "", format: "", videos: 0 }
-    const added = showcase.list.filter((x) => showcase.pick[x.id || x.name])
-      .map((x) => etalaseProduct(x, defaults, factsLib.buildFacts({ url: "", site: "TikTok Shop (Etalase)", name: x.name, price: x.price, description: x.name, features: [], images: [] })))
-      .filter((p) => !have.has(p.key))
+    const added = list.map((x) => etalaseProduct(x, { angle: "", duration: 0, language: "", format: "", videos: 0 }, factsLib.buildFacts({ url: "", site: "TikTok Shop (Etalase)", name: x.name, price: x.price, description: x.name, features: [], images: [] }))).filter((p) => !have.has(p.key))
     change({ products: [...project.products, ...added] })
-    setReport(`${added.length} produk Etalase masuk. Keranjang kuning saat upload TikTok memakai produk ini.`)
-    setShowcase({ list: [], pick: {} })
-    setPanel("")
+    setDialog("")
   }
-  const runHunt = () => {
-    if (!hunt.keyword.trim()) return
-    void startRun(project.id, async (ctx) => {
-      ctx.log(`Pemburu Produk: mencari "${hunt.keyword}"…`)
-      try {
-        const items = await huntProducts(getRuntime().pool, hunt.market, hunt.keyword.trim(), ctx.step)
-        const made = Object.fromEntries(project.products.map((p) => [p.key, true]))
-        const list = (rankProducts(items, made) as any).list.slice(0, 10)
-        setHunt((h) => ({ ...h, list }))
-        ctx.log(`${list.length} produk terbaik ditemukan`)
-      } finally { await getRuntime().pool.closeAll() }
-    })
+  const approve = (keys: string[]) => change({ products: project.products.map((p) => (keys.includes(p.key) && (p.result as any)?.script ? { ...p, result: { ...p.result, approved: true } } : p)) })
+  const start = (only?: string[]) => { setAsk(null); void startRun(project.id, (ctx) => generateVideos(ctx, only)) }
+  const generate = (only?: string[]) => {
+    const next = creditEstimate(project, true)
+    const n = next.images + next.videos
+    if (s.confirmGenerate !== false && (n > 0 || s.runMode === "full")) {
+      const made = only ? "" : n > 0 ? `About ${next.images ? `${next.images} image${next.images === 1 ? "" : "s"} and ` : ""}${next.videos} clip${next.videos === 1 ? "" : "s"} for the approved scripts. ` : ""
+      setAsk({ only, what: `${made}${s.runMode === "full" ? "Full auto also makes the videos of scripts written now. " : ""}This uses ${s.genEngine === "nexabot" ? "Nexabot API credits" : "Google Flow credits"}.` })
+      return
+    }
+    start(only)
   }
-  const addHunted = () => {
-    const next = [text.trim(), ...hunt.list.map((x: any) => x.url)].filter(Boolean).join("\n")
-    setText(next)
-    applyText(next)
-    setHunt((h) => ({ ...h, list: [] }))
-    setPanel("")
+  const retry = (p: ProductItem) => {
+    const r: any = p.result
+    change({ products: project.products.map((x) => (x.key === p.key ? { ...x, ...(x.status === "error" && !x.etalase && !x.manual ? { status: "new" as const, error: undefined } : {}), ...(r ? { result: { ...r, error: "", stage: r.script ? "naskah" : "" } } : {}) } : x)) })
+    generate([p.key])
   }
+  const openPath = (path: string) => void invoke("open_folder_path", { path }).catch((e) => setReport(String(e)))
+  /** Photos a product's videos share may sit in the folder of a video removed earlier, or with the own products. */
+  const photosOf = (list: Row[]): string[] => {
+    const same = (path: string) => path.replace(/\//g, "\\").toLowerCase()
+    const inside = project.dir ? same(project.dir) + "\\" : ""
+    return Array.from(new Set(list.flatMap((x) => (x.it.photoFiles || []) as string[]))).filter((f) => inside && same(f).startsWith(inside))
+  }
+  const askRemove = (list: Row[], title: string, products: ProductItem[]) => setRemoving({ title, products, keys: list.map((x) => x.p.key), folders: list.map((x) => x.it.folder).filter(Boolean), files: photosOf(list) })
+  const remove = (files: boolean) => {
+    if (!removing) return
+    const { products, folders, files: photos, keys } = removing
+    setRemoving(null)
+    if (open && keys.includes(open)) setOpen(null)
+    setReport("")
+    void removeItems(project.id, { products }, files ? { folders, files: photos } : undefined).catch((e) => setReport(`Removed from the list, but its files could not all be deleted: ${String((e as Error).message || e)}`))
+  }
+  const openFolder = () => void projectRoot(project).then((path) => invoke("open_folder_path", { path })).catch((e) => setReport(String(e)))
 
-  const select = <K extends keyof ProjectInput>(k: K, label: string, options: readonly (readonly [string | number, string])[]) => (
-    <label className="motion-field">
-      {label}
-      <select value={String(input[k])} disabled={busy} onChange={(e) => { const pick = options.find(([v]) => String(v) === e.target.value); setInput(k, (pick ? pick[0] : e.target.value) as ProjectInput[K]) }}>
-        {options.map(([v, l]) => <option key={String(v)} value={String(v)}>{l}</option>)}
-      </select>
-    </label>
+  // what the chosen length becomes
+  const several = input.videosPerProduct > 1
+  const seconds = durOf(s, {})
+  const format = formatForDuration(input.format, seconds, s)
+  const part = clipMaxOf(s)
+  const clipNote = format === "full" ? `${several && seconds < input.duration ? "several videos: " : ""}${seconds} sec = 1 clip` : format === "scene" ? "one clip per scene" : `about ${Math.max(Math.ceil(seconds / part), Number(input.partCount) || 0)} clips, merged`
+  const partOptions = CLIP_SECONDS.filter(([n]) => n <= flowLimit(s))
+  const showTalk = TALK_ANGLES.includes(input.angle) || project.products.some((p) => TALK_ANGLES.includes(p.angle))
+  const hooksWork = format === "scene"
+  const needPerson = input.talent === "dna" && !project.characterPath
+
+  if (tab === "posting") return <VideoPosting project={project} change={change} onOpenLog={onOpenLog} />
+
+  const settings = (
+    <section className="motion-card" aria-label="Video settings">
+      <div className="row wrap"><h2 className="grow">Video</h2><Tabs label="Video settings" value={card} onChange={setCard} options={[["main", "Main"], ["script", "Script"], ["technical", "Technical"]]} /></div>
+      {card === "main" && (
+        <>
+          <div className="two">
+            <div className="field">Content type<button type="button" className="sel row" disabled={busy} onClick={() => setDialog("type")}><span className="grow" style={{ textAlign: "left" }}>{typeLabel(input.angle)}</span><Icon name="down" size={13} /></button></div>
+            <Select label="Video ending" value={input.ctaStyle} options={CTA_STYLES} disabled={busy} onChange={(v) => setInput("ctaStyle", v)} />
+          </div>
+          <Count label="Duration (seconds)" note={clipNote} list={[10, 15, 20, 30]} value={input.duration} min={MIN_CLIP} max={MAX_DURATION} disabled={busy} onChange={(v) => setInput("duration", v)} />
+          <Count label="Videos per product" note={several ? "up to 15 sec each" : undefined} list={[1, 2, 3, 5, 10]} value={input.videosPerProduct} min={1} max={30} disabled={busy} onChange={(v) => setInput("videosPerProduct", v)} />
+          <div className="two">
+            <Select label="Platform" value={input.platform} options={PLATFORMS} disabled={busy} onChange={(v) => setInput("platform", v)} />
+            <Select label="Language" value={input.language} options={LANGUAGES} disabled={busy} onChange={(v) => setInput("language", v)} />
+          </div>
+          <Seg label="Talent" value={input.talent} options={[["hands", "Hands only"], ["dna", "Person"]] as const} disabled={busy} onChange={(v) => { setInput("talent", v); if (v === "dna" && !project.characterPath) setDialog("character") }} />
+          {input.talent === "dna" && (
+            <div className="row">
+              <span className="kind-dot" style={{ background: "var(--lavender)" }}><Icon name="user" /></span>
+              <span className="name-block"><strong>Character sheet</strong><span>{project.characterPath ? `${project.characterPath.split(/[\\/]/).pop()}${input.charLook === "hijab" ? ", hijab" : ""}` : "Not chosen yet"}</span></span>
+              <button type="button" className="secondary btn-sm" disabled={busy} onClick={() => setDialog("character")}>{project.characterPath ? "Change" : "Choose"}</button>
+            </div>
+          )}
+        </>
+      )}
+      {card === "script" && (
+        <>
+          <div className="field" role="radiogroup" aria-label="Script check">
+            Script check
+            {MODES.map(([v, title, note]) => <button key={v} type="button" role="radio" className="radio-card" aria-checked={input.runMode === v} disabled={busy} onClick={() => setInput("runMode", v)}><span className="name-block"><strong>{title}</strong><span>{note}</span></span></button>)}
+            <span className="hint">A script with issues always waits for you.</span>
+          </div>
+          <Seg label="Selling style" value={input.salesTalk} options={SALES_TALKS} disabled={busy} onChange={(v) => setInput("salesTalk", v)} />
+          <Seg label="Extra hook versions" note={hooksWork ? undefined : "only with Per scene"} value={input.hookVariants} options={[[0, "None"], [1, "+1"], [2, "+2"], [3, "+3"], [5, "+5"], [10, "+10"]]} disabled={busy} onChange={(v) => setInput("hookVariants", v)} />
+          <Select label="Who speaks" value={input.speech} options={input.talent === "dna" ? SPEECH : SPEECH.slice(0, 1)} disabled={busy || input.talent !== "dna"} note={input.talent === "dna" ? undefined : "Talking needs Talent: Person."} onChange={(v) => setInput("speech", v)} />
+          {showTalk && <Switch label="Talking / VO for mirror, try-on, flat lay" note="Off = poses and movement only, the message is on-screen text" checked={input.talk ?? input.angle === "mirror"} disabled={busy} onChange={(v) => setInput("talk", v)} />}
+        </>
+      )}
+      {card === "technical" && (
+        <>
+          <Seg label="Storyboard format" value={input.format} options={[["auto", "Auto"], ["scene", "Per scene"], ["sequence", "Sequence"], ["full", "Full"]]} disabled={busy} onChange={(v) => setInput("format", v)} />
+          {(input.format === "sequence" || format === "sequence") && (
+            <div className="soft-box">
+              <Seg label="Clip length per part" value={part} options={partOptions} disabled={busy} onChange={(v) => setInput("clipMax", v)} />
+              <span className="hint">{flowLimit(s) < 15 ? `This Flow account makes clips of up to ${flowLimit(s)} sec.` : "15 sec needs Flow Pro or the Nexabot API."}</span>
+              <Seg label="Parts" value={input.partCount} options={[["auto", "Auto"], ["2", "2"], ["3", "3"]] as const} disabled={busy} onChange={(v) => setInput("partCount", v)} />
+              <span className="hint">Only for Sequence: one storyboard and one clip per part, then merged.</span>
+            </div>
+          )}
+          <p className="hint">{input.format === "auto" ? "Auto: one clip while the video fits, a sequence when it is longer." : input.format === "full" && format !== "full" ? "This video is longer than one clip, so it is made as a sequence." : input.format === "scene" && format === "full" ? "This video fits one clip, so it is made as Full." : ""}</p>
+          <Switch label="Check images before making video" note="The product in every picture is compared with its photo" checked={input.visualCheck} disabled={busy} onChange={(v) => setInput("visualCheck", v)} />
+        </>
+      )}
+    </section>
   )
+
+  const nameOf = ({ p, it }: Row): string => it.facts?.shortName || it.reading?.name || it.etalase?.name || p.manual?.name || nameOfLink(p.url)
+  const stateOf = ({ p, it }: Row) => {
+    const status = statusOf(p, it, busy)
+    return { status, check: !!it.script && !it.approved && !it.video && !status.error && status.tone !== "is-run" }
+  }
+  /** One video. `sub`: its name inside the product's row; "" = the product has this one video only. */
+  const videoRow = (row: Row, sub: string) => {
+    const { p, it, label } = row
+    const name = nameOf(row)
+    const { status, check } = stateOf(row)
+    const old = scriptStale(s, it)
+    const on = open === p.key
+    const toggle = () => setOpen(on ? null : p.key)
+    const later = sub || p.root || p.made ? 0 : videosOf(project, p)
+    const note = status.error || (old ? `Script written for ${old}, it is written again` : later > 1 ? `${later} videos` : "")
+    return (
+      <div key={p.key} className={`aff-row ${on ? "is-on" : ""}`}>
+        <button type="button" className="open-area" aria-expanded={on} onClick={toggle} title={`${label} ${name}`}>
+          {!sub && <span className="aff-num">{label.slice(0, 2)}</span>}
+          <span className="name-block"><strong>{sub || name}</strong>{note && <span title={status.error}>{note}</span>}</span>
+        </button>
+        {check ? <button type="button" className={`${on ? "secondary is-active" : "primary"} btn-sm`} onClick={() => setOpen(p.key)}>Check script</button> : <span className={`pill ${status.tone}`}>{status.text}</span>}
+        {status.error && !busy && <button type="button" className="secondary btn-sm" disabled={!!run.other} onClick={() => retry(p)}><Icon name="sync" size={14} /> Retry</button>}
+        {it.video && <IconButton icon="folder" label="Open folder" onClick={() => openPath(String(it.video).replace(/[\\/][^\\/]+$/, ""))} />}
+        <IconButton icon="trash" label={sub ? "Delete this video" : "Delete product"} disabled={busy} onClick={() => askRemove([row], sub ? `Delete ${sub.toLowerCase()} of "${name}"?` : `Delete "${name}"?`, removeProduct(project.products, p.key))} />
+        <IconButton icon="right" label={on ? "Close details" : "Open details"} active={on} onClick={toggle} />
+      </div>
+    )
+  }
+  // one row per product, its videos inside
+  const families: { root: string; list: Row[] }[] = []
+  for (const row of rows) {
+    const root = row.p.root || row.p.key
+    const have = families.find((f) => f.root === root)
+    if (have) have.list.push(row)
+    else families.push({ root, list: [row] })
+  }
 
   return (
     <>
-      <div className="motion-grid">
-        <section className="motion-card">
-          {head}
-          <label className="motion-field">
-            Link produk
-            <textarea rows={4} value={text} spellCheck={false} disabled={busy} placeholder="Tempel banyak link sekaligus: koma, spasi atau baris baru" onChange={(e) => setText(e.target.value)} onBlur={() => applyText(text)} />
-            <span>{report || "Kolom TXT: link | link affiliate | jenis | durasi | bahasa | format"}</span>
-          </label>
-          <div className="affiliate-inline-actions">
-            <button type="button" className="secondary" disabled={busy} onClick={() => fileRef.current?.click()}>Impor TXT</button>
-            <input ref={fileRef} type="file" accept=".txt,text/plain" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; const t = await f.text(); setText(t); applyText(t); e.target.value = "" }} />
-            <button type="button" className="secondary" disabled={busy || !!run.other} onClick={readEtalase}>Dari Etalase TikTok</button>
-            <button type="button" className={`secondary ${panel === "hunt" ? "is-active" : ""}`} disabled={busy} onClick={() => setPanel(panel === "hunt" ? "" : "hunt")}>Pemburu Produk</button>
+      <div className="aff-cols">
+        <div className="aff-left">
+          <section className="motion-card" aria-label="Add products">
+            <div className="field">
+              <textarea rows={2} aria-label="Product links" value={text} spellCheck={false} disabled={busy} placeholder="Paste product links, as many as you like" onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => { const v = e.clipboardData.getData("text"); if (/https?:\/\//.test(v) && !text.trim()) { e.preventDefault(); addLinks(v) } }}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); addLinks(text) } }} onBlur={() => text.trim() && addLinks(text)} />
+              {report && <span className="hint" role="status">{report}</span>}
+            </div>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button type="button" className="secondary btn-sm" disabled={busy} onClick={() => setDialog("find")}>Find products</button>
+              <button type="button" className="secondary btn-sm" disabled={busy} onClick={() => setDialog("showcase")}>TikTok Showcase</button>
+              <button type="button" className="secondary btn-sm" disabled={busy} onClick={() => setDialog("own")}>Own product</button>
+              <button type="button" className="secondary btn-sm" disabled={busy} title="Import a TXT file, one product per line: link | affiliate link | type | duration | language | format" onClick={() => fileRef.current?.click()}>TXT</button>
+              <input ref={fileRef} type="file" accept=".txt,text/plain" hidden onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addLinks(await f.text()) }} />
+            </div>
+          </section>
+          <div className="aff-list">
+            {families.map(({ root, list }) => {
+              if (list.length === 1) return videoRow(list[0], "")
+              const first = list[0], name = nameOf(first), number = first.label.slice(0, 2)
+              const states = list.map((x) => ({ x, ...stateOf(x) }))
+              const sum = familyStatus(states)
+              const next = states.find((x) => x.check)
+              const on = shown.includes(root)
+              const toggle = () => setShown(on ? shown.filter((k) => k !== root) : [...shown, root])
+              return (
+                <div key={root} className="aff-family">
+                  <div className="aff-row">
+                    <button type="button" className="open-area" aria-expanded={on} onClick={toggle} title={`${number} ${name}`}>
+                      <span className="aff-num">{number}</span>
+                      <span className="name-block"><strong>{name}</strong><span>{sum.note}</span></span>
+                    </button>
+                    {next && sum.tone !== "is-run" ? <button type="button" className="primary btn-sm" onClick={() => { if (!on) toggle(); setOpen(next.x.p.key) }}>Check script</button> : <span className={`pill ${sum.tone}`}>{sum.text}</span>}
+                    <IconButton icon="trash" label={`Delete the product and its ${list.length} videos`} disabled={busy} onClick={() => askRemove(list, `Delete "${name}" and its ${list.length} videos?`, removeFamily(project.products, root))} />
+                    <IconButton icon={on ? "down" : "right"} label={on ? "Hide the videos" : "Show the videos"} onClick={toggle} />
+                  </div>
+                  {on && <div className="aff-sub">{list.map((x) => videoRow(x, `Video ${x.p.variant || 1}`))}</div>}
+                </div>
+              )
+            })}
           </div>
-
-          {panel === "hunt" && (
-            <div className="bulk-inline-panel">
-              <div className="motion-options">
-                <label className="motion-field">Marketplace
-                  <select value={hunt.market} onChange={(e) => setHunt((h) => ({ ...h, market: e.target.value }))}>
-                    {Object.entries(HUNT_MARKETS as Record<string, { label: string }>).map(([k, m]) => <option key={k} value={k}>{m.label}</option>)}
-                  </select>
-                </label>
-                <label className="motion-field">Kata kunci<input type="text" value={hunt.keyword} onChange={(e) => setHunt((h) => ({ ...h, keyword: e.target.value }))} onKeyDown={(e) => { if (e.key === "Enter") runHunt() }} placeholder="rak sepatu" /></label>
-              </div>
-              <div className="affiliate-inline-actions">
-                <button type="button" className="secondary" disabled={busy || !!run.other || !hunt.keyword.trim()} onClick={runHunt}>Cari</button>
-                {hunt.list.length > 0 && <button type="button" className="primary" onClick={addHunted}>Tambahkan {hunt.list.length} produk</button>}
-              </div>
-              {hunt.list.length > 0 && <ol className="affiliate-hunt">{hunt.list.map((x: any) => <li key={x.url}><b>{x.name}</b> <span className="muted">{x.priceText} · {x.soldText} · {x.why}</span></li>)}</ol>}
-            </div>
-          )}
-          {panel === "showcase" && showcase.list.length > 0 && (
-            <div className="bulk-inline-panel">
-              <div className="affiliate-inline-actions">
-                <button type="button" className="secondary" onClick={() => { const all = showcase.list.every((x) => showcase.pick[x.id || x.name]); setShowcase((v) => ({ ...v, pick: Object.fromEntries(v.list.map((x) => [x.id || x.name, !all])) })) }}>Pilih semua</button>
-                <button type="button" className="primary" disabled={!Object.values(showcase.pick).some(Boolean)} onClick={addShowcase}>Tambahkan {Object.values(showcase.pick).filter(Boolean).length} produk</button>
-                <button type="button" className="secondary" onClick={() => { setShowcase({ list: [], pick: {} }); setPanel("") }}>Tutup</button>
-              </div>
-              <div className="bulk-share-source-list">
-                {showcase.list.map((x) => (
-                  <label key={x.id || x.name} className="bulk-share-source">
-                    <input type="checkbox" checked={!!showcase.pick[x.id || x.name]} onChange={(e) => setShowcase((v) => ({ ...v, pick: { ...v.pick, [x.id || x.name]: e.target.checked } }))} />
-                    <span>{x.name}{x.price ? ` · ${x.price}` : ""}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {rows.length > 0 && (
-            <ul className="affiliate-project-list">
-              {rows.map(({ p, it, n }) => {
-                const name = it.facts?.shortName || it.reading?.name || it.etalase?.name || hostOf(p.url)
-                const badge = badgeOf(p, it, busy)
-                const pr = progressOf(it, s)
-                const posted = chosenDests.filter((d) => it.posts?.[d.key])
-                return (
-                  <li key={p.key} className="affiliate-product">
-                    <div className="affiliate-row-head">
-                      <strong className="affiliate-name">{pad(n)} {name}</strong>
-                      <span className={`affiliate-state is-${badge.tone}`}>{badge.text}</span>
-                    </div>
-                    <div className="affiliate-chips">
-                      {chip("Fakta", p.status === "read" ? "ok" : p.status === "reading" ? "part" : "no")}
-                      {chip("Naskah", it.script ? (it.approved ? "ok" : "part") : "no")}
-                      {pr.images[1] > 0 && chip("Gambar", pr.images[0] === pr.images[1] ? "ok" : pr.images[0] ? "part" : "no", `${pr.images[0]}/${pr.images[1]}`)}
-                      {pr.videos[1] > 0 && chip("Video", pr.videos[0] === pr.videos[1] ? "ok" : pr.videos[0] ? "part" : "no", `${pr.videos[0]}/${pr.videos[1]}`)}
-                      {chip("Render", it.video ? "ok" : "no")}
-                    </div>
-                    {(it.error || p.error || (busy && it.status && it.status !== "dijeda")) && (
-                      <span className={it.error || p.error ? "affiliate-error" : "muted"}>{it.error || p.error || it.status}</span>
-                    )}
-                    {it.script && scriptStale(s, it) && <span className="affiliate-error">Naskah ditulis untuk {scriptStale(s, it)}: ditulis ulang saat Generate.</span>}
-                    {it.script && it.script.silent && !scriptStale(s, it) && <span className="muted">Tanpa bicara: video hanya pose dan gerakan, pesan lewat teks layar. Suara ditambahkan lewat Sound TikTok atau Musik FB (kartu Posting).</span>}
-                    {!it.script && silentOf(s, it) && <span className="muted">Akan dibuat tanpa bicara (tanpa VO, tanpa AI Studio).</span>}
-                    {posted.length > 0 && <span className="muted">{posted.map((d) => `${d.label}: ${stateText(it.posts[d.key])}`).join(" · ")}</span>}
-                    <div className="affiliate-inline-actions">
-                      {it.script && !it.approved && !it.video && <button type="button" className="primary" disabled={!!run.other} onClick={() => approve([p.key])}>Setujui naskah</button>}
-                      {it.script && <button type="button" className="secondary" onClick={() => setOpen(open === p.key ? null : p.key)}>{open === p.key ? "Tutup naskah" : "Lihat naskah"}</button>}
-                      {it.video && <button type="button" className="secondary" onClick={() => void invoke("open_folder_path", { path: String(it.video).replace(/[\\/][^\\/]+$/, "") }).catch((e) => setReport(String(e)))}>Buka folder</button>}
-                      {!it.script && !busy && (
-                        <label className="motion-field affiliate-compact">
-                          <ContentTypeSelect compact value={p.angle || "auto"} onChange={(v) => setProduct(p.key, { angle: v === "auto" ? "" : v })} />
-                        </label>
-                      )}
-                      {!busy && <button type="button" className="secondary" onClick={() => {
-                        const products = project.products.filter((x) => x.key !== p.key)
-                        change({ products })
-                        setText(products.filter((x) => !x.etalase).map((x) => x.url).join("\n"))
-                      }}>Hapus</button>}
-                    </div>
-                    {open === p.key && it.script && <ScriptPanel it={it} />}
-                    {open === p.key && it.script && (
-                      <PromptList it={it} s={s} busy={busy} onSave={(key, prompt, drop) => {
-                        const r: any = { ...(p.result || {}) }
-                        const prompts = { ...(r.prompts || {}) }
-                        if (prompt) prompts[key] = prompt; else delete prompts[key]
-                        const media = { ...(r.media || {}) }
-                        drop.forEach((k) => delete media[k])
-                        // a new picture or clip means a new render
-                        const again = drop.length ? { video: undefined, videos: undefined, square: undefined, stage: undefined } : {}
-                        setProduct(p.key, { result: { ...r, prompts, media, ...again } })
-                      }} />
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </section>
-
-        <section className="motion-card">
-          <h2>Video</h2>
-          <label className="motion-field">
-            Jenis konten
-            <ContentTypeSelect value={input.angle} onChange={(v) => setInput("angle", v)} />
-          </label>
-          {showTalk && (
-            <label className="motion-checkbox affiliate-check">
-              <input type="checkbox" checked={input.talk ?? (input.angle === "mirror")} disabled={busy} onChange={(e) => setInput("talk", e.target.checked)} />
-              <span>Talking / VO (mirror, try-on, flat lay)
-                <small>{(input.talk ?? (input.angle === "mirror"))
-                  ? "On: ada VO / orang bicara sesuai pilihan Suara."
-                  : "Off: video hanya pose dan gerakan. Tanpa VO, tanpa orang bicara, tanpa AI Studio, pesan lewat teks layar. Tambahkan suaranya lewat Sound TikTok atau Musik FB di kartu Posting."}</small>
-              </span>
-            </label>
-          )}
-          <div className="motion-options">
-            {select("duration", "Durasi", DURATIONS)}
-            {select("platform", "Platform", PLATFORMS)}
-            {select("format", "Format", FORMATS)}
-            {select("language", "Bahasa", LANGUAGES)}
-            {select("videosPerProduct", "Video per produk", COUNTS.map((x) => [x, String(x)] as const))}
-            {select("hookVariants", "Versi hook tambahan", HOOKS)}
-            {select("speech", "Suara", SPEECH)}
-            {select("runMode", "Cara jalan", RUN_MODES)}
-          </div>
-          {select("talent", "Talent", [["hands", "Tangan saja"], ["dna", "Orang dari character sheet"]])}
-          {input.talent === "dna" && (
-            <div className="motion-file">
-              <div className="affiliate-inline-actions">
-                {project.character ? <img src={project.character} alt="Character sheet" width={48} height={48} className="affiliate-thumb is-small" /> : null}
-                <div><strong>Character sheet</strong><span>{project.character ? "Dipakai untuk semua produk" : "Belum ada"}</span></div>
-              </div>
-              <button type="button" className="secondary" disabled={busy} onClick={() => charRef.current?.click()}>{project.character ? "Ganti" : "Unggah"}</button>
-              <input ref={charRef} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; change({ character: await downscale(f) }); e.target.value = "" }} />
-            </div>
-          )}
-          <p className="muted">Generator: {s.genEngine === "nexabot" ? "Nexabot" : "Google Flow"} · ganti di Pengaturan → Generator.</p>
-        </section>
+        </div>
+        {openRow ? <ProductPanel key={openRow.p.key} project={project} row={openRow} s={s} busy={busy || !!run.other} change={change} onClose={() => setOpen(null)} onApprove={(key) => approve([key])} /> : settings}
       </div>
 
-      <PostingCard project={project} change={change} dests={dests} pictures={false} busy={busy || !!run.other} unsent={unsent} onPost={post} />
+      <RunBar id={project.id} run={run} onOpenLog={onOpenLog} progress={total ? done / total : null}
+        hint={!rows.length ? "Add a product to start" : needPerson ? "Choose a character sheet first" : waiting.length ? `${waiting.length} script${waiting.length === 1 ? "" : "s"} waiting for approval` : [`${done} of ${total} videos done`, credits.images + credits.videos ? `about ${credits.images} images and ${credits.videos} clips to go` : ""].filter(Boolean).join(", ")}>
+        {waiting.length > 0 && <button type="button" className="secondary" onClick={() => approve(waiting.map((x) => x.p.key))}>Approve all</button>}
+        {done > 0 && <button type="button" className="secondary" onClick={openFolder}><Icon name="folder" /> Open folder</button>}
+        <button type="button" className="primary" disabled={!!run.other || !rows.length || needPerson} onClick={() => generate()}>Generate</button>
+      </RunBar>
 
-      <RunBar
-        run={run}
-        label="Generate"
-        disabled={project.products.length === 0 || (input.talent === "dna" && !project.character)}
-        hint={[`${done}/${project.products.length} jadi`, unread ? `${unread} link belum dibaca` : "", credits.images + credits.videos > 0 ? `±${credits.images} gambar + ${credits.videos} klip` : ""].filter(Boolean).join(" · ")}
-        onGenerate={generate}
-        onStop={() => stopRun(project.id)}
-        left={
-          <>
-            {waiting > 0 && !busy && <button type="button" className="secondary" disabled={!!run.other} onClick={() => approve(rows.filter((x) => x.it.script && !x.it.approved).map((x) => x.p.key))}>Setujui semua naskah ({waiting})</button>}
-            {done > 0 && <button type="button" className="secondary" onClick={() => void openFolder()}>Buka folder</button>}
-          </>
-        }
-      />
-      <RunLog id={project.id} run={run} idle="Tempel link produk lalu klik Generate: link dibaca, naskah ditulis, lalu video dibuat. Progres dan error tampil di sini." />
+      {dialog === "find" && <FindDialog project={project} onClose={() => setDialog("")} onOpenLog={onOpenLog} onAdd={(urls) => { addLinks(urls.join("\n")); setDialog("") }} />}
+      {dialog === "showcase" && <ShowcaseDialog projectId={project.id} onClose={() => setDialog("")} onAdd={addShowcase} />}
+      {dialog === "own" && <OwnProductDialog project={project} onClose={() => setDialog("")} onAdd={(p) => { change({ products: [...project.products, p] }); setDialog("") }} />}
+      {dialog === "type" && <TypeDialog value={input.angle} onClose={() => setDialog("")} onPick={(v) => setInput("angle", v)} />}
+      {dialog === "character" && <CharacterDialog path={project.characterPath || ""} look={input.charLook} onClose={() => setDialog("")} onSave={(characterPath, charLook) => { change({ characterPath, input: { ...input, talent: "dna", charLook } }); setDialog("") }} />}
+      {removing && <DeleteFilesDialog title={removing.title} what={removing.keys.length > 1 ? "videos" : "video"} hasFiles={removing.folders.length + removing.files.length > 0} confirm={removing.keys.length > 1 ? "Delete product" : "Delete"} onClose={() => setRemoving(null)} onConfirm={remove} />}
+      {ask && <ConfirmDialog title="Use credits?" confirm={ask.only ? "Retry" : "Generate"} onClose={() => setAsk(null)} onConfirm={() => start(ask.only)}><p>{ask.what}</p></ConfirmDialog>}
     </>
   )
 }

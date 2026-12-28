@@ -1,5 +1,6 @@
 import { SERVICES, supportsGoogleSession, usesFlowSessionDirectly, type ServiceId } from "../../services/service-registry"
 import { serviceOf, type Account } from "../../types"
+import { Seg } from "../ui"
 
 export default function AccountFormDialog({
   isOpen,
@@ -134,7 +135,7 @@ export default function AccountFormDialog({
                   }
                 }}
               >
-                <option value="">Normal login · Separate profile</option>
+                <option value="">Normal sign in, separate profile</option>
                 {availableFlowAccounts.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -150,34 +151,17 @@ export default function AccountFormDialog({
           )
         )}
         {facebookChoice && (
-          <fieldset className="mode-choice">
-            <legend className="field-label">Mode</legend>
-            <label>
-              <input
-                type="radio"
-                name="facebook-mode"
-                checked={facebookMode === "normal"}
-                onChange={() => {
-                  setFacebookMode("normal")
-                  setAddAccountError("")
-                }}
-              />
-              Normal · sign in with the browser
-            </label>
-            <label>
-              <input
-                type="radio"
-                name="facebook-mode"
-                checked={facebookMode === "token"}
-                onChange={() => {
-                  setFacebookMode("token")
-                  setFlowSessionId("")
-                  setAddAccountError("")
-                }}
-              />
-              Token · manage Pages through the Graph API
-            </label>
-          </fieldset>
+          <Seg
+            label="Mode"
+            note={facebookMode === "token" ? "Manage Pages with a token" : "Sign in with the browser"}
+            value={facebookMode}
+            options={[["normal", "Browser"], ["token", "Token"]] as const}
+            onChange={(mode) => {
+              setFacebookMode(mode)
+              if (mode === "token") setFlowSessionId("")
+              setAddAccountError("")
+            }}
+          />
         )}
         {tokenMode && (
           <>

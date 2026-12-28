@@ -111,7 +111,7 @@
             'weekly limit reached',
             '5-hour limit reached',
             'out of free messages',
-            'out of messages until',
+            'out of messages',
             'limit will reset',
             'limit resets',
             'too many requests',
@@ -120,7 +120,35 @@
             '429 too many requests',
             'unexpected capacity constraints',
             'overloaded_error'
-        ].some(n => low.includes(n));
+        ].some(n => low.includes(n)) || /(?:hit|reached|exceeded) your [^.]{0,40}limit\b/.test(low);
+    };
+
+    // Claude's limit is found by its sentence, outside the composer, the messages and the chat list, or by the limit
+    // dialog and the banner's Upgrade link, which are the same in every language. The composer stays usable, so its presence says nothing.
+    const limitNotice = () => {
+        const skip = '[contenteditable="true"], textarea, script, style, nav, aside, [hidden], [data-testid="user-message"], [data-testid="assistant-message"]';
+        let out = '';
+        const walk = el => {
+            for (const n of el.childNodes) {
+                if (n.nodeType === Node.TEXT_NODE) { out += n.nodeValue; continue; }
+                if (n.nodeType !== Node.ELEMENT_NODE || n.matches(skip)) continue;
+                const block = !/^(?:A|B|I|EM|STRONG|SPAN|U|TIME)$/.test(n.tagName);
+                if (block) out += '\n';
+                walk(n);
+                if (block) out += '\n';
+            }
+        };
+        if (document.body) walk(document.body);
+        const line = out.replace(/\(opens in [^)]*\)/gi, '').replace(/\u2019/g, "'").split('\n')
+            .map(s => s.replace(/\s+/g, ' ').trim())
+            .find(s => /out of (?:free )?messages|(?:hit|reached|exceeded) your [^.]{0,40}limit\b|(?:usage|message|session|weekly|5-hour) limit reached/i.test(s) && isRateLimitText(s));
+        if (line) return line.slice(0, 200);
+        const mark = document.querySelector('[data-perf-overlay="message_limit_modal"], a[href*="/upgrade"][href*="from=ratelimit"]');
+        if (!mark) return null;
+        let near = mark;
+        for (let i = 0; i < 8 && near.parentElement && near.textContent.trim().length < 30; i++) near = near.parentElement;
+        const said = near.textContent.replace(/\s+/g, ' ').trim();
+        return /approaching|remaining|\bleft\b/i.test(said) ? null : `Message limit reached: ${said}`.slice(0, 200);
     };
 
     const findSubmitButton = () => {
@@ -388,6 +416,8 @@
             if (alertErr && isRateLimitText(alertErr) && !findInput()) {
                 return { status: 'rate-limited', error: alertErr };
             }
+            const notice = limitNotice();
+            if (notice) return { status: 'rate-limited', error: notice };
             if (findInput()) {
                 return { status: 'ready' };
             }
@@ -412,37 +442,39 @@
             } catch (_) {}
             return document.activeElement === input || input.contains(document.activeElement);
         }
-        case 'clearInput': {
+        case 'clearInput': return (async () => {
             const input = findInput();
             if (!input) return false;
-            if ((input.innerText || input.textContent || '').trim().length === 0) return true;
-            input.focus();
-            try {
-                document.execCommand?.('selectAll', false);
-                document.execCommand?.('delete', false);
-            } catch (_) {}
-            return true;
-        }
-        case 'pasteText': {
+            // Claude restores an unsent draft: its text and its attachments
+            const text = () => (input.innerText || input.textContent || '').trim();
+            const pasted = () => [...document.querySelectorAll('button[aria-label]')].filter(b => /^remove (?:pasted text\b|.*\.(?:jpe?g|png|webp|gif|pdf|txt)\b)/i.test(b.getAttribute('aria-label') || ''));
+            // a long draft goes in steps: only the part on screen is in the page
+            for (let i = 0; i < 60 && (text() || pasted().length); i++) {
+                if (text()) {
+                    input.focus();
+                    getSelection().selectAllChildren(input);
+                    await new Promise(r => setTimeout(r, 60));
+                    document.execCommand('delete');
+                }
+                pasted()[0]?.click();
+                await new Promise(r => setTimeout(r, 100));
+            }
+            return !text() && !pasted().length;
+        })();
+        // Inserted, not pasted: Claude turns a long paste into an attachment and leaves the composer empty.
+        case 'pasteText': return (async () => {
             const input = findInput();
             if (!input || typeof data !== 'string' || !data) return false;
-            const before = (input.innerText || input.textContent || '').trim();
-            try {
-                if (typeof DataTransfer !== 'undefined' && typeof ClipboardEvent !== 'undefined') {
-                    input.focus();
-                    const dt = new DataTransfer();
-                    dt.setData('text/plain', data);
-                    input.dispatchEvent(new ClipboardEvent('paste', {
-                        bubbles: true,
-                        cancelable: true,
-                        clipboardData: dt
-                    }));
-                    const after = (input.innerText || input.textContent || '').trim();
-                    return after.length > before.length;
-                }
-            } catch (_) {}
+            const text = () => (input.innerText || input.textContent || '').trim().length;
+            const before = text();
+            input.focus();
+            document.execCommand('insertText', false, data);
+            for (let i = 0; i < 30; i++) {
+                if (text() > before) return true;
+                await new Promise(r => setTimeout(r, 100));
+            }
             return false;
-        }
+        })();
         case 'insertLineBreak': {
             const input = findInput();
             if (!input) return false;
@@ -479,7 +511,8 @@
             return true;
         }
         case 'needsEnterFallback': {
-            if (stopButtonVisible()) return false;
+            // with the upgrade dialog open, Enter would press one of its buttons
+            if (stopButtonVisible() || limitNotice()) return false;
             const input = findInput();
             return !!(input && (input.innerText || input.textContent || '').trim().length > 0);
         }
@@ -504,6 +537,8 @@
             const changed = msgs.length > baselineCount || (!!last && sig !== baselineSig);
 
             if (!changed) {
+                const notice = stopButtonVisible() ? null : limitNotice();
+                if (notice) return { status: 'rate-limited', error: notice };
                 if (alertErr) return { status: 'error', error: alertErr };
                 return { status: 'waiting' };
             }
@@ -519,6 +554,9 @@
             if ((alertErr || last?.querySelector?.('[data-testid*="error"], .text-danger-100, .text-danger-000')) && isRateLimitText(txt)) {
                 return { status: 'rate-limited', error: txt };
             }
+            // out of messages also comes as a short normal answer, with the banner or the dialog next to it
+            const said = txt.length < 300 && isRateLimitText(txt.replace(/\u2019/g, "'")) ? limitNotice() : null;
+            if (said) return { status: 'rate-limited', error: said };
             return {
                 status: 'complete',
                 signature: sig

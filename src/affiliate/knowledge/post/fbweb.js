@@ -7,6 +7,16 @@
 // The page is driven by src/content/facebook/facebook-content.js; the video file goes over the port in base64 chunks.
 
 export const COMPOSE_URL = 'https://web.facebook.com/post/create';
+export const HOME_URL = 'https://web.facebook.com/';
+/** The Reels tab of a personal profile from its username (also a pasted profile link, @name or a numeric id). */
+export function reelsUrl(user) {
+  let u = String(user || '').trim().replace(/^@/, '');
+  const m = u.match(/facebook\.com\/(?:profile\.php\?id=(\d+)|([^/?#\s]+))/i);
+  if (m) u = m[1] || m[2];
+  u = u.replace(/[/?#].*$/, '');
+  if (!u || /^(reels?|watch|post|home\.php|profile\.php)$/i.test(u)) return '';
+  return /^\d{6,}$/.test(u) ? 'https://web.facebook.com/profile.php?id=' + u + '&sk=reels_tab' : 'https://web.facebook.com/' + encodeURIComponent(u) + '/reels/';
+}
 export const FBW_ORIGINS = ['https://web.facebook.com/*', 'https://www.facebook.com/*'];
 // a pause between two posts, so Facebook does not see a burst (seconds, random in this range)
 export const PAUSE_SEC = [45, 95];

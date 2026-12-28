@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     automation::bulk_project::{
-        estimate_bulk_video_credits, parse_project_str, resolve_project_output_dir,
+        estimate_bulk_video_credits, estimate_flow_clip_credits, parse_project_str, resolve_project_output_dir,
     },
     orchestrator::PathSandbox,
 };
@@ -112,7 +112,7 @@ pub(super) fn handle_estimate_cost(args: Value) -> Result<Value, String> {
         return Err("quality must be one of '360p', '720p', or '1080p'.".into());
     }
 
-    let per_video = estimate_bulk_video_credits(model, quality, parsed.duration);
+    let per_video = estimate_flow_clip_credits(model, quality, parsed.duration);
     let mut response = json!({
         "model": model,
         "quality": quality,
@@ -1066,6 +1066,8 @@ struct FlowToolArgs {
     quality: Option<String>,
     #[serde(default)]
     duration: Option<u32>,
+    #[serde(default)]
+    min_credits: Option<u64>,
 }
 
 pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value, String> {
@@ -1183,6 +1185,7 @@ pub(super) async fn handle_flow(ctx: &ToolContext, args: Value) -> Result<Value,
             model,
             quality,
             duration: parsed.duration,
+            min_credits: parsed.min_credits,
             output_path,
         };
         let worker_app = app.clone();

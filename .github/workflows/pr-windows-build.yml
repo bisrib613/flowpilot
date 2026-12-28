@@ -11,6 +11,11 @@ on:
 permissions:
   contents: write
 
+# A newer push to the same PR cancels its older build, so an old installer never replaces a new one.
+concurrency:
+  group: pr-windows-build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   windows-build:
     name: Windows PR installer
@@ -52,6 +57,27 @@ jobs:
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
           retention-days: 7
+      # One pre-release per PR (tag pr-<number>-build), replaced by each new build. No --target:
+      # GITHUB_TOKEN may not tag a commit that changes workflow files, so the tag sits on main.
+      - name: Publish PR build (pre-release)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+          $tag = "pr-$env:PR-build"
+          $short = $env:HEAD_SHA.Substring(0, 7)
+          $installers = @(Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | ForEach-Object { "src-tauri/target/release/bundle/nsis/$($_.Name)" })
+          if ($installers.Count -eq 0) { throw "No installer found to publish." }
+          gh release delete $tag --cleanup-tag --yes 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create $tag $installers --prerelease `
+            --title "Flowpilot $version (PR $env:PR, build $short)" `
+            --notes "Test build of PR #$env:PR ($env:HEAD_SHA). Not an official release: the app auto-updater does not offer it. The source archives below are main, not this PR."
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       # Publish the newest main build to Releases as a pre-release. The updater
       # reads releases/latest, which skips pre-releases, so users are not auto-updated.
       - name: Publish latest main build (pre-release)

@@ -15,12 +15,12 @@ use tauri::AppHandle;
 use super::{
     browser::{failed, Browser},
     bulk_project::{
-        clamp_bulk_duration, expected_plain_body, normalize_asset_stem, split_prompt_mentions,
-        PromptSegment,
+        estimate_flow_clip_credits, expected_plain_body, FLOW_CLIP_MAX,
+        normalize_asset_stem, split_prompt_mentions, PromptSegment,
     },
     flow_session::{
         accept_cookie_banner, attach_ingredient_to_prompt, attach_inline_mention, canonical_asb_id,
-        clear_blocking_modal, download_flow_media, is_credit_error, is_terminal_generation_result,
+        clear_blocking_modal, download_flow_media, ensure_credits, is_credit_error, is_terminal_generation_result,
         rename_canvas_image, script, set_duration, step, type_human_lines, wait_stage,
     },
     pacing::{jitter_ms, pause, sleep_ms_cancellable, Pace},
@@ -46,6 +46,7 @@ pub(crate) struct FlowSingleRequest {
     pub(crate) model: String,
     pub(crate) quality: String,
     pub(crate) duration: Option<u32>,
+    pub(crate) min_credits: Option<u64>,
     pub(crate) output_path: Option<PathBuf>,
 }
 
@@ -461,6 +462,17 @@ pub(crate) fn run(app: AppHandle, req: FlowSingleRequest) -> Result<FlowSingleRe
             )?;
 
             let _ = clear_blocking_modal(&browser, false, no_cancel, |_| {})?;
+            // Pre-flight credit check (same as Bulk Video / Flow Generation / Motion Control):
+            // switch to another profile BEFORE spending credits on a storyboard image if the account lacks credits.
+            let required_credits = req.min_credits.unwrap_or_else(|| {
+                if is_image {
+                    1
+                } else {
+                    estimate_flow_clip_credits(&req.model, &req.quality, req.duration)
+                }
+            });
+            let mut credit_cache = None;
+            ensure_credits(&browser, &mut credit_cache, required_credits, no_cancel)?;
             step(&browser, "focus", Value::Null)?;
             step(&browser, "settings", Value::Null)?;
             pause(Pace::ActionSettle, no_cancel)?;
@@ -489,7 +501,7 @@ pub(crate) fn run(app: AppHandle, req: FlowSingleRequest) -> Result<FlowSingleRe
             if !is_image {
                 step(&browser, "videoResolution", json!(req.quality))?;
                 pause(Pace::ActionSettle, no_cancel)?;
-                if let Some((secs, _)) = clamp_bulk_duration(req.duration, &req.model) {
+                if let Some(secs) = req.duration.map(|d| d.clamp(3, FLOW_CLIP_MAX)) {
                     let has_dur = browser
                         .eval(&script("hasDurationControl", Value::Null))
                         .unwrap_or(Value::Bool(false))

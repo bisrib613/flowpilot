@@ -6,7 +6,7 @@ use tauri::AppHandle;
 
 use crate::mcp::tools::{call_tool, ToolCallOutcome, ToolContext};
 
-pub(crate) const ALLOWED_TOOLS: [&str; 16] = [
+pub(crate) const ALLOWED_TOOLS: [&str; 17] = [
     "service_list_profiles",
     "browser_open",
     "browser_navigate",
@@ -22,6 +22,8 @@ pub(crate) const ALLOWED_TOOLS: [&str; 16] = [
     "files_list",
     "files_save_media",
     "files_mkdir",
+    // shared credit estimator (mcp/tools/flow_handlers.rs -> bulk_project::estimate_bulk_video_credits)
+    "flow_estimate_cost",
     // single Google Flow generation (mcp/tools/flow_handlers.rs handle_flow: lease, refs, output folder)
     "flow",
 ];

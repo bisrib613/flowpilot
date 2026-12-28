@@ -45,7 +45,7 @@
     const root = composer() || document;
     const all = qa('[contenteditable="true"][role="textbox"], div[contenteditable="true"]', root).filter(vis);
     // the post text box, never a comment box or the product search
-    return all.find((e) => /(pikirkan|what'?s on your mind|tulis sesuatu|write something|buat postingan|create (a )?post|katakan sesuatu|say something|deskripsi|description)/i.test(C.ariaOf(e) + ' ' + (e.getAttribute('aria-placeholder') || '') + ' ' + C.textOf(e.parentElement || e))) || all[0] || null;
+    return all.find((e) => /(pikirkan|what'?s on your mind|tulis sesuatu|write something|buat postingan|create (a )?post|katakan sesuatu|say something|deskripsi|description|describe your reel|jelaskan reel|keterangan|tambahkan keterangan|add a caption)/i.test(C.ariaOf(e) + ' ' + (e.getAttribute('aria-placeholder') || '') + ' ' + C.textOf(e.parentElement || e))) || all[0] || null;
   }
   const fileInput = () => {
     const ins = qa('input[type="file"]', scope());
@@ -66,7 +66,7 @@
   }
   function status() {
     const w = loginWall();
-    return { ok: true, url: location.href, login: !w, wall: w, composer: !!editor(), upload: !!fileInput() || !!findBtn(/(foto\/video|photo\/video|^video$)/i, scope()), busy: !!running };
+    return { ok: true, url: location.href, login: !w, wall: w, composer: !!editor(), opener: !!findBtn(OPEN), upload: !!fileInput() || !!findBtn(/(foto\/video|photo\/video|^video$)/i, scope()), busy: !!running };
   }
 
   async function click(el) {
@@ -79,11 +79,16 @@
 
   // ---------------------------------------------------------------- composer
   const OPEN = /(apa yang (anda|kamu) pikirkan|what'?s on your mind|buat postingan|create (a )?post|tulis sesuatu|write something)/i;
+  // a profile's Reels tab: the button that opens Create reel
+  const REEL_NEW = /^(\+\s*)?(buat reel|create reel|unggah reel|upload reel|tambahkan reel|add reel|buat reels|create reels)$/i;
+  const onReelPage = () => /\/reels?\/create/i.test(location.pathname) || qa('h1, h2, [role="heading"]').filter(vis).some((h) => /^(create reel|buat reel)$/i.test(C.textOf(h).trim()));
+  const reelHref = () => { const a = qa('a[href*="/reels/create"], a[href*="/reel/create"]').find(vis); return a ? a.href : ''; };
+  const composeReady = () => editor() || findBtn(OPEN) || (onReelPage() && fileInput()) || exactBtn(REEL_NEW);
   async function openComposer(check) {
-    if (editor()) return;
-    const opener = findBtn(OPEN);
+    if (editor() || (onReelPage() && fileInput())) return;
+    const opener = findBtn(OPEN) || exactBtn(REEL_NEW);
     if (opener) await click(opener);
-    await C.waitFor(editor, { timeout: 20000, label: 'composer', isAborted: check }).catch(() => { throw stuck('kotak "Buat postingan"'); });
+    await C.waitFor(() => editor() || (onReelPage() && fileInput()), { timeout: 20000, label: 'composer', isAborted: check }).catch(() => { throw stuck('kotak "Buat postingan" / Create reel'); });
   }
 
   // ---------------------------------------------------------------- file
@@ -113,6 +118,14 @@
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
   async function writeCaption(text, check) {
     if (!String(text || '').trim()) return;
+    // Create reel: the description box comes after Next (upload → edit → details)
+    for (let i = 0; i < 3 && !editor(); i++) {
+      const n = nextBtn(scope());
+      if (!n) break;
+      await C.waitFor(() => { const b = nextBtn(scope()); return b && !disabled(b) ? b : null; }, { timeout: 120000, interval: 1000, label: 'berikutnya aktif', isAborted: check }).catch(() => {});
+      await click(nextBtn(scope()) || n);
+      await C.waitFor(editor, { timeout: 8000, label: 'kotak deskripsi', isAborted: check }).catch(() => {});
+    }
     const box = await C.waitFor(editor, { timeout: 15000, label: 'teks', isAborted: check }).catch(() => { throw stuck('kotak teks postingan'); });
     await click(box);
     box.focus();
@@ -131,13 +144,35 @@
       }
     }
     if (!typed) { C.setText(box, text); }
-    await sleep(500);
-    const want = norm(text).slice(0, 30);
-    if (!norm(box.innerText).includes(want.slice(0, 15))) {
-      C.setText(box, text);
-      await sleep(400);
-      if (!norm(box.innerText)) throw new Error('Facebook: caption tidak masuk ke kotak teks');
+    await sleep(700);
+    // the whole caption must be in the box, not only its start: a hashtag/mention suggestion or the link preview can
+    // swallow the rest while it is typed. Not whole → the box is emptied and the caption pasted in one go
+    if (!captionWhole(box, text)) {
+      if (rt) await rt.sendMessage({ type: 'trustedType', text: '', keys: ['all', 'back'] }).catch(() => null);
+      pasteText(box, text);
+      await sleep(700);
     }
+    if (!captionWhole(box, text)) {
+      clearBox(box);
+      for (const [i, l] of String(text).split('\n').entries()) { if (i) document.execCommand('insertLineBreak'); if (l) document.execCommand('insertText', false, l); }
+      await sleep(500);
+    }
+    if (!captionWhole(box, text)) { C.setText(box, text); await sleep(400); }
+    if (!norm(box.innerText)) throw new Error('Facebook: caption tidak masuk ke kotak teks');
+    if (!captionWhole(box, text)) throw new Error('Facebook: caption hanya masuk sebagian (' + norm(box.innerText).length + ' dari ' + norm(text).length + ' huruf)');
+  }
+  // spaces and line breaks aside, the box holds the caption to its end (Facebook may shorten a link's display a little)
+  const flat = (s) => String(s || '').replace(/[\s\u200b\u00a0]+/g, '');
+  function captionWhole(box, text) {
+    const got = flat(box.innerText), want = flat(text);
+    const tail = flat(String(text).split('\n').map((l) => l.trim()).filter((l) => l && !/https?:\/\//.test(l)).pop() || '').slice(-20);
+    return got.length >= want.length * 0.95 && (!tail || got.includes(tail));
+  }
+  function clearBox(box) { box.focus(); const sel = window.getSelection(); const r = document.createRange(); r.selectNodeContents(box); sel.removeAllRanges(); sel.addRange(r); document.execCommand('delete'); }
+  /** A paste event with the caption (Facebook's editor takes pasted text whole, line breaks included). */
+  function pasteText(box, text) {
+    box.focus();
+    try { const dt = new DataTransfer(); dt.setData('text/plain', String(text)); box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); } catch (e) { /* old page */ }
   }
 
   // ---------------------------------------------------------------- product
@@ -166,7 +201,7 @@
   const resultRows = (root) => qa('[role="checkbox"], [role="option"], [role="radio"], [role="listitem"], [role="row"]', root).filter(vis)
     .filter((r) => r !== editor() && !DONE.test(C.textOf(r)) && (/(rp|\$|rm)\s?[\d.,]+|shopee|terjual|sold|produk|product/i.test(C.textOf(r)) || r.querySelector('img')));
   async function addProduct(links, check) {
-    const opener = findBtn(ADD_PRODUCT, scope()) || findBtn(ADD_PRODUCT);
+    const opener = await C.waitFor(() => findBtn(ADD_PRODUCT, scope()) || findBtn(ADD_PRODUCT), { timeout: 8000, label: 'tambahkan produk', isAborted: check }).catch((e) => { if (/aborted/.test(e.message)) throw e; return null; });
     if (!opener) throw stuck('tombol "Tambahkan produk" (halaman/profil ini mungkin belum ikut program affiliate Facebook)');
     await click(opener);
     const panel = () => dialogs().filter((d) => d !== composer()).pop() || dialogs().pop() || document;
@@ -195,10 +230,34 @@
   const EDIT_VIDEO = /^(edit video|edit reel|edit)$/i;
   const AUDIO_TAB = /^(audio|musik|music)$/i;
   const FINISH_EDIT = /^(selesaikan mengedit|selesai mengedit|done editing|finish editing|selesai|done)$/i;
-  const songList = () => qa('[role="list"]').filter(vis).find((l) => /(lagu|musik|music|song|audio)/i.test(C.ariaOf(l))) || null;
-  const audioSearch = () => qa('input').filter(vis).find((i) => /(cari audio|search audio|cari musik|search music)/i.test((i.placeholder || '') + ' ' + C.ariaOf(i))) || null;
+  // the song list: named for music (Edit reel), or (Create reel) any visible list whose rows carry a play button
+  const hasPlay = (el) => qa('[role="button"], button', el).some((b) => /^(putar|play|pratinjau|preview)/i.test(C.ariaOf(b)));
+  const songList = () => qa('[role="list"]').filter(vis).find((l) => /(lagu|musik|music|song|audio)/i.test(C.ariaOf(l)))
+    || qa('[role="list"], [role="listbox"]').filter(vis).find((l) => qa('[role="listitem"], [role="option"]', l).filter(vis).filter(hasPlay).length >= 2) || null;
+  // the search box over the songs: named for audio/music, else (other accounts: "Search", "Cari lagu", "Search songs") a
+  // text box in the same panel as the song list, else any visible search box
+  const typable = (i) => vis(i) && !i.disabled && /^(text|search|)$/i.test(i.type || '');
+  const audioSearch = () => {
+    const named = qa('input').filter(typable).find((i) => /(cari audio|search audio|cari musik|search music|cari lagu|search song|cari suara|search sound)/i.test((i.placeholder || '') + ' ' + C.ariaOf(i)));
+    if (named) return named;
+    const l = songList();
+    for (let p = l && l.parentElement, k = 0; p && k < 8; p = p.parentElement, k++) { const i = qa('input', p).find(typable); if (i) return i; }
+    return qa('input[type="search"], input[role="searchbox"], input[role="combobox"]').find(typable) || qa('input').filter(typable).find((i) => /^(cari|search)\b/i.test((i.placeholder || C.ariaOf(i) || '').trim())) || null;
+  };
   /** The song rows: each list item's own button (its play button sits inside it, aria "Putar atau jeda …"). */
-  const songRows = () => { const l = songList(); return l ? qa('[role="listitem"]', l).filter(vis).map((li) => li.querySelector('[role="button"]')).filter((b) => b && !/^(putar|play|jeda|pause)/i.test(C.ariaOf(b))) : []; };
+  const songRows = () => {
+    const l = songList();
+    if (!l) return [];
+    return qa('[role="listitem"], [role="option"]', l).filter(vis).map((li) => (li.getAttribute('role') === 'option' ? li : null) || qa('[role="button"], button', li).find((b) => !/^(putar|play|jeda|pause|pratinjau|preview)/i.test(C.ariaOf(b))) || li).filter(Boolean);
+  };
+  // "Create reel" page (some accounts): the video opens straight in the reel editor, its Edit list has "Audio" and the
+  // timeline a "+ Add music" row; there is no "Edit video" button on a tile
+  const REEL_AUDIO = /^(audio|musik|music)$/i;
+  const ADD_MUSIC = /^\+?\s*(add music|tambahkan musik|tambah musik|tambahkan audio|add audio)$/i;
+  const clickableOf = (el) => (el && el.closest && el.closest(BTN)) || el;
+  const textEl = (re) => qa('span, div').filter(vis).find((e) => !e.children.length && re.test(C.textOf(e).trim())) || null;
+  const reelAudioEntry = () => exactBtn(ADD_MUSIC) || clickableOf(textEl(ADD_MUSIC)) || exactBtn(REEL_AUDIO) || clickableOf(textEl(REEL_AUDIO));
+  const REEL_DONE = /^(selesai|done|simpan|save|terapkan|apply|tambahkan|add)$/i;
   const musicSet = () => findBtn(/^(hapus audio|remove audio|ubah audio|change audio)$/i);
   async function lowerMusic(title, check) {
     // two "Ubah volume" buttons (the video's own sound and the music): the one sharing the smallest box with the
@@ -217,38 +276,68 @@
     await sleep(400);
     return Number(slider.getAttribute('aria-valuenow')) <= 0.3;
   }
+  /** Picks the song in an open song list (a keyword search first). → { title } */
+  async function pickSong(music, check) {
+    await C.waitFor(() => songRows().length, { timeout: 20000, label: 'daftar lagu', isAborted: check }).catch(() => { throw stuck('daftar lagu Facebook'); });
+    let q = String(music.query || '').trim(), note = '';
+    if (q) {
+      const inp = audioSearch();
+      // no search box on this account's picker: a suggested song instead of no music at all
+      if (!inp) { note = 'kolom cari lagu tidak ada di Facebook akun ini, dipakai lagu saran'; q = ''; }
+      else {
+        const first = C.textOf(songRows()[0]);
+        C.setText(inp, q);
+        await C.waitFor(() => songRows().length && C.textOf(songRows()[0]) !== first, { timeout: 12000, label: 'hasil cari audio', isAborted: check }).catch(() => {});
+        await sleep(800);
+        if (!songRows().length) throw new Error('Facebook: tidak ada lagu untuk kata kunci "' + q + '"');
+      }
+    }
+    pickSong.note = note;
+    const rows = songRows();
+    const row = q ? rows[0] : rows[Math.floor(Math.random() * Math.min(5, rows.length))];
+    const leaf = qa('span, div', row).find((e) => !e.children.length && C.textOf(e) && !C.ariaOf(e));
+    const title = (leaf ? C.textOf(leaf) : String(row.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || C.textOf(row)).slice(0, 80);
+    await click(row);
+    return title;
+  }
+  /** Music on the "Create reel" page: Audio (or + Add music) → song list → song → Selesai/Done, back to the reel. */
+  async function addReelMusic(music, check) {
+    await click(reelAudioEntry());
+    // "Audio" may open a small panel with its own "Add music" first
+    await C.waitFor(() => songRows().length || (exactBtn(ADD_MUSIC) && !songRows().length ? 'add' : ''), { timeout: 15000, label: 'daftar lagu', isAborted: check }).catch(() => {});
+    if (!songRows().length && exactBtn(ADD_MUSIC)) await click(exactBtn(ADD_MUSIC));
+    let title = '';
+    try {
+      title = await pickSong(music, check);
+      // the song is on when the music track/"Remove audio" shows, or the picker asks to confirm it
+      await C.waitFor(() => musicSet() || exactBtn(REEL_DONE) || textEl(new RegExp('^' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$')), { timeout: 15000, label: 'musik terpasang', isAborted: check }).catch(() => { throw stuck('musik terpasang setelah memilih lagu'); });
+      let quiet = false;
+      if (music.quiet) quiet = await lowerMusic(title, check).catch(() => false);
+      return { title, quiet, note: pickSong.note || '' };
+    } finally {
+      // close the picker with its own confirm button (never Next: publish() goes on from the reel page)
+      await sleep(600);
+      const fin = exactBtn(REEL_DONE) || exactBtn(FINISH_EDIT);
+      if (fin) await click(fin);
+      else if (songList()) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })); await sleep(500); }
+    }
+  }
   /** Facebook's own music on the video. → { title } · throws when a step is missing (the caller posts without music). */
   async function addMusic(music, check) {
-    const edit = await C.waitFor(() => findBtn(/^edit video$/i, scope()) || exactBtn(EDIT_VIDEO, scope()), { timeout: 30000, label: 'tombol Edit video', isAborted: check }).catch(() => null);
-    if (!edit) throw stuck('tombol "Edit" pada video (untuk musik)');
+    const tileEdit = () => findBtn(/^edit video$/i, scope()) || exactBtn(EDIT_VIDEO, scope());
+    const edit = await C.waitFor(() => tileEdit() || (/create reel|buat reel/i.test(document.body.innerText || '') && reelAudioEntry()), { timeout: 30000, label: 'tombol Edit video / Audio', isAborted: check }).catch(() => null);
+    if (!edit) throw stuck('tombol "Edit" pada video atau "Audio" di Create reel (untuk musik)');
+    if (!tileEdit()) return addReelMusic(music, check);
     await click(edit);
     try {
       const tab = await C.waitFor(() => exactBtn(AUDIO_TAB), { timeout: 20000, label: 'tab Audio', isAborted: check }).catch(() => null);
       if (!tab) throw stuck('tab "Audio" di Edit reel');
       if (!songRows().length) await click(tab);
-      await C.waitFor(() => songRows().length, { timeout: 20000, label: 'daftar lagu', isAborted: check }).catch(() => { throw stuck('daftar lagu Facebook'); });
-      const q = String(music.query || '').trim();
-      if (q) {
-        const inp = audioSearch();
-        if (!inp) throw stuck('kolom "Cari audio"');
-        const first = C.textOf(songRows()[0]);
-        C.setText(inp, q);
-        // the list changes to the search results (or stays when Facebook has nothing for the words)
-        await C.waitFor(() => songRows().length && C.textOf(songRows()[0]) !== first, { timeout: 12000, label: 'hasil cari audio', isAborted: check }).catch(() => {});
-        await sleep(800);
-        if (!songRows().length) throw new Error('Facebook: tidak ada lagu untuk kata kunci "' + q + '"');
-      }
-      const rows = songRows();
-      // own keyword: the first result · default: one of the first 5 suggestions, at random
-      const row = q ? rows[0] : rows[Math.floor(Math.random() * Math.min(5, rows.length))];
-      // the song title is the first piece of text in the row (the artist comes after it)
-      const leaf = qa('span, div', row).find((e) => !e.children.length && C.textOf(e) && !C.ariaOf(e));
-      const title = (leaf ? C.textOf(leaf) : String(row.innerText || '').split('\n').map((x) => x.trim()).filter(Boolean)[0] || C.textOf(row)).slice(0, 80);
-      await click(row);
+      const title = await pickSong(music, check);
       await C.waitFor(musicSet, { timeout: 15000, label: 'musik terpasang', isAborted: check }).catch(() => { throw stuck('musik terpasang setelah memilih lagu'); });
       let quiet = false;
       if (music.quiet) quiet = await lowerMusic(title, check).catch(() => false);
-      return { title, quiet };
+      return { title, quiet, note: pickSong.note || '' };
     } finally {
       // back to the post either way ("Selesaikan mengedit" keeps the music)
       const fin = exactBtn(FINISH_EDIT) || exactBtn(/^(kembali|back)$/i);
@@ -258,15 +347,17 @@
   }
 
   // ---------------------------------------------------------------- post
-  const POST = /^(posting|post|kirim|bagikan|bagikan sekarang|share|share now|publikasikan|publish)$/i;
+  const POST = /^(posting|post|kirim|bagikan|bagikan sekarang|share|share now|publikasikan|publish|terbitkan|bagikan reel|share reel)$/i;
   const NEXT = /^(berikutnya|selanjutnya|lanjut|next)$/i;
-  const DONE_TEXT = /(postingan (anda|kamu) (telah|sudah) (dibagikan|diposting|dipublikasikan)|your post (is|was) (now )?(published|shared|live)|postingan sedang diproses|video (anda|kamu) sedang diproses|your video is (being )?processed|sedang memposting|posting\.\.\.)/i;
+  // the Buat reel dialog's first step button is "Unggah" (after the video is chosen)
+  const nextBtn = (root) => exactBtn(NEXT, root) || (onReelPage() ? exactBtn(/^(unggah|upload)$/i, root) : null);
+  const DONE_TEXT = /(reel (anda|kamu) (diterbitkan|sedang diproses|telah dibagikan)|your reel (is|was) (now )?(published|shared|being processed)|postingan (anda|kamu) (telah|sudah) (dibagikan|diposting|dipublikasikan)|your post (is|was) (now )?(published|shared|live)|postingan sedang diproses|video (anda|kamu) sedang diproses|your video is (being )?processed|sedang memposting|posting\.\.\.)/i;
   async function publish(check) {
     for (let i = 0; i < 4; i++) {
-      const n = exactBtn(NEXT, scope());
+      const n = nextBtn(scope());
       if (!n || exactBtn(POST, scope())) break;
-      await C.waitFor(() => !disabled(exactBtn(NEXT, scope())), { timeout: 60000, label: 'berikutnya aktif', isAborted: check }).catch(() => {});
-      await click(exactBtn(NEXT, scope()));
+      await C.waitFor(() => !disabled(nextBtn(scope())), { timeout: 60000, label: 'berikutnya aktif', isAborted: check }).catch(() => {});
+      await click(nextBtn(scope()));
       await sleep(800);
     }
     const b = await C.waitFor(() => exactBtn(POST, scope()), { timeout: 15000, label: 'posting', isAborted: check }).catch(() => null);
@@ -274,7 +365,8 @@
     // the button stays grey while the video is still uploading
     await C.waitFor(() => !disabled(exactBtn(POST, scope())), { timeout: 900000, interval: 1000, label: 'posting aktif', isAborted: check })
       .catch((e) => { if (/aborted/.test(e.message)) throw e; throw new Error('Facebook: tombol Posting tidak aktif setelah 15 menit (video masih diupload?). [' + snapshot() + ']'); });
-    const had = composer();
+    // the post box (a dialog, or the Create reel details): gone after Posting
+    const hadDialog = !!composer(), had = composer() || editor(), onCreate = /\/post\/create/.test(location.pathname);
     await click(exactBtn(POST, scope()));
     let ok = false;
     for (let i = 0; i < 120 && !ok; i++) {
@@ -282,7 +374,7 @@
       await sleep(1000);
       const t = document.body ? document.body.innerText : '';
       if (/(tidak dapat memposting|couldn'?t post|gagal memposting|something went wrong|terjadi kesalahan)/i.test(t)) throw new Error('Facebook menolak postingan: ' + (t.match(/(tidak dapat memposting|couldn'?t post|gagal memposting|something went wrong|terjadi kesalahan)[^\n]{0,120}/i) || [''])[0]);
-      if (DONE_TEXT.test(t) || (had && !document.contains(had)) || !composer() || !/\/post\/create/.test(location.pathname)) ok = true;
+      if (DONE_TEXT.test(t) || (had && !document.contains(had)) || (hadDialog && !composer()) || (onCreate && !/\/post\/create/.test(location.pathname))) ok = true;
     }
     if (!ok) throw new Error('Tidak ada tanda berhasil dari Facebook setelah menekan Posting. Cek profil/halamanmu. [' + snapshot() + ']');
     return location.href;
@@ -305,20 +397,23 @@
       let music = '', musicNote = '';
       if (job.music) {
         progress({ phase: 'music' });
-        try { const m = await addMusic(job.music, check); music = m.title || 'musik'; }
+        try { const m = await addMusic(job.music, check); music = m.title || 'musik'; if (m.note) musicNote = 'Musik: ' + m.note; }
         catch (e) { if (/aborted/.test(e.message)) throw e; musicNote = 'Musik tidak terpasang: ' + e.message.replace(/\s*\[[^\]]*\]\s*$/, ''); }
       }
       progress({ phase: 'caption' });
       await writeCaption(job.caption, check);
-      let product = false;
+      let product = false, productNote = '';
       if (job.product && (job.links || []).some(Boolean)) {
         progress({ phase: 'product' });
-        product = await addProduct(job.links, check);
+        // a personal profile (or a page outside Facebook's affiliate program) has no "Tambahkan produk": the post still
+        // goes out, the link stays in the caption
+        try { product = await addProduct(job.links, check); }
+        catch (e) { if (/aborted/.test(e.message)) throw e; productNote = 'Tanpa tag produk: ' + e.message.replace(/\s*\[[^\]]*\]\s*$/, '').replace(/^Facebook:\s*/, '') + ' Link tetap ada di caption.'; }
       }
-      if (job.autoPost === false) return { ok: true, posted: false, product, music, musicNote };
+      if (job.autoPost === false) return { ok: true, posted: false, product, music, musicNote, productNote };
       progress({ phase: 'post' });
       const url = await publish(check);
-      return { ok: true, posted: true, product, url, music, musicNote };
+      return { ok: true, posted: true, product, url, music, musicNote, productNote };
     } finally {
       running = null;
     }
@@ -334,6 +429,11 @@
         else if (msg.type === 'status') { await settled(); post(Object.assign({ reqId: msg.reqId }, status(), { why: loginWall() ? location.pathname + ' · inputs ' + qa('input[name="email"], input[name="pass"]').length : '' })); }
         else if (msg.type === 'snapshot') post({ reqId: msg.reqId, ok: true, text: snapshot() });
         else if (msg.type === 'abort') { if (running) running.aborted = true; post({ reqId: msg.reqId, ok: true }); }
+        else if (msg.type === 'compose-ready') {
+          // the post box, or the "Apa yang Anda pikirkan?" button that opens it (a login wall counts: run() explains it)
+          const ok = await C.waitFor(() => composeReady() || reelHref() || loginWall(), { timeout: 12000, label: 'kotak postingan' }).catch(() => null);
+          post({ reqId: msg.reqId, ok: true, ready: !!(ok && (composeReady() || loginWall())), url: location.href, reelHref: editor() || onReelPage() ? '' : reelHref(), where: location.pathname });
+        }
         else if (msg.type === 'file-begin') { file = { name: msg.name, type: msg.mime, parts: [] }; post({ reqId: msg.reqId, ok: true }); }
         else if (msg.type === 'file-chunk') { if (!file) throw new Error('file-begin dulu'); file.parts.push(msg.data); post({ reqId: msg.reqId, ok: true }); }
         else if (msg.type === 'post') post(Object.assign({ reqId: msg.reqId }, await run(msg.job, (ev) => post({ event: 'progress', data: ev }))));

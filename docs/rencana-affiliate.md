@@ -15,7 +15,7 @@ Status: **plan v3 di-acc, semua fase dikerjakan.** Progres:
 
 Belum ada alur yang diuji di aplikasi hasil build; posting ke halaman web memakai selector Affiauto yang belum divalidasi ulang di halaman sungguhan.
 
-**Flowpilot adalah origin.** Affiauto (extension Chrome, v07.1) hanya menjadi **sumber pengetahuan**: prompt, aturan, alur, dan selector yang sudah teruji. Tidak ada file, folder, panel, shim `chrome.*`, maupun content script extension yang masuk ke Flowpilot.
+**Flowpilot adalah origin.** Affiauto (extension Chrome, v10) hanya menjadi **sumber pengetahuan**: prompt, aturan, alur, dan selector yang sudah teruji. Tidak ada file, folder, panel, shim `chrome.*`, maupun content script extension yang masuk ke Flowpilot.
 
 Riwayat:
 - Plan v1/v2 dan commit lokal `e708c74` sempat memasukkan extension apa adanya (folder `public/affiauto`, shim Chrome). Itu salah arah: sudah dibatalkan, tidak pernah di-push.
@@ -231,7 +231,7 @@ Sekitar 5.000 baris JS Affiauto menjadi TypeScript dengan tipe Flowpilot. Logika
 | Render | `ffmpeg.rs`, `merge_clips_ffmpeg` | `affiliate/render.rs`: samakan ukuran/fps, campur VO, sesuaikan durasi (potong / tempo ±10% / tahan frame), overlay PNG teks dan subtitle, end card dari foto asli, watermark, ekspor 1080×1920 H.264+AAC `+faststart`. PNG teks digambar di frontend (canvas + font yang dibundel) |
 | Posting | `facebook_pages.rs` (foto, teks, video, jadwal), `publishing/` (Pinterest, Threads webview) | FB **Reels**, Threads **API token**, **TikTok Studio**, **YouTube Studio**, Pinterest **video**, **FB web**. Script per halaman, dengan selector yang divalidasi dulu |
 | Job | `orchestrator/jobs.rs` | `JobKind::Affiliate`: satu batch proyek di latar, progres lewat event, bisa jeda, berhenti, dan lanjut |
-| Penyimpanan | `atomic_store` | `affiliate/projects.rs`: satu JSON per proyek di app data + folder hasil. Ditulis saat langkah berubah, dilewati kalau isinya sama |
+| Penyimpanan | `atomic_store` | `affiliate/projects.rs`: log proyek di folder hasilnya (`proyek.json`, lalu `recipe/fakta.json` dan `recipe/naskah.json` per produk); app data hanya menyimpan lokasi foldernya. Ditulis saat langkah berubah, dilewati kalau isinya sama |
 
 ### 3.3 Engine (TypeScript)
 
